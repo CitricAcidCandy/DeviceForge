@@ -10,11 +10,11 @@ const pause = (milliseconds, signal) => delay(milliseconds, undefined, { signal 
 /** 只在十秒内退避同卷目录提交；失败不重做打包、不覆盖目标，迟到回执不触发重放。 */
 export async function finalizePluginDirectory(source, target, {
   signal, rename: move = rename, lstat: inspect = lstat, realpath: canonical = realpath,
-  delay: wait = pause, now = () => performance.now(),
+  delay: wait = pause, now = () => performance.now(), identity: expectedIdentity, guard,
 } = {}) {
   signal?.throwIfAborted();
   source = resolve(source); target = resolve(target);
-  if (!/^\.deviceforge-pack-[A-Za-z0-9]{6}$/u.test(basename(source)) || source === target)
+  if ((!/^\.deviceforge-pack-[A-Za-z0-9]{6}$/u.test(basename(source)) && !guard) || source === target)
     throw new Error('发布源必须是本次独占打包暂存目录');
   const deadline = now() + 10000;
   let lastFailure;
@@ -42,9 +42,10 @@ export async function finalizePluginDirectory(source, target, {
   const targetParent = await bounded(() => canonical(dirname(target)));
   if (sourceParent !== targetParent || source !== join(sourceParent, basename(source)))
     throw new Error('发布暂存与目标必须使用同一真实父目录');
-  let identity;
+  let identity = expectedIdentity;
   const check = async () => {
     signal?.throwIfAborted();
+    if (guard) await bounded(guard);
     const current = await bounded(() => inspect(source));
     if (!current.isDirectory() || current.isSymbolicLink() || await bounded(() => canonical(source)) !== source)
       throw new Error('发布暂存必须保持原普通目录');
@@ -63,10 +64,20 @@ export async function finalizePluginDirectory(source, target, {
   for (let attempt = 0; attempt <= pauses.length; attempt++) {
     await check();
     signal?.throwIfAborted();
+    let pendingMove = false;
     try {
-      await bounded(() => move(source, target));
+      await bounded(async () => {
+        pendingMove = true;
+        try { return await move(source, target); }
+        finally { pendingMove = false; }
+      });
       return;
     } catch (error) {
+      if (pendingMove) {
+        const unknown = error && typeof error === 'object' ? error : new Error('发布目录提交等待停止，结果需核对', { cause: error });
+        unknown.commitUnknown = true;
+        throw unknown;
+      }
       signal?.throwIfAborted();
       if (error?.code !== 'EPERM' && error?.code !== 'EBUSY') throw error;
       lastFailure = error;

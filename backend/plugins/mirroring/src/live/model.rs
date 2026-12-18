@@ -120,6 +120,8 @@ pub(crate) enum CopyKey {
     Cut,
 }
 impl Control {
+    pub(crate) const INJECT_TOUCH_EVENT: u8 = 2;
+
     pub(crate) fn encode(self) -> Result<Vec<u8>, String> {
         let mut bytes = Vec::new();
         match self {
@@ -142,7 +144,7 @@ impl Control {
                 {
                     return Err("触摸坐标或压力无效".into());
                 }
-                bytes.extend([2, action.value()]);
+                bytes.extend([Self::INJECT_TOUCH_EVENT, action.value()]);
                 bytes.extend(pointer_id.to_be_bytes());
                 bytes.extend(x.to_be_bytes());
                 bytes.extend(y.to_be_bytes());

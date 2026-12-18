@@ -66,6 +66,15 @@ pub(super) fn apply(root: &Path, view: &mut PluginDependencies) -> Result<()> {
         {
             dependency.status = DependencyStatus::Failed;
             dependency.message = Some(message.clone());
+            if let Some(issue) = view
+                .repair_plan
+                .issues
+                .iter_mut()
+                .find(|issue| issue.dependency_id == dependency.id)
+            {
+                issue.code = DependencyIssueCode::Failed;
+                issue.message = message.clone();
+            }
         }
     }
     Ok(())

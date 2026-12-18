@@ -10,6 +10,12 @@ pub(super) fn contribute(document: &mut Value) {
         ("PluginInstallation", schema::<InstalledRelease>()),
         ("PluginInstallationSource", schema::<InstallSource>()),
         ("PluginInstallationPlan", schema::<InstallationPlan>()),
+        ("PluginMigrationPlan", schema::<MigrationPlan>()),
+        (
+            "PluginMigrationPlanRequest",
+            schema::<MigrationPlanRequest>(),
+        ),
+        ("PluginMigrationRequest", schema::<MigrationRequest>()),
         (
             "PluginInstallationSuccessfulRelease",
             schema::<SuccessfulRelease>(),
@@ -31,6 +37,8 @@ pub(super) fn contribute(document: &mut Value) {
         "post":request(endpoint("提交完整功能插件安装任务", "202", schema::<apk_domain::Job>()), schema::<InstallationRequest>())
     });
     document["paths"]["/api/v2/plugin-installations/plan"] = json!({"post":request(endpoint("预览完整插件安装计划", "200", schema::<InstallationPlan>()), schema::<InstallSource>())});
+    document["paths"]["/api/v2/plugin-installations/migration-plan"] = json!({"post":request(endpoint("预检旧安装迁移及配置修订", "200", schema::<MigrationPlan>()), schema::<MigrationPlanRequest>())});
+    document["paths"]["/api/v2/plugin-installations/migrate"] = json!({"post":request(endpoint("确认共同迁移事务并提交原任务", "202", schema::<apk_domain::Job>()), schema::<MigrationRequest>())});
     document["paths"]["/api/v2/plugin-installations/cleanup"] = json!({"post":request(endpoint("提交托管资源引用检查或清理任务", "202", schema::<apk_domain::Job>()), schema::<apk_application::installation_operations::InstallationCleanup>())});
     let mut upload = endpoint(
         "流式上传完整离线插件包",
@@ -78,4 +86,55 @@ pub(super) fn contribute(document: &mut Value) {
         "parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"string"}},{"name":"revision","in":"path","required":true,"schema":{"type":"string"}},{"name":"path","in":"path","required":true,"schema":{"type":"string"}}],
         "responses":{"200":{"description":"资源原始字节","content":{"application/octet-stream":{"schema":{"type":"string","format":"binary"}}}}}
     }});
+}
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+
+    #[test]
+    fn migration_openapi_exposes_confirmation_source_and_job_without_configuration_values() {
+        let mut document = json!({"components":{"schemas":{}},"paths":{}});
+        contribute(&mut document);
+        let plan = &document["components"]["schemas"]["PluginMigrationPlan"];
+        assert!(plan["properties"]["source"].is_object());
+        assert!(plan["properties"]["configurations"].is_object());
+        assert!(plan["properties"]["plan_digest"].is_object());
+        assert!(!serde_json::to_string(plan).unwrap().contains("\"values\""));
+        assert!(document["paths"]["/api/v2/plugin-installations/migration-plan"]["post"]["responses"]["200"].is_object());
+        assert!(
+            document["paths"]["/api/v2/plugin-installations/migrate"]["post"]["responses"]["202"]
+                .is_object()
+        );
+        let input = &document["components"]["schemas"]["PluginMigrationRequest"];
+        assert!(
+            input["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("confirmed"))
+        );
+        for (name, configuration) in [
+            (
+                "PluginMigrationPlan",
+                &plan["properties"]["configurations"]["items"],
+            ),
+            (
+                "PluginMigrationRequest.plan",
+                &input["properties"]["plan"]["properties"]["configurations"]["items"],
+            ),
+        ] {
+            assert!(
+                configuration["required"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("revision")),
+                "{name} 的配置修订必须必填"
+            );
+            assert_eq!(
+                configuration["properties"]["revision"]["type"],
+                json!(["string", "null"]),
+                "{name} 的配置修订必须允许字符串或 null"
+            );
+        }
+    }
 }

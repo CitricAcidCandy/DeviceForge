@@ -48,7 +48,9 @@ export { createMcpTransport, MCP_PROTOCOL_VERSION } from './mcp.ts';
 export type { McpHttpResponse, McpTransport } from './mcp.ts';
 export * from './plugin-recovery.ts';
 export * from './server-services.ts';
-export { pluginDependenciesEndpoint, scanPluginDependenciesEndpoint, installPluginDependenciesEndpoint, isDependencyIdentifier } from './plugin-dependencies.ts';
+export { pluginDependenciesEndpoint, scanPluginDependenciesEndpoint, installPluginDependenciesEndpoint, repairPluginDependenciesEndpoint, isDependencyIdentifier } from './plugin-dependencies.ts';
 export type {
   PluginDependenciesDto, DependencyTargetDto, DependencyChangeDto, DependencyTaskDto, DependencyCommandDto,
+  DependencyPolicyDto, DependencyRepairPlanDto, DependencyIssueViewDto, DependencyIssueCodeDto,
+  DependencyRepairActionDto, DependencyRepairActionKindDto, DependencyRepairChangeDto, DependencyRepairCommandDto,
 } from './plugin-dependencies.ts';

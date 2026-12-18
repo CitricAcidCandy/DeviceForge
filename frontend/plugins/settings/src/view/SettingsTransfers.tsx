@@ -1,175 +1,189 @@
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from './dialogs.tsx';
-import { Button, Input, Label, Textarea, Switch, Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../view-support.tsx';
 import { useEffect, useId, useRef, useState } from 'react';
-import { CloudDownload, CloudUpload, Trash2, Upload } from 'lucide-react';
-
-
-
-
-
-
-
-import { isJsonData, jsonObject } from '../model/index.ts';
-import { remoteSettingSections } from '../model/index.ts';
-import type { RemoteSettingsResult, SettingsOwner, SettingsResult } from '../model/index.ts';
-import { useAction } from '../view-support.tsx';
-import { useOperationAvailable } from '../view-support.tsx';
+import type { ReactNode } from 'react';
+import { ActionMessageFallback, Button, useAction, useOperationAvailable } from '../view-support.tsx';
+import { isJsonData, jsonObject, SettingsJobFailure, SettingsWaitFailure } from '../model/index.ts';
+import type { SettingsOwner, SettingsResult } from '../model/index.ts';
 import type { SettingsServices } from '../services.ts';
-import { settingsButtonClass, settingsCodeClass, settingsInputClass, SettingsFailure, SettingsGroup } from './primitives.tsx';
+import { settingsButtonClass } from './primitives.tsx';
+import { sendSettingsMessage } from '../feedback.ts';
 import { UnknownSettingsTask } from './unknown-task.tsx';
+import { toolOwnerKey } from './tool-state.ts';
+import { emptyRemote, emptyTransfer, readRemoteDraft } from './transfer-state.ts';
+import type { TransferState } from './transfer-state.ts';
+import { TransferImport } from './transfer-import.tsx';
+import { TransferRemote } from './transfer-remote.tsx';
+import { TransferDelete } from './transfer-delete.tsx';
+import { ChevronDown } from 'lucide-react';
 
-export function SettingsTransfers({ services, owner, section, configuration, onUpdated, visible = true }: {
-  services: SettingsServices;
-  owner: SettingsOwner;
-  section: string;
-  configuration: SettingsResult | null;
-  onUpdated(value: SettingsResult | null): void;
-  visible?: boolean;
+interface Notice { readonly error: unknown }
+type TransferOperation = 'import' | 'legacy' | 'load' | 'save' | 'delete';
+
+export function SettingsTransfers({ services, owner, section, configuration, onUpdated, onReadRevision, canReadRevision = false, visible = true, mode = 'import', canDeleteSection = false, blocked = false, editorReady = true, editorActions, editorContent, toolbar }: {
+  readonly services: SettingsServices;
+  readonly owner: SettingsOwner;
+  readonly section: string;
+  readonly configuration: SettingsResult | null;
+  readonly onUpdated: (value: SettingsResult | null) => void;
+  readonly onReadRevision?: () => void;
+  readonly canReadRevision?: boolean;
+  readonly visible?: boolean;
+  readonly mode?: 'editor' | 'import' | 'remote';
+  readonly canDeleteSection?: boolean;
+  readonly blocked?: boolean;
+  readonly editorReady?: boolean;
+  readonly editorActions?: ReactNode;
+  readonly editorContent?: (management: ReactNode) => ReactNode;
+  readonly toolbar?: ReactNode;
 }) {
-  const formId = useId();
-  const [sections, setSections] = useState('{}');
-  const [legacyFiles, setLegacyFiles] = useState<readonly File[]>([]);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const visibleRef = useRef(visible);
-  visibleRef.current = visible;
-  useEffect(() => { if (!visible) setDeleteOpen(false); }, [visible]);
-  const [remoteSection, setRemoteSection] = useState('deviceInfo');
-  const [remoteDraft, setRemoteDraft] = useState('{}');
-  const [backup, setBackup] = useState(true);
-  const [remoteResult, setRemoteResult] = useState<RemoteSettingsResult | null>(null);
-  const action = useAction();
+  const formId = useId(), ownerKey = toolOwnerKey(owner);
+  const [states, setStates] = useState<Readonly<Record<string, TransferState>>>({});
+  const [notices, setNotices] = useState<Readonly<Record<string, Notice>>>({});
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [pendingOperation, setPendingOperation] = useState<TransferOperation | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const action = useAction(services.context);
+  const state = states[ownerKey] ?? emptyTransfer();
+  const remote = state.remotes[state.remoteSection] ?? emptyRemote();
+  const activeKey = JSON.stringify([ownerKey, mode, mode === 'remote' ? state.remoteSection : section]);
+  const currentKey = useRef(activeKey);
+  currentKey.current = activeKey;
+  const busy = action.pending && pendingKey === activeKey;
+  const notice = notices[activeKey];
+  const unresolved = notice?.error instanceof SettingsWaitFailure;
   const canDelete = useOperationAvailable(services, 'plugin.settings.delete');
   const canImport = useOperationAvailable(services, 'plugin.settings.import');
   const canLoadRemote = useOperationAvailable(services, 'plugin.settings.remote.load');
   const canSaveRemote = useOperationAvailable(services, 'plugin.settings.remote.save');
-  return (
-    <div className="space-y-7">
-      <div className="flex flex-col gap-3 [&>button]:self-start">
-        <Dialog open={visible && deleteOpen} onOpenChange={(open) => setDeleteOpen(open && visibleRef.current)}>
-          <DialogTrigger asChild>
-            <Button variant="outline" className={settingsButtonClass} disabled={!configuration || !canDelete || action.pending}>
-              <Trash2 aria-hidden="true" />删除此配置区
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
-            onCloseAutoFocus={(event) => { if (!visibleRef.current) event.preventDefault(); }}>
-            <DialogHeader>
-              <DialogTitle>删除配置区 {section}</DialogTitle>
-              <DialogDescription>
-                将删除{owner.scope === 'user' ? '用户' : '工作区'} {owner.owner_id} 的此配置区，使用当前修订校验。此操作不会删除其他配置区。
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setDeleteOpen(false)}>保留配置</Button>
-              <Button variant="destructive" disabled={!configuration || action.pending} onClick={() => {
-                if (!configuration || !visibleRef.current) return;
-                void action.run(async (signal) => {
-                  const result = await services.settings.delete({ ...owner, section, expected_revision: configuration.revision }, signal);
-                  if (!signal.aborted) {
-                    onUpdated(result.data);
-                    setDeleteOpen(false);
-                  }
-                  return result;
-                }, { success: '配置区已删除' });
-              }}>确认删除</Button>
-            </DialogFooter>
-            <SettingsFailure error={action.error} logId={action.logId} />
-          </DialogContent>
-        </Dialog>
-        <p className="text-[12px] leading-6 text-muted-foreground">删除、导入和远端操作都需要先读取当前归属的修订。</p>
-      </div>
-      <SettingsGroup title="导入配置">
-        <p className="text-[12px] leading-6 text-muted-foreground">以配置区名为键的 JSON 对象；整批校验成功后提交一次，冲突时不会覆盖。</p>
-        <div className="space-y-2">
-          <Label htmlFor={`${formId}-import`} className="text-[13px] font-normal text-body">配置区集合 · JSON</Label>
-          <Textarea id={`${formId}-import`} className={settingsCodeClass} value={sections} onChange={(event) => setSections(event.target.value)} rows={6} />
-        </div>
-        <Button variant="outline" className={settingsButtonClass} disabled={!configuration || !canImport || action.pending} onClick={() => {
-          if (!configuration) return;
-          void action.run(async (signal) => {
-            const value: unknown = JSON.parse(sections);
-            if (!jsonObject(value)) throw new Error('导入内容须为以配置区名为键的 JSON 对象');
-            const result = await services.settings.import({ ...owner, sections: value, expected_revision: configuration.revision }, signal);
-            if (!signal.aborted) onUpdated(result.data);
-            return result;
-          }, { success: '配置区已导入' });
-        }}><Upload aria-hidden="true" />导入配置区</Button>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={`${formId}-legacy`} className="text-[13px] font-normal text-body">旧工程备份 · 可选择多个 JSON 文件</Label>
-          <Input id={`${formId}-legacy`} className={settingsInputClass} type="file" accept=".json" multiple onChange={(event) => setLegacyFiles(Array.from(event.target.files ?? []))} />
-          <p className="break-words text-[12px] leading-6 text-muted-foreground">
-            支持 deviceInfo、packageInfo、iframePageUrl、permissions、luaCommand、dynamicSnalysisHooks 和 packageSdk 的原文件名。
-          </p>
-        </div>
-        <Button variant="outline" className={settingsButtonClass} disabled={!configuration || !canImport || legacyFiles.length === 0 || action.pending} onClick={() => {
-          if (!configuration) return;
-          void action.run(async (signal) => {
-            const files = await Promise.all(legacyFiles.map(async (file) => ({ name: file.name, text: await file.text() })));
-            if (signal.aborted) throw new Error('已取消旧备份读取');
-            const result = await services.settings.importLegacy({ ...owner, expected_revision: configuration.revision, files }, signal);
-            if (!signal.aborted) onUpdated(result.data);
-            return result;
-          }, { success: '旧备份已导入' });
-        }}>导入旧备份</Button>
-      </SettingsGroup>
-      <SettingsGroup title="远端配置与本地备份">
-        <p className="text-[12px] leading-6 text-muted-foreground">远端服务由服务器部署配置提供。读取可能返回本地备份；保存成功与本地备份成功分别展示。</p>
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-0 flex-1 space-y-2 @lg/settings-content:max-w-[360px]">
-            <Label htmlFor={`${formId}-remote-section`} className="text-[13px] font-normal text-body">兼容配置区</Label>
-            <Select value={remoteSection} onValueChange={(value) => {
-              action.cancel();
-              setRemoteSection(value);
-              setRemoteResult(null);
-            }}>
-              <SelectTrigger id={`${formId}-remote-section`} className={`${settingsInputClass} w-full`}><SelectValue /></SelectTrigger>
-              <SelectContent>{remoteSettingSections.map((entry) => <SelectItem key={entry} value={entry}>{entry}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
-          <Button variant="outline" className={settingsButtonClass} disabled={!configuration || !canLoadRemote || action.pending} onClick={() => {
-            if (!configuration) return;
-            void action.run(async (signal) => {
-              const result = await services.settings.loadRemote({ ...owner, section: remoteSection, expected_revision: configuration.revision }, signal);
-              if (!signal.aborted) {
-                setRemoteResult(result.data);
-                setRemoteDraft(JSON.stringify(result.data.value, null, 2));
-                onUpdated(result.data.revision === null ? null : { format_version: 1, revision: result.data.revision });
-              }
+  useEffect(() => { action.cancel(); }, [activeKey, action.cancel]);
+  useEffect(() => { setMoreOpen(false); }, [ownerKey, section, mode, visible]);
+
+  function update(updateState: (value: TransferState) => TransferState) {
+    setStates((previous) => ({ ...previous, [ownerKey]: updateState(previous[ownerKey] ?? emptyTransfer()) }));
+  }
+  function run(operation: TransferOperation, message: string, request: (signal: AbortSignal) => Promise<unknown>, writing = true) {
+    if (writing && (unresolved || blocked)) return;
+    const target = activeKey;
+    setPendingKey(target);
+    setPendingOperation(operation);
+    setNotices((previous) => ({ ...previous, [target]: {
+      error: previous[target]?.error instanceof SettingsWaitFailure ? previous[target].error : null,
+    } }));
+    void action.run(async (signal) => {
+      try {
+        const result = await request(signal);
+        return result;
+      } catch (error) {
+        setNotices((previous) => ({ ...previous, [target]: {
+          error: previous[target]?.error instanceof SettingsWaitFailure ? previous[target].error : error,
+        } }));
+        if (writing && (error instanceof SettingsWaitFailure || error instanceof SettingsJobFailure)) onUpdated(null);
+        throw error;
+      }
+    }, { success: message, successLevel: operation === 'load' || operation === 'save' ? 'info' : 'success' });
+  }
+  function current(signal: AbortSignal) { return !signal.aborted && currentKey.current === activeKey; }
+
+  return <div className="min-w-0">
+    {mode !== 'editor' && !configuration && <div className="mt-4 flex flex-wrap items-center justify-between gap-3" aria-label="归属修订读取">
+      <p className="text-[13px] leading-6 text-muted-foreground">当前归属尚未取得可写修订</p>
+      <Button type="button" variant="outline" className={settingsButtonClass} disabled={!visible || !canReadRevision || busy} onClick={onReadRevision}>读取归属修订</Button>
+    </div>}
+    {toolbar && <div hidden={mode !== 'editor'} className="min-w-0">{toolbar}</div>}
+    <section hidden={mode !== 'editor'} aria-label="编辑内容" className="min-w-0">{editorContent?.(<details open={visible && moreOpen} onToggle={(event) => setMoreOpen(event.currentTarget.open && visible)} className="relative text-[13px] text-[var(--settings-ink)]">
+      <summary onClick={(event) => { event.preventDefault(); setMoreOpen((value) => !value && visible); }} className="flex min-h-10 min-w-[120px] cursor-pointer list-none items-center justify-between gap-3 rounded-md border border-[var(--settings-line)] bg-transparent px-3 focus-visible:outline-2 focus-visible:outline-ring">更多操作<ChevronDown aria-hidden="true" className="size-4" /></summary>
+      <div className="absolute right-0 top-[calc(100%+8px)] z-10 w-60 max-w-[calc(100vw-3rem)] rounded-xl border border-hairline bg-popover px-3 shadow-pop">
+        <a href="#/files" className="flex min-h-[50px] items-center border-b border-[var(--settings-divider)] px-2 text-[13px] hover:text-[var(--settings-action)]">打开产物库</a>
+        <TransferDelete owner={owner} section={section} configuration={configuration}
+          visible={visible && mode === 'editor' && moreOpen} disabled={!canDeleteSection || !canDelete || busy || unresolved || blocked}
+          pending={busy} onDelete={(close) => {
+            if (!configuration || !canDeleteSection) return;
+            run('delete', '配置区已删除', async (signal) => {
+              const result = await services.settings.delete({ ...owner, section, expected_revision: configuration.revision }, signal);
+              if (current(signal)) { onUpdated(result.data); close(); }
               return result;
-            }, { success: '远端读取结果已更新' });
-          }}><CloudDownload aria-hidden="true" />读取远端</Button>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor={`${formId}-remote-content`} className="text-[13px] font-normal text-body">远端内容 · JSON 原值</Label>
-          <Textarea id={`${formId}-remote-content`} className={settingsCodeClass} value={remoteDraft} onChange={(event) => setRemoteDraft(event.target.value)} rows={7} />
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Label htmlFor={`${formId}-remote-backup`} className="text-[13px] font-normal text-body">保存远端时更新本地备份</Label>
-          <Switch id={`${formId}-remote-backup`} checked={backup} onCheckedChange={setBackup} />
-        </div>
-        <Button className={settingsButtonClass} disabled={!configuration || !canSaveRemote || action.pending} onClick={() => {
+            });
+          }} />
+      </div>
+    </details>)}</section>
+    <section hidden={mode !== 'import'} aria-label="导入配置" className="min-w-0 pt-5">
+      <TransferImport formId={formId} fileInputKey={ownerKey} state={state} visible={visible && mode === 'import'}
+        pending={busy && (pendingOperation === 'import' || pendingOperation === 'legacy') ? pendingOperation : null} onCancel={action.stopWaiting}
+        disabled={!visible || !configuration || !canImport || busy || unresolved || blocked}
+        onSections={(sections) => update((value) => ({ ...value, sections }))}
+        onFiles={(files) => update((value) => ({ ...value, files }))}
+        onImport={() => {
           if (!configuration) return;
-          void action.run(async (signal) => {
-            const value: unknown = JSON.parse(remoteDraft);
-            if (!isJsonData(value)) throw new Error('远端内容须为合法 JSON 数据');
-            const result = await services.settings.saveRemote({ ...owner, section: remoteSection, value, expected_revision: configuration.revision, write_local_backup: backup }, signal);
-            if (!signal.aborted) {
-              setRemoteResult(result.data);
+          run('import', '配置区已导入', async (signal) => {
+            const sections: unknown = JSON.parse(state.sections);
+            if (!jsonObject(sections)) throw new Error('导入内容须为以配置区名为键的 JSON 对象');
+            const result = await services.settings.import({ ...owner, sections, expected_revision: configuration.revision }, signal);
+            if (current(signal)) onUpdated(result.data);
+            return result;
+          });
+        }}
+        onLegacy={() => {
+          if (!configuration) return;
+          run('legacy', '旧备份已导入', async (signal) => {
+            const files = await Promise.all(state.files.map(async (file) => ({ name: file.name, text: await file.text() })));
+            signal.throwIfAborted();
+            const result = await services.settings.importLegacy({ ...owner, expected_revision: configuration.revision, files }, signal);
+            if (current(signal)) onUpdated(result.data);
+            return result;
+          });
+        }} />
+    </section>
+    <section hidden={mode !== 'remote'} aria-label="远端与本地备份" className="min-w-0 pt-5">
+      <TransferRemote formId={formId} identity={JSON.stringify([ownerKey, state.remoteSection])} state={state} remote={remote} visible={visible && mode === 'remote'}
+        pending={busy && (pendingOperation === 'load' || pendingOperation === 'save') ? pendingOperation : null} onCancel={action.stopWaiting}
+        canLoad={visible && !!configuration && canLoadRemote && !busy && !unresolved && !blocked} canSave={visible && !!configuration && canSaveRemote && !busy && !unresolved && !blocked && remote.latest === null && remote.text.length > 0}
+        onSection={(value) => { action.cancel(); update((previous) => ({ ...previous, remoteSection: value })); }}
+        onDraft={(text) => update((previous) => ({ ...previous, remotes: { ...previous.remotes, [state.remoteSection]: { ...(previous.remotes[state.remoteSection] ?? emptyRemote()), text } } }))}
+        onBackup={(backup) => update((value) => ({ ...value, backup }))}
+        onResolve={(adopt) => update((previous) => {
+          const value = previous.remotes[state.remoteSection] ?? emptyRemote();
+          return { ...previous, remotes: { ...previous.remotes, [state.remoteSection]: {
+            ...value, text: adopt && value.latest !== null ? value.latest : value.text,
+            baseline: value.latest ?? value.baseline, latest: null,
+          } } };
+        })}
+        onLoad={() => {
+          if (!configuration) return;
+          run('load', '远端读取结果已更新', async (signal) => {
+            const result = await services.settings.loadRemote({ ...owner, section: state.remoteSection, expected_revision: configuration.revision }, signal);
+            if (current(signal)) {
+              update((previous) => ({ ...previous, remotes: { ...previous.remotes, [state.remoteSection]: readRemoteDraft(previous.remotes[state.remoteSection] ?? emptyRemote(), result.data) } }));
               onUpdated(result.data.revision === null ? null : { format_version: 1, revision: result.data.revision });
             }
             return result;
-          }, { success: '远端保存结果已更新，请核对提交与备份状态' });
-        }}><CloudUpload aria-hidden="true" />保存远端</Button>
-        {remoteResult && (
-          <p role="status" className="text-[12px] leading-6 text-muted-foreground">
-            实际来源：{remoteResult.source === 'remote' ? '远端服务' : '本地备份'} · 远端已提交：
-            {remoteResult.remote_committed ? '是' : '否'} · 本地备份已更新：{remoteResult.backup_updated ? '是' : '否'}
-            {remoteResult.revision === null ? '。请重新读取本地修订后继续写入。' : ''}
-          </p>
-        )}
-      </SettingsGroup>
-      <SettingsFailure error={action.error} logId={action.logId} />
-      <UnknownSettingsTask error={action.error} services={services} />
+          });
+        }}
+        onSave={() => {
+          if (!configuration) return;
+          const submitted = remote.text;
+          run('save', '远端结果已返回，请核对提交与备份状态', async (signal) => {
+            const value: unknown = JSON.parse(submitted);
+            if (!isJsonData(value)) throw new Error('远端内容须为合法 JSON 数据');
+            const result = await services.settings.saveRemote({ ...owner, section: state.remoteSection, value,
+              expected_revision: configuration.revision, write_local_backup: state.backup }, signal);
+            if (current(signal)) {
+              update((previous) => ({ ...previous, remotes: { ...previous.remotes, [state.remoteSection]: {
+                ...(previous.remotes[state.remoteSection] ?? emptyRemote()), baseline: submitted, result: result.data,
+              } } }));
+              onUpdated(result.data.revision === null ? null : { format_version: 1, revision: result.data.revision });
+            }
+            return result;
+          });
+        }} />
+    </section>
+    <div hidden={mode !== 'editor' || !editorReady} className="mt-6 min-w-0">
+      {editorActions}
     </div>
-  );
+    {busy && mode === 'editor' && <Button type="button" variant="ghost" className={`${settingsButtonClass} mt-5`} onClick={action.stopWaiting}>取消等待</Button>}
+    <ActionMessageFallback action={action} />
+    <UnknownSettingsTask error={notice?.error} services={services} onSettled={() => {
+      setNotices((previous) => ({ ...previous, [activeKey]: { error: null } }));
+      onUpdated(null);
+      void sendSettingsMessage(services.context, { level: 'info', title: '原任务已结束，请读取实际配置' });
+    }} />
+  </div>;
 }

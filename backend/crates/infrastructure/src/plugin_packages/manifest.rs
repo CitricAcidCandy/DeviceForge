@@ -129,6 +129,7 @@ pub(crate) fn validate_with_dependencies(
                     "浏览器包要求 SDK API 2 和 ES 模块入口".into(),
                 ));
             }
+            super::browser_contributions::validate(root, &manifest.id)?;
             (
                 manifest.id,
                 manifest.version,

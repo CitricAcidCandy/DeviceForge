@@ -15,7 +15,13 @@ export function AnalysisField({ label, value, onChange, ...input }: {
 }) {
   const id = useId();
   return <div className="grid min-w-0 grid-cols-1 gap-1.5">
-    <Label htmlFor={id} className="text-sm text-muted-foreground">{label}</Label>
-    <Input {...input} id={id} value={value} onChange={(event) => onChange(event.target.value)} />
+    <Label htmlFor={id} className="text-[13px] leading-[22px] font-normal text-muted-foreground">{label}</Label>
+    <Input
+      {...input}
+      id={id}
+      className="h-11 rounded-[7px] border-0 bg-studio-action-soft px-3.5 font-mono text-[16px]! shadow-none"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
   </div>;
 }

@@ -3,6 +3,7 @@ mod archive;
 mod cleanup;
 mod content;
 mod fetch;
+mod migration;
 mod paths;
 mod prepare;
 mod repository;
@@ -28,9 +29,17 @@ pub struct FilePluginInstallations {
     changes: Mutex<()>,
     resource_downloads: Arc<tokio::sync::Mutex<()>>,
     workers: Arc<Semaphore>,
+    work_queue: Semaphore,
     installations: Arc<Semaphore>,
     readers: Arc<Semaphore>,
     trusted_market_sources: Vec<reqwest::Url>,
+}
+
+pub(crate) fn market_urls(sources: &[String]) -> Result<Vec<reqwest::Url>> {
+    if sources.len() > 128 {
+        return Err(Error::TooLarge);
+    }
+    sources.iter().map(|source| fetch::url(source)).collect()
 }
 
 impl FilePluginInstallations {
@@ -48,13 +57,7 @@ impl FilePluginInstallations {
         node_binary: Option<PathBuf>,
         trusted_market_sources: Vec<String>,
     ) -> Result<Arc<Self>> {
-        if trusted_market_sources.len() > 128 {
-            return Err(Error::TooLarge);
-        }
-        let trusted_market_sources = trusted_market_sources
-            .iter()
-            .map(|source| fetch::url(source))
-            .collect::<Result<Vec<_>>>()?;
+        let trusted_market_sources = market_urls(&trusted_market_sources)?;
         let root = user_root.to_owned();
         let (root, lock, node) = tokio::task::spawn_blocking(move || {
             let root = paths::open_root(&root)?;
@@ -101,6 +104,7 @@ impl FilePluginInstallations {
             changes: Mutex::new(()),
             resource_downloads: Arc::new(tokio::sync::Mutex::new(())),
             workers: Arc::new(Semaphore::new(2)),
+            work_queue: Semaphore::new(64),
             installations: Arc::new(Semaphore::new(2)),
             readers: Arc::new(Semaphore::new(8)),
             trusted_market_sources,
@@ -123,11 +127,18 @@ impl FilePluginInstallations {
         &self,
         work: impl FnOnce(&Self) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let permit = self
-            .workers
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| Error::Conflict("插件安装文件工作池已满".into()))?;
+        let waiting = self
+            .work_queue
+            .try_acquire()
+            .map_err(|_| Error::Conflict("插件安装文件等待队列已满".into()))?;
+        let permit = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            self.workers.clone().acquire_owned(),
+        )
+        .await
+        .map_err(|_| Error::Conflict("插件安装文件工作池等待超时".into()))?
+        .map_err(|_| Error::Storage("插件安装文件工作池已关闭".into()))?;
+        drop(waiting);
         let store = self
             .handle
             .upgrade()

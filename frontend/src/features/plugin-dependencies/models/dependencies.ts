@@ -3,9 +3,9 @@ import type { ApiClient } from '../../../services/api/index.ts';
 import { createHttpJobGateway, createJobRunner, JobFailure, JobWaitFailure } from '../../../shared/jobs/index.ts';
 import { createPluginDependenciesHttp } from '../services/http.ts';
 import type {
-  DependencyIssue, DependencyTarget, PluginDependenciesOptions, PluginDependenciesState,
+  DependencyIssue, DependencyRepairActionKind, DependencyTarget, PluginDependenciesOptions, PluginDependenciesState,
 } from '../types/index.ts';
-import { canInstallDependency, initialPluginDependenciesState, missingRequiredDependencies } from '../utils/rules.ts';
+import { batchRequiredDependencies, canInstallDependency, initialPluginDependenciesState } from '../utils/rules.ts';
 
 function issue(error: unknown): DependencyIssue {
   return {
@@ -117,16 +117,20 @@ export function createPluginDependencies(
     await read(signal);
     if (!signal.aborted && !disposed) update({ notice: '任务已完成，已重新读取依赖状态。' });
   }
-  async function submit(action: 'scan' | 'install', ids: readonly string[] | undefined, signal: AbortSignal) {
-    return run(action === 'scan' ? 'scanning' : 'installing', signal, async (current) => {
+  async function submitJob(
+    phase: PluginDependenciesState['phase'],
+    signal: AbortSignal,
+    send: (current: AbortSignal, targetValue: DependencyTarget, expectedRevision: string) => ReturnType<typeof http.scan>,
+  ) {
+    return run(phase, signal, async (current) => {
       if (state.ticket) throw new ApiError('protocol', 'dependency_task_unconfirmed', '请先查询已提交的依赖任务');
       if (!state.result || state.stale) throw new ApiError('protocol', 'dependency_view_required', '请先读取当前依赖状态');
-      const command = { target: state.result.data.target, expected_revision: state.result.data.revision,
-        ...(ids === undefined ? {} : { dependency_ids: ids }) };
+      const targetValue = state.result.data.target;
+      const expectedRevision = state.result.data.revision;
       eventSequence = 0;
       update({ stale: true, job: null, progress: null });
       try {
-        const submitted = await http[action](command, current);
+        const submitted = await send(current, targetValue, expectedRevision);
         if (current.aborted || disposed) return;
         update({ job: submitted.data, logId: submitted.logId, ticket: {
           id: submitted.data.id, operation: submitted.data.operation, submitLogId: submitted.logId,
@@ -140,6 +144,14 @@ export function createPluginDependencies(
       await finish(current);
     });
   }
+  async function submit(action: 'scan' | 'install', ids: readonly string[] | undefined, signal: AbortSignal) {
+    return submitJob(action === 'scan' ? 'scanning' : 'installing', signal, (current, targetValue, expectedRevision) =>
+      http[action]({
+        target: targetValue,
+        expected_revision: expectedRevision,
+        ...(ids === undefined ? {} : { dependency_ids: ids }),
+      }, current));
+  }
 
   return {
     snapshot: () => state,
@@ -147,8 +159,8 @@ export function createPluginDependencies(
     refresh: (signal: AbortSignal) => run('loading', signal, read),
     scan: (signal: AbortSignal) => submit('scan', undefined, signal),
     installRequired(signal: AbortSignal) {
-      const ids = missingRequiredDependencies(state.result?.data.dependencies ?? []);
-      if (!ids.length) return Promise.reject(new ApiError('protocol', 'dependency_nothing_to_install', '没有可安装的缺失必需依赖'));
+      const ids = batchRequiredDependencies(state.result?.data.dependencies ?? []);
+      if (!ids.length) return Promise.reject(new ApiError('protocol', 'dependency_nothing_to_install', '没有可批量安装的必需依赖'));
       return submit('install', ids, signal);
     },
     installDependency(id: string, signal: AbortSignal) {
@@ -156,6 +168,15 @@ export function createPluginDependencies(
       if (!dependency || !canInstallDependency(dependency))
         return Promise.reject(new ApiError('protocol', 'dependency_not_installable', '当前依赖不能自动安装'));
       return submit('install', [id], signal);
+    },
+    repair(action: DependencyRepairActionKind, ids: readonly string[] | undefined, signal: AbortSignal) {
+      return submitJob('repairing', signal, (current, targetValue, expectedRevision) =>
+        http.repair({
+          target: targetValue,
+          expected_revision: expectedRevision,
+          action,
+          ...(ids === undefined ? {} : { dependency_ids: ids }),
+        }, current));
     },
     query: (signal: AbortSignal) => run('querying', signal, finish),
     cancel() {

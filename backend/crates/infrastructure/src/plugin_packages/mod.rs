@@ -2,6 +2,7 @@
 pub(crate) mod archive;
 #[cfg(test)]
 mod archive_tests;
+mod browser_contributions;
 pub(crate) mod manifest;
 mod paths;
 mod storage;

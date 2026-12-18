@@ -1,7 +1,6 @@
 // 发布层仅组合已经构建的插件和工具归档，不调用 Cargo、npm 或设备工具。
-import { copyFile, mkdir, writeFile, mkdtemp, rm, realpath } from 'node:fs/promises';
-import { dirname, join, resolve, relative, isAbsolute, sep, basename } from 'node:path';
-import { tmpdir } from 'node:os';
+import { copyFile, mkdir, writeFile, realpath } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import {
   validateRelease,
@@ -16,6 +15,7 @@ import { portableOfficialMembers } from './templates.mjs';
 import { fixedVersion, versionSatisfied } from './versions.mjs';
 import { validateDependencies } from './dependencies.mjs';
 import { prepareDependencies } from './pack-dependencies.mjs';
+import { buildPluginOutput } from '../../cli/src/plugin-authoring/build-output.mjs';
 
 const fail = (condition, message) => {
   if (!condition) throw new Error(message);
@@ -206,12 +206,13 @@ export async function packRelease({
   destination,
   platform = `${process.platform}-${process.arch}`,
 }) {
-  const staging = await mkdtemp(join(tmpdir(), 'deviceforge-release-pack-'));
-  try {
-    const prepared = await prepareRelease(resolve(source), resolve(inputs), platform, { staging });
-    const directory = resolve(destination);
-    // 所有随包资源及依赖声明验证成功后才创建输出；现有目录永不覆盖。
-    await mkdir(directory);
+  fail(typeof platform === 'string' && /^[a-z0-9]+-[a-z0-9-]+$/.test(platform), '打包平台必须为 os-arch 标识');
+  const sourcePath = await realpath(resolve(source));
+  const declaration = validateRelease(await readJson(sourcePath), { source: true });
+  return buildPluginOutput(destination, { source: sourcePath, id: declaration.id, platform }, async (directory, target) => {
+    const staging = join(directory, 'components');
+    await mkdir(staging);
+    const prepared = await prepareRelease(sourcePath, resolve(inputs), platform, { staging });
     await mkdir(join(directory, 'blobs'));
     const members = [],
       manifestBytes = jsonBytes(prepared.manifest);
@@ -233,23 +234,10 @@ export async function packRelease({
       platform,
       revision: digestBytes(manifestBytes),
       resources: members.length,
-      archive,
+      archive: join(target, `${prepared.manifest.id}-${prepared.manifest.version}-${platform}.zip`),
       ...(await measureFile(archive, OFFLINE_LIMIT)),
     };
     await writeFile(join(directory, 'pack-report.json'), jsonBytes(report), { flag: 'wx' });
     return report;
-  } finally {
-    const absolute = await realpath(staging),
-      temporary = await realpath(tmpdir()),
-      offset = relative(temporary, absolute);
-    fail(
-      offset &&
-        !isAbsolute(offset) &&
-        offset !== '..' &&
-        !offset.startsWith('..' + sep) &&
-        basename(absolute).startsWith('deviceforge-release-pack-'),
-      '发布暂存清理路径越界',
-    );
-    await rm(absolute, { recursive: true, force: true });
-  }
+  });
 }

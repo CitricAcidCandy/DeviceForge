@@ -32,7 +32,7 @@ test('文件业务插件恢复原返回入口与内容，按实际容器而非�
     const root = document.querySelector('section');
     assert.ok(root?.classList.contains('@container/files'));
     assert.equal(document.querySelector('a')?.getAttribute('href'), '#/settings');
-    assert.equal(document.querySelector('h1')?.textContent, '文件');
+    assert.equal(document.querySelector('h1')?.textContent, '服务器文件');
     assert.equal(document.body.textContent?.includes('文件插件'), false);
     const columns = [...document.querySelectorAll('div')].find((element) =>
       element.classList.contains('@min-[1051px]/files:grid-cols-[minmax(240px,280px)_minmax(0,1fr)]'));
@@ -54,8 +54,14 @@ test('文件业务插件恢复原返回入口与内容，按实际容器而非�
     const download = [...content.querySelectorAll('button')].find((element) => element.textContent === '下载原文件');
     const remove = [...content.querySelectorAll('button')].find((element) => element.textContent === '删除产物');
     assert.ok(download && remove);
-    assert.ok(metadata.compareDocumentPosition(download) & page.window.Node.DOCUMENT_POSITION_FOLLOWING);
-    assert.ok(metadata.compareDocumentPosition(remove) & page.window.Node.DOCUMENT_POSITION_FOLLOWING);
+    const selected = content.querySelector('.bg-studio-selected');
+    assert.ok(selected && selected.classList.contains('text-studio-black'));
+    assert.equal(selected.querySelector('h2')?.textContent, '说明.txt');
+    assert.ok(selected.contains(download) && selected.contains(remove));
+    assert.ok(selected.compareDocumentPosition(metadata) & page.window.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.equal(content.querySelector('table'), null);
+    assert.ok(source.classList.contains('@min-[641px]/files:grid-cols-2'));
+    assert.ok(source.classList.contains('@min-[1051px]/files:grid-cols-1'));
     const compiler = await compile('@theme { --spacing: 0.25rem; } @tailwind utilities;');
     const css = compiler.build(['@container/files', ...columns.classList, ...source.classList,
       ...content.classList, ...metadata.classList]);
@@ -64,12 +70,11 @@ test('文件业务插件恢复原返回入口与内容，按实际容器而非�
     assert.match(css, /@container files \(width >= 641px\)/);
     assert.match(css, /grid-template-columns: minmax\(240px,\s*280px\) minmax\(0,\s*1fr\)/);
     assert.match(css, /grid-template-columns: repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-    assert.match(css, /max-width: 640px/);
-    assert.match(css, /padding-right: 28px|padding-right: calc\(var\(--spacing\) \* 7\)/);
+    assert.match(css, /padding-right: calc\(var\(--spacing\) \* 6\)/);
     assert.match(css, /border-right-style: var\(--tw-border-style\)/);
     assert.match(css, /border-bottom-style: var\(--tw-border-style\)/);
     assert.match(css, /gap: calc\(var\(--spacing\) \* 6\)/);
-    assert.match(css, /gap: calc\(var\(--spacing\) \* 8\)/);
+    assert.match(css, /gap: calc\(var\(--spacing\) \* 4\)/);
     assert.doesNotMatch(css, /@media/);
   } finally {
     page?.window.close();

@@ -107,7 +107,7 @@ function h(e, t) {
 }
 //#endregion
 //#region ../examples/browser-debugger/src/style.ts
-var g = "/*! tailwindcss v4.3.3 | MIT License | https://tailwindcss.com */\n@layer properties;\n@scope ([data-deviceforge-debugger]) {\n  .collapse {\n    visibility: collapse;\n  }\n  .visible {\n    visibility: visible;\n  }\n  .sr-only {\n    position: absolute;\n    width: 1px;\n    height: 1px;\n    padding: 0;\n    margin: -1px;\n    overflow: hidden;\n    clip-path: inset(50%);\n    white-space: nowrap;\n    border-width: 0;\n  }\n  .absolute {\n    position: absolute;\n  }\n  .fixed {\n    position: fixed;\n  }\n  .relative {\n    position: relative;\n  }\n  .sticky {\n    position: sticky;\n  }\n  .top-0 {\n    top: 0px;\n  }\n  .top-\\[var\\(--df-y\\)\\] {\n    top: var(--df-y);\n  }\n  .right-0 {\n    right: 0px;\n  }\n  .bottom-0 {\n    bottom: 0px;\n  }\n  .bottom-6 {\n    bottom: calc(0.25rem * 6);\n  }\n  .bottom-full {\n    bottom: 100%;\n  }\n  .left-0 {\n    left: 0px;\n  }\n  .left-1\\/2 {\n    left: calc(1 / 2 * 100%);\n  }\n  .left-\\[var\\(--df-x\\)\\] {\n    left: var(--df-x);\n  }\n  .z-10 {\n    z-index: 10;\n  }\n  .z-\\[2147483000\\] {\n    z-index: 2147483000;\n  }\n  .z-\\[2147483001\\] {\n    z-index: 2147483001;\n  }\n  .my-2 {\n    margin-block: calc(0.25rem * 2);\n  }\n  .mt-0\\.5 {\n    margin-top: calc(0.25rem * 0.5);\n  }\n  .mt-1 {\n    margin-top: 0.25rem;\n  }\n  .mt-2 {\n    margin-top: calc(0.25rem * 2);\n  }\n  .mt-3 {\n    margin-top: calc(0.25rem * 3);\n  }\n  .mt-4 {\n    margin-top: calc(0.25rem * 4);\n  }\n  .mr-2 {\n    margin-right: calc(0.25rem * 2);\n  }\n  .mr-auto {\n    margin-right: auto;\n  }\n  .mb-2 {\n    margin-bottom: calc(0.25rem * 2);\n  }\n  .mb-3 {\n    margin-bottom: calc(0.25rem * 3);\n  }\n  .mb-4 {\n    margin-bottom: calc(0.25rem * 4);\n  }\n  .block {\n    display: block;\n  }\n  .flex {\n    display: flex;\n  }\n  .grid {\n    display: grid;\n  }\n  .hidden {\n    display: none;\n  }\n  .inline-flex {\n    display: inline-flex;\n  }\n  .table {\n    display: table;\n  }\n  .size-4 {\n    width: calc(0.25rem * 4);\n    height: calc(0.25rem * 4);\n  }\n  .size-6 {\n    width: calc(0.25rem * 6);\n    height: calc(0.25rem * 6);\n  }\n  .size-7 {\n    width: calc(0.25rem * 7);\n    height: calc(0.25rem * 7);\n  }\n  .size-9 {\n    width: calc(0.25rem * 9);\n    height: calc(0.25rem * 9);\n  }\n  .size-12 {\n    width: calc(0.25rem * 12);\n    height: calc(0.25rem * 12);\n  }\n  .size-px {\n    width: 1px;\n    height: 1px;\n  }\n  .h-\\[var\\(--df-height\\)\\] {\n    height: var(--df-height);\n  }\n  .max-h-64 {\n    max-height: calc(0.25rem * 64);\n  }\n  .max-h-72 {\n    max-height: calc(0.25rem * 72);\n  }\n  .max-h-80 {\n    max-height: calc(0.25rem * 80);\n  }\n  .min-h-0 {\n    min-height: 0px;\n  }\n  .min-h-9 {\n    min-height: calc(0.25rem * 9);\n  }\n  .min-h-14 {\n    min-height: calc(0.25rem * 14);\n  }\n  .min-h-20 {\n    min-height: calc(0.25rem * 20);\n  }\n  .min-h-24 {\n    min-height: calc(0.25rem * 24);\n  }\n  .min-h-28 {\n    min-height: calc(0.25rem * 28);\n  }\n  .min-h-40 {\n    min-height: calc(0.25rem * 40);\n  }\n  .min-h-44 {\n    min-height: calc(0.25rem * 44);\n  }\n  .min-h-64 {\n    min-height: calc(0.25rem * 64);\n  }\n  .min-h-80 {\n    min-height: calc(0.25rem * 80);\n  }\n  .min-h-\\[72px\\] {\n    min-height: 72px;\n  }\n  .min-h-full {\n    min-height: 100%;\n  }\n  .w-\\[var\\(--df-width\\)\\] {\n    width: var(--df-width);\n  }\n  .w-full {\n    width: 100%;\n  }\n  .max-w-80 {\n    max-width: calc(0.25rem * 80);\n  }\n  .max-w-xl {\n    max-width: 36rem;\n  }\n  .min-w-0 {\n    min-width: 0px;\n  }\n  .min-w-32 {\n    min-width: calc(0.25rem * 32);\n  }\n  .min-w-36 {\n    min-width: calc(0.25rem * 36);\n  }\n  .min-w-40 {\n    min-width: calc(0.25rem * 40);\n  }\n  .flex-1 {\n    flex: 1;\n  }\n  .shrink-0 {\n    flex-shrink: 0;\n  }\n  .-translate-x-1\\/2 {\n    --tw-translate-x: calc(calc(1 / 2 * 100%) * -1);\n    translate: var(--tw-translate-x) var(--tw-translate-y);\n  }\n  .cursor-pointer {\n    cursor: pointer;\n  }\n  .cursor-se-resize {\n    cursor: se-resize;\n  }\n  .touch-none {\n    touch-action: none;\n  }\n  .resize {\n    resize: both;\n  }\n  .list-inside {\n    list-style-position: inside;\n  }\n  .list-disc {\n    list-style-type: disc;\n  }\n  .grid-cols-1 {\n    grid-template-columns: repeat(1, minmax(0, 1fr));\n  }\n  .grid-cols-2 {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n  .grid-cols-\\[100px_minmax\\(0\\,1fr\\)\\] {\n    grid-template-columns: 100px minmax(0,1fr);\n  }\n  .grid-cols-\\[224px_minmax\\(0\\,1fr\\)\\] {\n    grid-template-columns: 224px minmax(0,1fr);\n  }\n  .grid-cols-\\[minmax\\(0\\,1\\.4fr\\)_minmax\\(230px\\,1fr\\)\\] {\n    grid-template-columns: minmax(0,1.4fr) minmax(230px,1fr);\n  }\n  .grid-cols-\\[minmax\\(0\\,1\\.66fr\\)_minmax\\(280px\\,1fr\\)\\] {\n    grid-template-columns: minmax(0,1.66fr) minmax(280px,1fr);\n  }\n  .grid-cols-\\[minmax\\(190px\\,28\\%\\)_minmax\\(0\\,1fr\\)\\] {\n    grid-template-columns: minmax(190px,28%) minmax(0,1fr);\n  }\n  .flex-col {\n    flex-direction: column;\n  }\n  .flex-wrap {\n    flex-wrap: wrap;\n  }\n  .items-center {\n    align-items: center;\n  }\n  .items-start {\n    align-items: flex-start;\n  }\n  .justify-center {\n    justify-content: center;\n  }\n  .gap-1 {\n    gap: 0.25rem;\n  }\n  .gap-2 {\n    gap: calc(0.25rem * 2);\n  }\n  .gap-3 {\n    gap: calc(0.25rem * 3);\n  }\n  .gap-4 {\n    gap: calc(0.25rem * 4);\n  }\n  .gap-6 {\n    gap: calc(0.25rem * 6);\n  }\n  .space-y-1 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(0.25rem * var(--tw-space-y-reverse));\n      margin-block-end: calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .space-y-2 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(calc(0.25rem * 2) * var(--tw-space-y-reverse));\n      margin-block-end: calc(calc(0.25rem * 2) * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .space-y-3 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(calc(0.25rem * 3) * var(--tw-space-y-reverse));\n      margin-block-end: calc(calc(0.25rem * 3) * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .space-y-4 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(calc(0.25rem * 4) * var(--tw-space-y-reverse));\n      margin-block-end: calc(calc(0.25rem * 4) * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .space-y-5 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(calc(0.25rem * 5) * var(--tw-space-y-reverse));\n      margin-block-end: calc(calc(0.25rem * 5) * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .truncate {\n    overflow: hidden;\n    text-overflow: ellipsis;\n    white-space: nowrap;\n  }\n  .overflow-auto {\n    overflow: auto;\n  }\n  .overflow-hidden {\n    overflow: hidden;\n  }\n  .rounded {\n    border-radius: 0.25rem;\n  }\n  .rounded-2xl {\n    border-radius: 1rem;\n  }\n  .rounded-full {\n    border-radius: calc(infinity * 1px);\n  }\n  .rounded-lg {\n    border-radius: 0.5rem;\n  }\n  .rounded-md {\n    border-radius: 0.375rem;\n  }\n  .rounded-xl {\n    border-radius: 0.75rem;\n  }\n  .rounded-br-xl {\n    border-bottom-right-radius: 0.75rem;\n  }\n  .border {\n    border-style: var(--tw-border-style);\n    border-width: 1px;\n  }\n  .border-t {\n    border-top-style: var(--tw-border-style);\n    border-top-width: 1px;\n  }\n  .border-b {\n    border-bottom-style: var(--tw-border-style);\n    border-bottom-width: 1px;\n  }\n  .border-dashed {\n    --tw-border-style: dashed;\n    border-style: dashed;\n  }\n  .border-\\[\\#6C4CF5\\] {\n    border-color: #6C4CF5;\n  }\n  .border-\\[\\#7A879B\\] {\n    border-color: #7A879B;\n  }\n  .border-\\[\\#E6EAF3\\] {\n    border-color: #E6EAF3;\n  }\n  .border-transparent {\n    border-color: transparent;\n  }\n  .border-white {\n    border-color: #fff;\n  }\n  .bg-\\[\\#6C4CF5\\] {\n    background-color: #6C4CF5;\n  }\n  .bg-\\[\\#EAF8F0\\] {\n    background-color: #EAF8F0;\n  }\n  .bg-\\[\\#EFEBFF\\] {\n    background-color: #EFEBFF;\n  }\n  .bg-\\[\\#F7F8FC\\] {\n    background-color: #F7F8FC;\n  }\n  .bg-\\[\\#FBFCFE\\] {\n    background-color: #FBFCFE;\n  }\n  .bg-\\[\\#FDF6ED\\] {\n    background-color: #FDF6ED;\n  }\n  .bg-white {\n    background-color: #fff;\n  }\n  .p-2 {\n    padding: calc(0.25rem * 2);\n  }\n  .p-3 {\n    padding: calc(0.25rem * 3);\n  }\n  .p-4 {\n    padding: calc(0.25rem * 4);\n  }\n  .p-5 {\n    padding: calc(0.25rem * 5);\n  }\n  .p-6 {\n    padding: calc(0.25rem * 6);\n  }\n  .px-1\\.5 {\n    padding-inline: calc(0.25rem * 1.5);\n  }\n  .px-2 {\n    padding-inline: calc(0.25rem * 2);\n  }\n  .px-3 {\n    padding-inline: calc(0.25rem * 3);\n  }\n  .px-4 {\n    padding-inline: calc(0.25rem * 4);\n  }\n  .px-5 {\n    padding-inline: calc(0.25rem * 5);\n  }\n  .px-6 {\n    padding-inline: calc(0.25rem * 6);\n  }\n  .py-0\\.5 {\n    padding-block: calc(0.25rem * 0.5);\n  }\n  .py-1\\.5 {\n    padding-block: calc(0.25rem * 1.5);\n  }\n  .py-2 {\n    padding-block: calc(0.25rem * 2);\n  }\n  .py-3 {\n    padding-block: calc(0.25rem * 3);\n  }\n  .py-4 {\n    padding-block: calc(0.25rem * 4);\n  }\n  .pr-2 {\n    padding-right: calc(0.25rem * 2);\n  }\n  .pr-10 {\n    padding-right: calc(0.25rem * 10);\n  }\n  .pl-\\[var\\(--df-depth\\)\\] {\n    padding-left: var(--df-depth);\n  }\n  .text-center {\n    text-align: center;\n  }\n  .text-left {\n    text-align: left;\n  }\n  .font-mono {\n    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',\n    monospace;\n  }\n  .font-sans {\n    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial,\n    sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';\n  }\n  .text-lg {\n    font-size: 1.125rem;\n    line-height: var(--tw-leading, calc(1.75 / 1.125));\n  }\n  .text-sm {\n    font-size: 0.875rem;\n    line-height: var(--tw-leading, calc(1.25 / 0.875));\n  }\n  .text-xs {\n    font-size: 0.75rem;\n    line-height: var(--tw-leading, calc(1 / 0.75));\n  }\n  .text-\\[13px\\] {\n    font-size: 13px;\n  }\n  .text-\\[15px\\] {\n    font-size: 15px;\n  }\n  .text-\\[18px\\] {\n    font-size: 18px;\n  }\n  .leading-relaxed {\n    --tw-leading: 1.625;\n    line-height: 1.625;\n  }\n  .font-medium {\n    --tw-font-weight: 500;\n    font-weight: 500;\n  }\n  .font-semibold {\n    --tw-font-weight: 600;\n    font-weight: 600;\n  }\n  .break-words {\n    overflow-wrap: break-word;\n  }\n  .break-all {\n    word-break: break-all;\n  }\n  .whitespace-pre-wrap {\n    white-space: pre-wrap;\n  }\n  .text-\\[\\#6C4CF5\\] {\n    color: #6C4CF5;\n  }\n  .text-\\[\\#8A4D00\\] {\n    color: #8A4D00;\n  }\n  .text-\\[\\#17664F\\] {\n    color: #17664F;\n  }\n  .text-\\[\\#23272E\\] {\n    color: #23272E;\n  }\n  .text-\\[\\#556176\\] {\n    color: #556176;\n  }\n  .text-white {\n    color: #fff;\n  }\n  .accent-\\[\\#6C4CF5\\] {\n    accent-color: #6C4CF5;\n  }\n  .opacity-0 {\n    opacity: 0%;\n  }\n  .shadow-2xl {\n    --tw-shadow: 0 25px 50px -12px var(--tw-shadow-color, rgb(0 0 0 / 0.25));\n    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);\n  }\n  .shadow-lg {\n    --tw-shadow: 0 10px 15px -3px var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 4px 6px -4px var(--tw-shadow-color, rgb(0 0 0 / 0.1));\n    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);\n  }\n  .outline-none {\n    --tw-outline-style: none;\n    outline-style: none;\n  }\n  .select-none {\n    -webkit-user-select: none;\n    user-select: none;\n  }\n  .hover\\:bg-\\[\\#5835DA\\] {\n    &:hover {\n      @media (hover: hover) {\n        background-color: #5835DA;\n      }\n    }\n  }\n  .hover\\:bg-\\[\\#F7F8FC\\] {\n    &:hover {\n      @media (hover: hover) {\n        background-color: #F7F8FC;\n      }\n    }\n  }\n  .focus-visible\\:ring-2 {\n    &:focus-visible {\n      --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);\n      box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);\n    }\n  }\n  .focus-visible\\:ring-\\[\\#6C4CF5\\] {\n    &:focus-visible {\n      --tw-ring-color: #6C4CF5;\n    }\n  }\n  .focus-visible\\:ring-offset-2 {\n    &:focus-visible {\n      --tw-ring-offset-width: 2px;\n      --tw-ring-offset-shadow: var(--tw-ring-inset,) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);\n    }\n  }\n  .disabled\\:cursor-not-allowed {\n    &:disabled {\n      cursor: not-allowed;\n    }\n  }\n  .disabled\\:opacity-50 {\n    &:disabled {\n      opacity: 50%;\n    }\n  }\n  .disabled\\:opacity-60 {\n    &:disabled {\n      opacity: 60%;\n    }\n  }\n  .max-\\[700px\\]\\:grid-cols-1 {\n    @media (width < 700px) {\n      grid-template-columns: repeat(1, minmax(0, 1fr));\n    }\n  }\n}\n@property --tw-translate-x {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0;\n}\n@property --tw-translate-y {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0;\n}\n@property --tw-translate-z {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0;\n}\n@property --tw-space-y-reverse {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0;\n}\n@property --tw-border-style {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: solid;\n}\n@property --tw-leading {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-font-weight {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@property --tw-shadow-color {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-shadow-alpha {\n  syntax: \"<percentage>\";\n  inherits: false;\n  initial-value: 100%;\n}\n@property --tw-inset-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@property --tw-inset-shadow-color {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-inset-shadow-alpha {\n  syntax: \"<percentage>\";\n  inherits: false;\n  initial-value: 100%;\n}\n@property --tw-ring-color {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-ring-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@property --tw-inset-ring-color {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-inset-ring-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@property --tw-ring-inset {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-ring-offset-width {\n  syntax: \"<length>\";\n  inherits: false;\n  initial-value: 0px;\n}\n@property --tw-ring-offset-color {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: #fff;\n}\n@property --tw-ring-offset-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@layer properties {\n  @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {\n    *, ::before, ::after, ::backdrop {\n      --tw-translate-x: 0;\n      --tw-translate-y: 0;\n      --tw-translate-z: 0;\n      --tw-space-y-reverse: 0;\n      --tw-border-style: solid;\n      --tw-leading: initial;\n      --tw-font-weight: initial;\n      --tw-shadow: 0 0 #0000;\n      --tw-shadow-color: initial;\n      --tw-shadow-alpha: 100%;\n      --tw-inset-shadow: 0 0 #0000;\n      --tw-inset-shadow-color: initial;\n      --tw-inset-shadow-alpha: 100%;\n      --tw-ring-color: initial;\n      --tw-ring-shadow: 0 0 #0000;\n      --tw-inset-ring-color: initial;\n      --tw-inset-ring-shadow: 0 0 #0000;\n      --tw-ring-inset: initial;\n      --tw-ring-offset-width: 0px;\n      --tw-ring-offset-color: #fff;\n      --tw-ring-offset-shadow: 0 0 #0000;\n    }\n  }\n}\n";
+var g = "/*! tailwindcss v4.3.3 | MIT License | https://tailwindcss.com */\n@layer properties;\n@scope ([data-deviceforge-debugger]) {\n  .collapse {\n    visibility: collapse;\n  }\n  .visible {\n    visibility: visible;\n  }\n  .sr-only {\n    position: absolute;\n    width: 1px;\n    height: 1px;\n    padding: 0;\n    margin: -1px;\n    overflow: hidden;\n    clip-path: inset(50%);\n    white-space: nowrap;\n    border-width: 0;\n  }\n  .absolute {\n    position: absolute;\n  }\n  .fixed {\n    position: fixed;\n  }\n  .relative {\n    position: relative;\n  }\n  .sticky {\n    position: sticky;\n  }\n  .top-0 {\n    top: 0px;\n  }\n  .top-\\[var\\(--df-y\\)\\] {\n    top: var(--df-y);\n  }\n  .right-0 {\n    right: 0px;\n  }\n  .bottom-0 {\n    bottom: 0px;\n  }\n  .bottom-6 {\n    bottom: calc(0.25rem * 6);\n  }\n  .bottom-full {\n    bottom: 100%;\n  }\n  .left-0 {\n    left: 0px;\n  }\n  .left-1\\/2 {\n    left: calc(1 / 2 * 100%);\n  }\n  .left-\\[var\\(--df-x\\)\\] {\n    left: var(--df-x);\n  }\n  .z-10 {\n    z-index: 10;\n  }\n  .z-\\[2147483000\\] {\n    z-index: 2147483000;\n  }\n  .z-\\[2147483001\\] {\n    z-index: 2147483001;\n  }\n  .container {\n    width: 100%;\n    @media (width >= 40rem) {\n      max-width: 40rem;\n    }\n    @media (width >= 48rem) {\n      max-width: 48rem;\n    }\n    @media (width >= 64rem) {\n      max-width: 64rem;\n    }\n    @media (width >= 80rem) {\n      max-width: 80rem;\n    }\n    @media (width >= 96rem) {\n      max-width: 96rem;\n    }\n  }\n  .mx-6 {\n    margin-inline: calc(0.25rem * 6);\n  }\n  .my-2 {\n    margin-block: calc(0.25rem * 2);\n  }\n  .my-3 {\n    margin-block: calc(0.25rem * 3);\n  }\n  .mt-0\\.5 {\n    margin-top: calc(0.25rem * 0.5);\n  }\n  .mt-1 {\n    margin-top: 0.25rem;\n  }\n  .mt-2 {\n    margin-top: calc(0.25rem * 2);\n  }\n  .mt-3 {\n    margin-top: calc(0.25rem * 3);\n  }\n  .mt-4 {\n    margin-top: calc(0.25rem * 4);\n  }\n  .mr-2 {\n    margin-right: calc(0.25rem * 2);\n  }\n  .mr-auto {\n    margin-right: auto;\n  }\n  .mb-2 {\n    margin-bottom: calc(0.25rem * 2);\n  }\n  .mb-3 {\n    margin-bottom: calc(0.25rem * 3);\n  }\n  .mb-4 {\n    margin-bottom: calc(0.25rem * 4);\n  }\n  .block {\n    display: block;\n  }\n  .flex {\n    display: flex;\n  }\n  .grid {\n    display: grid;\n  }\n  .hidden {\n    display: none;\n  }\n  .inline-flex {\n    display: inline-flex;\n  }\n  .table {\n    display: table;\n  }\n  .size-4 {\n    width: calc(0.25rem * 4);\n    height: calc(0.25rem * 4);\n  }\n  .size-6 {\n    width: calc(0.25rem * 6);\n    height: calc(0.25rem * 6);\n  }\n  .size-7 {\n    width: calc(0.25rem * 7);\n    height: calc(0.25rem * 7);\n  }\n  .size-9 {\n    width: calc(0.25rem * 9);\n    height: calc(0.25rem * 9);\n  }\n  .size-12 {\n    width: calc(0.25rem * 12);\n    height: calc(0.25rem * 12);\n  }\n  .size-px {\n    width: 1px;\n    height: 1px;\n  }\n  .h-\\[var\\(--df-height\\)\\] {\n    height: var(--df-height);\n  }\n  .max-h-64 {\n    max-height: calc(0.25rem * 64);\n  }\n  .max-h-72 {\n    max-height: calc(0.25rem * 72);\n  }\n  .max-h-80 {\n    max-height: calc(0.25rem * 80);\n  }\n  .min-h-0 {\n    min-height: 0px;\n  }\n  .min-h-8 {\n    min-height: calc(0.25rem * 8);\n  }\n  .min-h-9 {\n    min-height: calc(0.25rem * 9);\n  }\n  .min-h-12 {\n    min-height: calc(0.25rem * 12);\n  }\n  .min-h-14 {\n    min-height: calc(0.25rem * 14);\n  }\n  .min-h-20 {\n    min-height: calc(0.25rem * 20);\n  }\n  .min-h-24 {\n    min-height: calc(0.25rem * 24);\n  }\n  .min-h-28 {\n    min-height: calc(0.25rem * 28);\n  }\n  .min-h-40 {\n    min-height: calc(0.25rem * 40);\n  }\n  .min-h-44 {\n    min-height: calc(0.25rem * 44);\n  }\n  .min-h-64 {\n    min-height: calc(0.25rem * 64);\n  }\n  .min-h-80 {\n    min-height: calc(0.25rem * 80);\n  }\n  .min-h-\\[52px\\] {\n    min-height: 52px;\n  }\n  .min-h-\\[72px\\] {\n    min-height: 72px;\n  }\n  .w-6 {\n    width: calc(0.25rem * 6);\n  }\n  .w-\\[var\\(--df-width\\)\\] {\n    width: var(--df-width);\n  }\n  .w-full {\n    width: 100%;\n  }\n  .max-w-24 {\n    max-width: calc(0.25rem * 24);\n  }\n  .max-w-80 {\n    max-width: calc(0.25rem * 80);\n  }\n  .max-w-xl {\n    max-width: 36rem;\n  }\n  .min-w-0 {\n    min-width: 0px;\n  }\n  .min-w-32 {\n    min-width: calc(0.25rem * 32);\n  }\n  .min-w-36 {\n    min-width: calc(0.25rem * 36);\n  }\n  .min-w-40 {\n    min-width: calc(0.25rem * 40);\n  }\n  .flex-1 {\n    flex: 1;\n  }\n  .shrink-0 {\n    flex-shrink: 0;\n  }\n  .-translate-x-1\\/2 {\n    --tw-translate-x: calc(calc(1 / 2 * 100%) * -1);\n    translate: var(--tw-translate-x) var(--tw-translate-y);\n  }\n  .cursor-pointer {\n    cursor: pointer;\n  }\n  .cursor-se-resize {\n    cursor: se-resize;\n  }\n  .touch-none {\n    touch-action: none;\n  }\n  .resize {\n    resize: both;\n  }\n  .list-inside {\n    list-style-position: inside;\n  }\n  .list-disc {\n    list-style-type: disc;\n  }\n  .grid-cols-1 {\n    grid-template-columns: repeat(1, minmax(0, 1fr));\n  }\n  .grid-cols-2 {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n  .grid-cols-\\[100px_minmax\\(0\\,1fr\\)\\] {\n    grid-template-columns: 100px minmax(0,1fr);\n  }\n  .grid-cols-\\[224px_minmax\\(0\\,1fr\\)\\] {\n    grid-template-columns: 224px minmax(0,1fr);\n  }\n  .grid-cols-\\[384px_minmax\\(0\\,1fr\\)\\] {\n    grid-template-columns: 384px minmax(0,1fr);\n  }\n  .grid-cols-\\[minmax\\(0\\,1\\.4fr\\)_minmax\\(230px\\,1fr\\)\\] {\n    grid-template-columns: minmax(0,1.4fr) minmax(230px,1fr);\n  }\n  .grid-cols-\\[minmax\\(190px\\,28\\%\\)_minmax\\(0\\,1fr\\)\\] {\n    grid-template-columns: minmax(190px,28%) minmax(0,1fr);\n  }\n  .flex-col {\n    flex-direction: column;\n  }\n  .flex-wrap {\n    flex-wrap: wrap;\n  }\n  .items-center {\n    align-items: center;\n  }\n  .items-start {\n    align-items: flex-start;\n  }\n  .justify-center {\n    justify-content: center;\n  }\n  .gap-1 {\n    gap: 0.25rem;\n  }\n  .gap-2 {\n    gap: calc(0.25rem * 2);\n  }\n  .gap-3 {\n    gap: calc(0.25rem * 3);\n  }\n  .gap-4 {\n    gap: calc(0.25rem * 4);\n  }\n  .gap-6 {\n    gap: calc(0.25rem * 6);\n  }\n  .space-y-1 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(0.25rem * var(--tw-space-y-reverse));\n      margin-block-end: calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .space-y-2 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(calc(0.25rem * 2) * var(--tw-space-y-reverse));\n      margin-block-end: calc(calc(0.25rem * 2) * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .space-y-3 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(calc(0.25rem * 3) * var(--tw-space-y-reverse));\n      margin-block-end: calc(calc(0.25rem * 3) * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .space-y-4 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(calc(0.25rem * 4) * var(--tw-space-y-reverse));\n      margin-block-end: calc(calc(0.25rem * 4) * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .space-y-5 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(calc(0.25rem * 5) * var(--tw-space-y-reverse));\n      margin-block-end: calc(calc(0.25rem * 5) * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .gap-x-3 {\n    column-gap: calc(0.25rem * 3);\n  }\n  .gap-y-1 {\n    row-gap: 0.25rem;\n  }\n  .gap-y-2 {\n    row-gap: calc(0.25rem * 2);\n  }\n  .truncate {\n    overflow: hidden;\n    text-overflow: ellipsis;\n    white-space: nowrap;\n  }\n  .overflow-auto {\n    overflow: auto;\n  }\n  .overflow-hidden {\n    overflow: hidden;\n  }\n  .overflow-y-auto {\n    overflow-y: auto;\n  }\n  .overscroll-contain {\n    overscroll-behavior: contain;\n  }\n  .rounded {\n    border-radius: 0.25rem;\n  }\n  .rounded-\\[var\\(--studio-radius\\)\\] {\n    border-radius: var(--studio-radius);\n  }\n  .rounded-full {\n    border-radius: calc(infinity * 1px);\n  }\n  .rounded-lg {\n    border-radius: 0.5rem;\n  }\n  .rounded-md {\n    border-radius: 0.375rem;\n  }\n  .rounded-xl {\n    border-radius: 0.75rem;\n  }\n  .rounded-br-xl {\n    border-bottom-right-radius: 0.75rem;\n  }\n  .border {\n    border-style: var(--tw-border-style);\n    border-width: 1px;\n  }\n  .border-t {\n    border-top-style: var(--tw-border-style);\n    border-top-width: 1px;\n  }\n  .border-r {\n    border-right-style: var(--tw-border-style);\n    border-right-width: 1px;\n  }\n  .border-b {\n    border-bottom-style: var(--tw-border-style);\n    border-bottom-width: 1px;\n  }\n  .border-dashed {\n    --tw-border-style: dashed;\n    border-style: dashed;\n  }\n  .border-\\[var\\(--hairline\\)\\] {\n    border-color: var(--hairline);\n  }\n  .border-\\[var\\(--hairline-strong\\)\\] {\n    border-color: var(--hairline-strong);\n  }\n  .border-\\[var\\(--input\\)\\] {\n    border-color: var(--input);\n  }\n  .border-\\[var\\(--studio-divider\\)\\] {\n    border-color: var(--studio-divider);\n  }\n  .border-transparent {\n    border-color: transparent;\n  }\n  .bg-\\[var\\(--destructive\\)\\]\\/5 {\n    background-color: var(--destructive);\n    @supports (color: color-mix(in lab, red, red)) {\n      background-color: color-mix(in oklab, var(--destructive) 5%, transparent);\n    }\n  }\n  .bg-\\[var\\(--muted\\)\\] {\n    background-color: var(--muted);\n  }\n  .bg-\\[var\\(--primary\\)\\] {\n    background-color: var(--primary);\n  }\n  .bg-\\[var\\(--studio-action-soft\\)\\] {\n    background-color: var(--studio-action-soft);\n  }\n  .bg-\\[var\\(--studio-black\\)\\] {\n    background-color: var(--studio-black);\n  }\n  .bg-\\[var\\(--studio-selected\\)\\] {\n    background-color: var(--studio-selected);\n  }\n  .bg-\\[var\\(--success\\)\\]\\/5 {\n    background-color: var(--success);\n    @supports (color: color-mix(in lab, red, red)) {\n      background-color: color-mix(in oklab, var(--success) 5%, transparent);\n    }\n  }\n  .bg-\\[var\\(--surface-card\\)\\] {\n    background-color: var(--surface-card);\n  }\n  .bg-\\[var\\(--surface-chrome\\)\\] {\n    background-color: var(--surface-chrome);\n  }\n  .bg-\\[var\\(--surface-raised\\)\\] {\n    background-color: var(--surface-raised);\n  }\n  .bg-\\[var\\(--warning\\)\\]\\/10 {\n    background-color: var(--warning);\n    @supports (color: color-mix(in lab, red, red)) {\n      background-color: color-mix(in oklab, var(--warning) 10%, transparent);\n    }\n  }\n  .p-2 {\n    padding: calc(0.25rem * 2);\n  }\n  .p-3 {\n    padding: calc(0.25rem * 3);\n  }\n  .p-4 {\n    padding: calc(0.25rem * 4);\n  }\n  .p-5 {\n    padding: calc(0.25rem * 5);\n  }\n  .p-6 {\n    padding: calc(0.25rem * 6);\n  }\n  .px-1\\.5 {\n    padding-inline: calc(0.25rem * 1.5);\n  }\n  .px-2 {\n    padding-inline: calc(0.25rem * 2);\n  }\n  .px-3 {\n    padding-inline: calc(0.25rem * 3);\n  }\n  .px-4 {\n    padding-inline: calc(0.25rem * 4);\n  }\n  .px-5 {\n    padding-inline: calc(0.25rem * 5);\n  }\n  .px-6 {\n    padding-inline: calc(0.25rem * 6);\n  }\n  .py-0\\.5 {\n    padding-block: calc(0.25rem * 0.5);\n  }\n  .py-1 {\n    padding-block: 0.25rem;\n  }\n  .py-1\\.5 {\n    padding-block: calc(0.25rem * 1.5);\n  }\n  .py-2 {\n    padding-block: calc(0.25rem * 2);\n  }\n  .py-3 {\n    padding-block: calc(0.25rem * 3);\n  }\n  .py-4 {\n    padding-block: calc(0.25rem * 4);\n  }\n  .pt-1 {\n    padding-top: 0.25rem;\n  }\n  .pt-3 {\n    padding-top: calc(0.25rem * 3);\n  }\n  .pt-5 {\n    padding-top: calc(0.25rem * 5);\n  }\n  .pr-2 {\n    padding-right: calc(0.25rem * 2);\n  }\n  .pr-10 {\n    padding-right: calc(0.25rem * 10);\n  }\n  .pb-4 {\n    padding-bottom: calc(0.25rem * 4);\n  }\n  .pb-6 {\n    padding-bottom: calc(0.25rem * 6);\n  }\n  .pl-\\[var\\(--df-depth\\)\\] {\n    padding-left: var(--df-depth);\n  }\n  .text-center {\n    text-align: center;\n  }\n  .text-left {\n    text-align: left;\n  }\n  .text-right {\n    text-align: right;\n  }\n  .font-mono {\n    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',\n    monospace;\n  }\n  .text-base {\n    font-size: 1rem;\n    line-height: var(--tw-leading, calc(1.5 / 1));\n  }\n  .text-lg {\n    font-size: 1.125rem;\n    line-height: var(--tw-leading, calc(1.75 / 1.125));\n  }\n  .text-sm {\n    font-size: 0.875rem;\n    line-height: var(--tw-leading, calc(1.25 / 0.875));\n  }\n  .text-xl {\n    font-size: 1.25rem;\n    line-height: var(--tw-leading, calc(1.75 / 1.25));\n  }\n  .text-xs {\n    font-size: 0.75rem;\n    line-height: var(--tw-leading, calc(1 / 0.75));\n  }\n  .text-\\[11px\\] {\n    font-size: 11px;\n  }\n  .text-\\[13px\\] {\n    font-size: 13px;\n  }\n  .text-\\[15px\\] {\n    font-size: 15px;\n  }\n  .text-\\[18px\\] {\n    font-size: 18px;\n  }\n  .leading-relaxed {\n    --tw-leading: 1.625;\n    line-height: 1.625;\n  }\n  .font-medium {\n    --tw-font-weight: 500;\n    font-weight: 500;\n  }\n  .font-semibold {\n    --tw-font-weight: 600;\n    font-weight: 600;\n  }\n  .break-words {\n    overflow-wrap: break-word;\n  }\n  .break-all {\n    word-break: break-all;\n  }\n  .whitespace-pre-wrap {\n    white-space: pre-wrap;\n  }\n  .text-\\[color\\:var\\(--destructive\\)\\] {\n    color: var(--destructive);\n  }\n  .text-\\[color\\:var\\(--foreground\\)\\] {\n    color: var(--foreground);\n  }\n  .text-\\[color\\:var\\(--primary-foreground\\)\\] {\n    color: var(--primary-foreground);\n  }\n  .text-\\[color\\:var\\(--studio-action-ink\\)\\] {\n    color: var(--studio-action-ink);\n  }\n  .text-\\[color\\:var\\(--studio-lime\\)\\] {\n    color: var(--studio-lime);\n  }\n  .text-\\[color\\:var\\(--studio-white\\)\\] {\n    color: var(--studio-white);\n  }\n  .text-\\[color\\:var\\(--success\\)\\] {\n    color: var(--success);\n  }\n  .text-\\[color\\:var\\(--text-body\\)\\] {\n    color: var(--text-body);\n  }\n  .text-\\[color\\:var\\(--text-faint\\)\\] {\n    color: var(--text-faint);\n  }\n  .text-\\[color\\:var\\(--text-muted\\)\\] {\n    color: var(--text-muted);\n  }\n  .text-\\[color\\:var\\(--warning\\)\\] {\n    color: var(--warning);\n  }\n  .accent-\\[var\\(--primary\\)\\] {\n    accent-color: var(--primary);\n  }\n  .opacity-0 {\n    opacity: 0%;\n  }\n  .shadow-lg {\n    --tw-shadow: 0 10px 15px -3px var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 4px 6px -4px var(--tw-shadow-color, rgb(0 0 0 / 0.1));\n    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);\n  }\n  .select-none {\n    -webkit-user-select: none;\n    user-select: none;\n  }\n  .\\[overflow-anchor\\:none\\] {\n    overflow-anchor: none;\n  }\n  .hover\\:bg-\\[var\\(--studio-navigation\\)\\] {\n    &:hover {\n      @media (hover: hover) {\n        background-color: var(--studio-navigation);\n      }\n    }\n  }\n  .hover\\:bg-\\[var\\(--studio-selected\\)\\] {\n    &:hover {\n      @media (hover: hover) {\n        background-color: var(--studio-selected);\n      }\n    }\n  }\n  .hover\\:bg-\\[var\\(--surface-hover\\)\\] {\n    &:hover {\n      @media (hover: hover) {\n        background-color: var(--surface-hover);\n      }\n    }\n  }\n  .focus-visible\\:ring-2 {\n    &:focus-visible {\n      --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);\n      box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);\n    }\n  }\n  .focus-visible\\:ring-\\[var\\(--surface-card\\)\\] {\n    &:focus-visible {\n      --tw-ring-color: var(--surface-card);\n    }\n  }\n  .focus-visible\\:-outline-offset-2\\! {\n    &:focus-visible {\n      outline-offset: calc(2px * -1) !important;\n    }\n  }\n  .disabled\\:cursor-not-allowed {\n    &:disabled {\n      cursor: not-allowed;\n    }\n  }\n  .disabled\\:opacity-50 {\n    &:disabled {\n      opacity: 50%;\n    }\n  }\n  .disabled\\:opacity-60 {\n    &:disabled {\n      opacity: 60%;\n    }\n  }\n  .max-\\[700px\\]\\:grid-cols-1 {\n    @media (width < 700px) {\n      grid-template-columns: repeat(1, minmax(0, 1fr));\n    }\n  }\n  .\\[\\&_\\:focus-visible\\]\\:\\[outline\\:2px_solid_var\\(--ring\\)\\] {\n    & :focus-visible {\n      outline: 2px solid var(--ring);\n    }\n  }\n  .\\[\\&_\\:focus-visible\\]\\:outline-offset-2 {\n    & :focus-visible {\n      outline-offset: 2px;\n    }\n  }\n}\n@property --tw-translate-x {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0;\n}\n@property --tw-translate-y {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0;\n}\n@property --tw-translate-z {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0;\n}\n@property --tw-space-y-reverse {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0;\n}\n@property --tw-border-style {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: solid;\n}\n@property --tw-leading {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-font-weight {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@property --tw-shadow-color {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-shadow-alpha {\n  syntax: \"<percentage>\";\n  inherits: false;\n  initial-value: 100%;\n}\n@property --tw-inset-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@property --tw-inset-shadow-color {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-inset-shadow-alpha {\n  syntax: \"<percentage>\";\n  inherits: false;\n  initial-value: 100%;\n}\n@property --tw-ring-color {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-ring-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@property --tw-inset-ring-color {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-inset-ring-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@property --tw-ring-inset {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-ring-offset-width {\n  syntax: \"<length>\";\n  inherits: false;\n  initial-value: 0px;\n}\n@property --tw-ring-offset-color {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: #fff;\n}\n@property --tw-ring-offset-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@layer properties {\n  @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {\n    *, ::before, ::after, ::backdrop {\n      --tw-translate-x: 0;\n      --tw-translate-y: 0;\n      --tw-translate-z: 0;\n      --tw-space-y-reverse: 0;\n      --tw-border-style: solid;\n      --tw-leading: initial;\n      --tw-font-weight: initial;\n      --tw-shadow: 0 0 #0000;\n      --tw-shadow-color: initial;\n      --tw-shadow-alpha: 100%;\n      --tw-inset-shadow: 0 0 #0000;\n      --tw-inset-shadow-color: initial;\n      --tw-inset-shadow-alpha: 100%;\n      --tw-ring-color: initial;\n      --tw-ring-shadow: 0 0 #0000;\n      --tw-inset-ring-color: initial;\n      --tw-inset-ring-shadow: 0 0 #0000;\n      --tw-ring-inset: initial;\n      --tw-ring-offset-width: 0px;\n      --tw-ring-offset-color: #fff;\n      --tw-ring-offset-shadow: 0 0 #0000;\n    }\n  }\n}\n";
 //#endregion
 //#region ../examples/browser-debugger/src/protocol.ts
 function _(e) {
@@ -406,27 +406,27 @@ function ee(e, t, n, r) {
 }
 //#endregion
 //#region ../examples/browser-debugger/src/ui.tsx
-var U = "min-w-0 rounded-md border border-[#7A879B] bg-white px-2 py-1.5 text-[13px] text-[#23272E] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5] disabled:cursor-not-allowed disabled:opacity-50";
+var U = "min-w-0 rounded-md border border-[var(--input)] bg-[var(--surface-card)] px-2 py-1.5 text-[13px] text-[color:var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50";
 function W({ children: e, primary: t = !1, soft: n = !1, ...i }) {
 	return /* @__PURE__ */ r("button", {
 		type: "button",
 		...i,
-		className: `${t ? "border-[#6C4CF5] bg-[#6C4CF5] text-white hover:bg-[#5835DA]" : n ? "border-transparent bg-[#EFEBFF] text-[#6C4CF5] hover:bg-[#F7F8FC]" : "border-[#E6EAF3] bg-white text-[#23272E] hover:bg-[#F7F8FC]"} min-h-9 shrink-0 rounded-lg border px-3 py-1.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5] disabled:cursor-not-allowed disabled:opacity-50 ${i.className ?? ""}`,
+		className: `${t ? "border-transparent bg-[var(--primary)] text-[color:var(--primary-foreground)] hover:bg-[var(--studio-navigation)]" : n ? "border-transparent bg-[var(--studio-action-soft)] text-[color:var(--studio-action-ink)] hover:bg-[var(--studio-selected)]" : "border-[var(--hairline)] bg-[var(--surface-card)] text-[color:var(--foreground)] hover:bg-[var(--surface-hover)]"} min-h-9 shrink-0 rounded-lg border px-3 py-1.5 text-[13px] disabled:cursor-not-allowed disabled:opacity-50 ${i.className ?? ""}`,
 		children: e
 	});
 }
 function G({ children: e, warning: t = !1 }) {
 	return /* @__PURE__ */ r("span", {
-		className: `${t ? "bg-[#FDF6ED] text-[#8A4D00]" : "bg-[#EFEBFF] text-[#6C4CF5]"} inline-flex rounded px-1.5 py-0.5 text-xs`,
+		className: `${t ? "bg-[var(--warning)]/10 text-[color:var(--warning)]" : "bg-[var(--studio-action-soft)] text-[color:var(--text-body)]"} inline-flex rounded px-1.5 py-0.5 text-xs`,
 		children: e
 	});
 }
 function K({ checked: e, onChange: t, children: n, disabled: a = !1 }) {
 	return /* @__PURE__ */ i("label", {
-		className: "flex cursor-pointer items-start gap-2 text-[13px] text-[#556176]",
+		className: "flex cursor-pointer items-start gap-2 text-[13px] text-[color:var(--text-muted)]",
 		children: [/* @__PURE__ */ r("input", {
 			type: "checkbox",
-			className: "mt-0.5 size-4 accent-[#6C4CF5] focus-visible:ring-2 focus-visible:ring-[#6C4CF5]",
+			className: "mt-0.5 size-4 accent-[var(--primary)]",
 			checked: e,
 			disabled: a,
 			onChange: (e) => t(e.currentTarget.checked)
@@ -435,36 +435,36 @@ function K({ checked: e, onChange: t, children: n, disabled: a = !1 }) {
 }
 function q({ value: e, label: t = "查看辅助 JSON" }) {
 	return /* @__PURE__ */ i("details", {
-		className: "min-w-0 rounded-lg border border-[#E6EAF3] bg-[#FBFCFE] text-[13px]",
+		className: "min-w-0 rounded-lg border border-[var(--hairline)] bg-[var(--muted)] text-[13px]",
 		children: [/* @__PURE__ */ r("summary", {
-			className: "cursor-pointer px-3 py-2 text-[#556176] focus-visible:ring-2 focus-visible:ring-[#6C4CF5]",
+			className: "cursor-pointer px-3 py-2 text-[color:var(--text-muted)]",
 			children: t
 		}), /* @__PURE__ */ r("pre", {
-			className: "max-h-64 overflow-auto whitespace-pre-wrap break-all border-t border-[#E6EAF3] p-3 text-xs text-[#23272E]",
+			className: "max-h-64 overflow-auto whitespace-pre-wrap break-all border-t border-[var(--hairline)] p-3 text-xs text-[color:var(--foreground)]",
 			children: JSON.stringify(e, null, 2)
 		})]
 	});
 }
 function J({ title: e, children: t }) {
 	return /* @__PURE__ */ i("div", {
-		className: "flex min-h-40 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-[#E6EAF3] p-6 text-center",
+		className: "flex min-h-40 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-[var(--hairline)] p-6 text-center",
 		children: [/* @__PURE__ */ r("p", {
-			className: "text-sm font-medium text-[#23272E]",
+			className: "text-sm font-medium text-[color:var(--foreground)]",
 			children: e
 		}), /* @__PURE__ */ r("div", {
-			className: "max-w-xl text-[13px] leading-relaxed text-[#556176]",
+			className: "max-w-xl text-[13px] leading-relaxed text-[color:var(--text-muted)]",
 			children: t
 		})]
 	});
 }
 function Y({ label: e, children: t }) {
 	return /* @__PURE__ */ i("div", {
-		className: "grid min-w-0 grid-cols-[100px_minmax(0,1fr)] gap-2 border-b border-[#E6EAF3] py-2 text-[13px]",
+		className: "grid min-w-0 grid-cols-[100px_minmax(0,1fr)] gap-2 border-b border-[var(--hairline)] py-2 text-[13px]",
 		children: [/* @__PURE__ */ r("dt", {
-			className: "text-[#556176]",
+			className: "text-[color:var(--text-muted)]",
 			children: e
 		}), /* @__PURE__ */ r("dd", {
-			className: "min-w-0 break-all text-[#23272E]",
+			className: "min-w-0 break-all text-[color:var(--foreground)]",
 			children: t
 		})]
 	});
@@ -502,12 +502,12 @@ function X({ value: t, label: n = "复制日志 ID" }) {
 			}),
 			/* @__PURE__ */ r("span", {
 				role: "status",
-				className: "text-xs text-[#556176]",
+				className: "text-xs text-[color:var(--text-muted)]",
 				children: a
 			})
 		]
 	}) : /* @__PURE__ */ r("span", {
-		className: "text-xs text-[#556176]",
+		className: "text-xs text-[color:var(--text-muted)]",
 		children: "未提供日志 ID"
 	});
 }
@@ -516,7 +516,7 @@ function ne({ value: e }) {
 	let t = v(e), a = v(t.result_metadata), o = v(t.artifact), s = b(t.status) || b(t.state), c = v(t.host), l = v(t.owner);
 	return /* @__PURE__ */ i("section", {
 		"aria-label": "最近操作结果",
-		className: "space-y-3 rounded-lg border border-[#E6EAF3] bg-[#FBFCFE] p-3",
+		className: "space-y-3 rounded-lg border border-[var(--hairline)] bg-[var(--muted)] p-3",
 		children: [
 			/* @__PURE__ */ i("div", {
 				className: "flex flex-wrap items-center gap-2",
@@ -529,7 +529,7 @@ function ne({ value: e }) {
 				})]
 			}),
 			b(t.reason) && /* @__PURE__ */ r("p", {
-				className: "text-[13px] text-[#556176]",
+				className: "text-[13px] text-[color:var(--text-muted)]",
 				children: b(t.reason)
 			}),
 			t.source === "host-dom" && /* @__PURE__ */ i(n, { children: [
@@ -564,7 +564,7 @@ function ne({ value: e }) {
 					})
 				] }),
 				/* @__PURE__ */ r("p", {
-					className: "text-[13px] text-[#556176]",
+					className: "text-[13px] text-[color:var(--text-muted)]",
 					children: "该身份没有插件节点引用，不能点击、填值或作为插件动作目标。"
 				})
 			] }),
@@ -605,7 +605,7 @@ function ne({ value: e }) {
 				children: b(t.status, "请沿原任务入口查询")
 			})] }),
 			a.included === !1 && /* @__PURE__ */ i("p", {
-				className: "text-[13px] text-[#556176]",
+				className: "text-[13px] text-[color:var(--text-muted)]",
 				children: [
 					"结果正文未收集：",
 					b(a.type),
@@ -615,7 +615,7 @@ function ne({ value: e }) {
 				]
 			}),
 			t.businessOutcome === "unknown" && /* @__PURE__ */ r("p", {
-				className: "text-[13px] text-[#8A4D00]",
+				className: "text-[13px] text-[color:var(--warning)]",
 				children: "业务结果未知；合成事件派发不代表设备或业务操作成功。"
 			}),
 			b(o.id) && /* @__PURE__ */ i("p", {
@@ -713,7 +713,7 @@ function Z({ state: t, controller: a }) {
 				]
 			}),
 			/* @__PURE__ */ r("p", {
-				className: "rounded-md bg-[#F7F8FC] px-3 py-2 text-[13px] text-[#556176]",
+				className: "rounded-md bg-[var(--muted)] px-3 py-2 text-[13px] text-[color:var(--text-muted)]",
 				children: "可观测节点不等于公开插入槽位。隐藏、遮挡和虚拟内容可能未知；不完整采集不能证明节点不存在。"
 			}),
 			t.target?.kind === "server" ? /* @__PURE__ */ r(J, {
@@ -723,10 +723,10 @@ function Z({ state: t, controller: a }) {
 				className: "grid min-h-80 flex-1 grid-cols-[minmax(190px,28%)_minmax(0,1fr)] gap-4 max-[700px]:grid-cols-1",
 				children: [/* @__PURE__ */ i("section", {
 					"aria-label": "UI 结构树",
-					className: "flex min-h-0 flex-col rounded-lg border border-[#E6EAF3]",
+					className: "flex min-h-0 flex-col rounded-lg border border-[var(--hairline)]",
 					children: [
 						/* @__PURE__ */ i("div", {
-							className: "space-y-2 border-b border-[#E6EAF3] p-3",
+							className: "space-y-2 border-b border-[var(--hairline)] p-3",
 							children: [/* @__PURE__ */ r("input", {
 								className: `${U} w-full`,
 								placeholder: "搜索名称或节点 ID",
@@ -734,7 +734,7 @@ function Z({ state: t, controller: a }) {
 								value: o,
 								onChange: (e) => s(e.currentTarget.value)
 							}), /* @__PURE__ */ i("details", {
-								className: "text-[13px] text-[#556176]",
+								className: "text-[13px] text-[color:var(--text-muted)]",
 								children: [
 									/* @__PURE__ */ r("summary", {
 										className: "cursor-pointer",
@@ -833,7 +833,7 @@ function Z({ state: t, controller: a }) {
 									children: [o && /* @__PURE__ */ r("button", {
 										type: "button",
 										"aria-label": `${m.has(e.id) ? "展开" : "折叠"} ${e.name || e.role}`,
-										className: "size-6 shrink-0 rounded text-[#556176] focus-visible:ring-2 focus-visible:ring-[#6C4CF5]",
+										className: "size-6 shrink-0 rounded text-[color:var(--text-muted)] hover:bg-[var(--surface-hover)] focus-visible:-outline-offset-2!",
 										onClick: () => te(e),
 										children: m.has(e.id) ? "▸" : "▾"
 									}), /* @__PURE__ */ i("button", {
@@ -843,7 +843,7 @@ function Z({ state: t, controller: a }) {
 										"aria-level": H(e, I) + 1,
 										"aria-expanded": o ? !m.has(e.id) : void 0,
 										style: s,
-										className: `${e.id === t.selectedNodeId ? "bg-[#EFEBFF] text-[#6C4CF5]" : "text-[#23272E] hover:bg-[#F7F8FC]"} min-h-9 min-w-0 flex-1 rounded py-2 pr-2 pl-[var(--df-depth)] text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5]`,
+										className: `${e.id === t.selectedNodeId ? "bg-[var(--studio-selected)]" : "hover:bg-[var(--surface-hover)]"} min-h-9 min-w-0 flex-1 rounded py-2 pr-2 pl-[var(--df-depth)] text-left text-[13px] text-[color:var(--foreground)] focus-visible:-outline-offset-2!`,
 										title: `${e.role} · ${e.name}\n${e.id}`,
 										onClick: () => a.setNode(e.id),
 										onKeyDown: (t) => {
@@ -857,7 +857,7 @@ function Z({ state: t, controller: a }) {
 											className: "block truncate font-medium",
 											children: e.name || e.role || e.raw.tag?.toString() || "未命名节点"
 										}), /* @__PURE__ */ i("span", {
-											className: "block truncate text-xs text-[#556176]",
+											className: "block truncate text-xs text-[color:var(--text-muted)]",
 											children: [
 												e.role,
 												" · ",
@@ -867,12 +867,12 @@ function Z({ state: t, controller: a }) {
 									})]
 								}, e.id);
 							}), !L.length && /* @__PURE__ */ r("li", {
-								className: "p-3 text-[13px] text-[#556176]",
+								className: "p-3 text-[13px] text-[color:var(--text-muted)]",
 								children: "当前页没有匹配节点。"
 							})]
 						}),
 						/* @__PURE__ */ i("div", {
-							className: "border-t border-[#E6EAF3] p-2 text-xs text-[#556176]",
+							className: "border-t border-[var(--hairline)] p-2 text-xs text-[color:var(--text-muted)]",
 							children: [
 								"已加载 ",
 								I.length,
@@ -889,7 +889,7 @@ function Z({ state: t, controller: a }) {
 					]
 				}), /* @__PURE__ */ i("section", {
 					"aria-label": "节点详情",
-					className: "min-h-0 space-y-3 overflow-auto rounded-lg border border-[#E6EAF3] p-4",
+					className: "min-h-0 space-y-3 overflow-auto rounded-lg border border-[var(--hairline)] p-4",
 					children: [R ? /* @__PURE__ */ i(n, { children: [
 						/* @__PURE__ */ i("div", {
 							className: "flex flex-wrap items-center gap-2",
@@ -963,7 +963,7 @@ function Z({ state: t, controller: a }) {
 							})]
 						}),
 						/* @__PURE__ */ i("div", {
-							className: "space-y-3 rounded-md bg-[#F7F8FC] p-3",
+							className: "space-y-3 rounded-md bg-[var(--muted)] p-3",
 							children: [
 								/* @__PURE__ */ r("h4", {
 									className: "text-sm font-medium",
@@ -997,7 +997,7 @@ function Z({ state: t, controller: a }) {
 								}),
 								(E === "fill" || E === "select") && /* @__PURE__ */ r("textarea", {
 									"aria-label": E === "select" ? "选项值，每行一项" : "填充值",
-									className: "min-w-0 rounded-md border border-[#7A879B] bg-white px-2 py-1.5 text-[13px] text-[#23272E] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5] disabled:cursor-not-allowed disabled:opacity-50 min-h-20 w-full",
+									className: "min-w-0 rounded-md border border-[var(--input)] bg-[var(--surface-card)] px-2 py-1.5 text-[13px] text-[color:var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50 min-h-20 w-full",
 									value: w,
 									onChange: (e) => {
 										T(e.currentTarget.value), _(!1), S(!1);
@@ -1038,7 +1038,7 @@ function Z({ state: t, controller: a }) {
 						title: "选择左侧节点查看详情",
 						children: "节点标识与修订绑定当前快照；读取新快照后动作仍由宿主核验。"
 					}), /* @__PURE__ */ i("p", {
-						className: "text-xs text-[#556176]",
+						className: "text-xs text-[color:var(--text-muted)]",
 						children: [
 							"快照 ",
 							/* @__PURE__ */ r("code", { children: t.tree.id }),
@@ -1055,7 +1055,7 @@ function Z({ state: t, controller: a }) {
 				children: t.roots.length > 1 ? "选择一个挂载根，再读取结构树。" : "未打开页面不会生成 UI 树。可以查询公开目录或在原业务入口打开页面后刷新检查。"
 			}),
 			t.target?.kind === "browser" && /* @__PURE__ */ i("details", {
-				className: "rounded-lg border border-[#E6EAF3] p-3 text-[13px]",
+				className: "rounded-lg border border-[var(--hairline)] p-3 text-[13px]",
 				children: [
 					/* @__PURE__ */ r("summary", {
 						className: "cursor-pointer font-medium",
@@ -1066,7 +1066,7 @@ function Z({ state: t, controller: a }) {
 						children: [
 							/* @__PURE__ */ i("label", { children: ["差异前 ", /* @__PURE__ */ i("select", {
 								"aria-label": "差异前快照",
-								className: "min-w-0 rounded-md border border-[#7A879B] bg-white px-2 py-1.5 text-[13px] text-[#23272E] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5] disabled:cursor-not-allowed disabled:opacity-50",
+								className: "min-w-0 rounded-md border border-[var(--input)] bg-[var(--surface-card)] px-2 py-1.5 text-[13px] text-[color:var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50",
 								value: A,
 								onChange: (e) => j(e.currentTarget.value),
 								children: [/* @__PURE__ */ r("option", {
@@ -1076,7 +1076,7 @@ function Z({ state: t, controller: a }) {
 							})] }),
 							/* @__PURE__ */ i("label", { children: ["差异后 ", /* @__PURE__ */ i("select", {
 								"aria-label": "差异后快照",
-								className: "min-w-0 rounded-md border border-[#7A879B] bg-white px-2 py-1.5 text-[13px] text-[#23272E] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5] disabled:cursor-not-allowed disabled:opacity-50",
+								className: "min-w-0 rounded-md border border-[var(--input)] bg-[var(--surface-card)] px-2 py-1.5 text-[13px] text-[color:var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50",
 								value: M,
 								onChange: (e) => N(e.currentTarget.value),
 								children: [/* @__PURE__ */ r("option", {
@@ -1092,21 +1092,21 @@ function Z({ state: t, controller: a }) {
 						]
 					}),
 					/* @__PURE__ */ i("label", {
-						className: "mt-3 block text-[#556176]",
+						className: "mt-3 block text-[color:var(--text-muted)]",
 						children: ["断言 JSON", /* @__PURE__ */ r("textarea", {
 							"aria-label": "结构断言 JSON",
-							className: "min-w-0 rounded-md border border-[#7A879B] bg-white px-2 py-1.5 text-[13px] text-[#23272E] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5] disabled:cursor-not-allowed disabled:opacity-50 mt-1 min-h-20 w-full font-mono",
+							className: "min-w-0 rounded-md border border-[var(--input)] bg-[var(--surface-card)] px-2 py-1.5 text-[13px] text-[color:var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50 mt-1 min-h-20 w-full font-mono",
 							value: O,
 							onChange: (e) => k(e.currentTarget.value)
 						})]
 					}),
 					/* @__PURE__ */ r("p", {
-						className: "my-2 text-xs text-[#556176]",
+						className: "my-2 text-xs text-[color:var(--text-muted)]",
 						children: "支持 exists / absent / count / enabled / visible / valid 及布局条件；布局证据不足时返回无法判定。"
 					}),
 					P && /* @__PURE__ */ r("p", {
 						role: "alert",
-						className: "text-[#8A4D00]",
+						className: "text-[color:var(--destructive)]",
 						children: P
 					}),
 					/* @__PURE__ */ r(W, {
@@ -1142,7 +1142,7 @@ function ie({ state: t, controller: a }) {
 				})]
 			}),
 			f && /* @__PURE__ */ i("div", {
-				className: "flex flex-wrap items-center gap-2 rounded-md bg-[#EFEBFF] p-3 text-[13px] text-[#6C4CF5]",
+				className: "flex flex-wrap items-center gap-2 rounded-md bg-[var(--studio-action-soft)] p-3 text-[13px] text-[color:var(--text-body)]",
 				children: [/* @__PURE__ */ i("span", { children: [
 					"市场带入 ",
 					f.candidates.length,
@@ -1160,7 +1160,7 @@ function ie({ state: t, controller: a }) {
 					className: "text-[13px]",
 					children: ["目标类型 ", /* @__PURE__ */ i("select", {
 						"aria-label": "目标类型",
-						className: "min-w-0 rounded-md border border-[#7A879B] bg-white px-2 py-1.5 text-[13px] text-[#23272E] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5] disabled:cursor-not-allowed disabled:opacity-50",
+						className: "min-w-0 rounded-md border border-[var(--input)] bg-[var(--surface-card)] px-2 py-1.5 text-[13px] text-[color:var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50",
 						value: o,
 						onChange: (e) => s(e.currentTarget.value),
 						children: [/* @__PURE__ */ r("option", {
@@ -1175,7 +1175,7 @@ function ie({ state: t, controller: a }) {
 					className: "min-w-0 text-[13px]",
 					children: ["浏览器实例 ", /* @__PURE__ */ i("select", {
 						"aria-label": "浏览器实例",
-						className: "min-w-0 rounded-md border border-[#7A879B] bg-white px-2 py-1.5 text-[13px] text-[#23272E] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5] disabled:cursor-not-allowed disabled:opacity-50 max-w-80",
+						className: "min-w-0 rounded-md border border-[var(--input)] bg-[var(--surface-card)] px-2 py-1.5 text-[13px] text-[color:var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50 max-w-80",
 						value: c,
 						onChange: (e) => l(e.currentTarget.value),
 						children: [/* @__PURE__ */ r("option", {
@@ -1197,7 +1197,7 @@ function ie({ state: t, controller: a }) {
 			p.length ? /* @__PURE__ */ r("div", {
 				className: "grid grid-cols-2 gap-3 max-[700px]:grid-cols-1",
 				children: p.map((e) => /* @__PURE__ */ i("article", {
-					className: `${t.target && D(t.target) === D(e) ? "border-[#6C4CF5] bg-[#EFEBFF]" : "border-[#E6EAF3] bg-white"} min-w-0 space-y-2 rounded-lg border p-4`,
+					className: `${t.target && D(t.target) === D(e) ? "border-[var(--hairline-strong)] bg-[var(--studio-selected)]" : "border-[var(--hairline)] bg-[var(--surface-card)]"} min-w-0 space-y-2 rounded-lg border p-4`,
 					children: [
 						/* @__PURE__ */ i("div", {
 							className: "flex flex-wrap items-center gap-2",
@@ -1207,7 +1207,7 @@ function ie({ state: t, controller: a }) {
 							}), /* @__PURE__ */ r(G, { children: e.kind === "browser" ? "浏览器" : "服务器" })]
 						}),
 						/* @__PURE__ */ i("p", {
-							className: "break-all text-xs text-[#556176]",
+							className: "break-all text-xs text-[color:var(--text-muted)]",
 							children: [
 								e.instanceId === t.instanceId ? "当前实例" : e.instanceId || "服务器宿主",
 								" · ",
@@ -1215,7 +1215,7 @@ function ie({ state: t, controller: a }) {
 							]
 						}),
 						/* @__PURE__ */ i("details", {
-							className: "text-xs text-[#556176]",
+							className: "text-xs text-[color:var(--text-muted)]",
 							children: [/* @__PURE__ */ r("summary", {
 								className: "cursor-pointer",
 								children: "完整目标身份"
@@ -1242,7 +1242,7 @@ function ie({ state: t, controller: a }) {
 				children: "请在原市场入口启用组件，或确认选定实例在线后刷新目录。安装存在不代表此浏览器已经启用。"
 			}),
 			t.target && /* @__PURE__ */ i("details", {
-				className: "space-y-3 rounded-lg border border-[#E6EAF3] p-4",
+				className: "space-y-3 rounded-lg border border-[var(--hairline)] p-4",
 				children: [
 					/* @__PURE__ */ r("summary", {
 						className: "cursor-pointer text-sm font-semibold",
@@ -1274,7 +1274,7 @@ function ie({ state: t, controller: a }) {
 						}, e))
 					}),
 					y(v(t.inspection).cleanup_history).length > 0 && /* @__PURE__ */ i("div", {
-						className: "rounded-md bg-[#FDF6ED] p-3 text-[13px] text-[#8A4D00]",
+						className: "rounded-md bg-[var(--warning)]/10 p-3 text-[13px] text-[color:var(--warning)]",
 						children: ["旧代清理失败保留供诊断，不阻止独立新调用。", /* @__PURE__ */ r(q, {
 							value: v(t.inspection).cleanup_history,
 							label: "查看历史清理告警"
@@ -1312,7 +1312,7 @@ function ae({ state: e, controller: t }) {
 				})]
 			}),
 			/* @__PURE__ */ r("p", {
-				className: "rounded-md bg-[#F7F8FC] p-3 text-[13px] text-[#556176]",
+				className: "rounded-md bg-[var(--muted)] p-3 text-[13px] text-[color:var(--text-muted)]",
 				children: "目录证据 catalog-only。槽位可用于公开贡献；路由仅作宿主明确允许的导航；未实例化条目不推导 DOM。"
 			}),
 			c.length ? /* @__PURE__ */ r("div", {
@@ -1320,7 +1320,7 @@ function ae({ state: e, controller: t }) {
 				children: c.map((n, a) => {
 					let o = v(n), s = v(o.catalog), c = b(s.id) || b(s.path) || b(s.contribution_id) || `条目 ${a + 1}`;
 					return /* @__PURE__ */ i("article", {
-						className: "rounded-lg border border-[#E6EAF3] p-3",
+						className: "rounded-lg border border-[var(--hairline)] p-3",
 						children: [
 							/* @__PURE__ */ i("div", {
 								className: "flex flex-wrap items-center gap-2",
@@ -1330,7 +1330,7 @@ function ae({ state: e, controller: t }) {
 								})]
 							}),
 							/* @__PURE__ */ i("p", {
-								className: "my-2 break-all text-xs text-[#556176]",
+								className: "my-2 break-all text-xs text-[color:var(--text-muted)]",
 								children: [
 									c,
 									" · ",
@@ -1355,7 +1355,7 @@ function ae({ state: e, controller: t }) {
 				children: "先选择目标并读取目录。普通 DOM 节点与面板不自动成为插入槽位。"
 			}),
 			typeof a.total == "number" && /* @__PURE__ */ i("p", {
-				className: "text-xs text-[#556176]",
+				className: "text-xs text-[color:var(--text-muted)]",
 				children: [
 					"目录总数 ",
 					a.total,
@@ -1381,7 +1381,7 @@ function oe({ path: t, controller: n, disabled: a }) {
 				type: "checkbox",
 				checked: o,
 				onChange: (e) => s(e.currentTarget.checked),
-				className: "mr-2 accent-[#6C4CF5]"
+				className: "mr-2 accent-[var(--primary)]"
 			}), "确认导航到此公开路由"]
 		}), /* @__PURE__ */ r(W, {
 			disabled: a || !o,
@@ -1454,17 +1454,17 @@ function de({ name: t, schema: n, value: a, required: o, onChange: s, onError: c
 				children: [
 					le(n) || t,
 					/* @__PURE__ */ r("code", {
-						className: "text-xs text-[#556176]",
+						className: "text-xs text-[color:var(--text-muted)]",
 						children: t
 					}),
 					o && /* @__PURE__ */ r("span", {
-						className: "text-[#8A4D00]",
+						className: "text-[color:var(--warning)]",
 						children: "必填"
 					}),
 					!o && /* @__PURE__ */ r("input", {
 						"aria-label": `填写 ${t}`,
 						type: "checkbox",
-						className: "accent-[#6C4CF5]",
+						className: "accent-[var(--primary)]",
 						checked: a !== void 0,
 						onChange: (e) => {
 							s(e.currentTarget.checked ? se(n) : void 0), c("");
@@ -1474,7 +1474,7 @@ function de({ name: t, schema: n, value: a, required: o, onChange: s, onError: c
 			}),
 			a !== void 0 && (u.length ? /* @__PURE__ */ r("select", {
 				id: f,
-				className: "min-w-0 rounded-md border border-[#7A879B] bg-white px-2 py-1.5 text-[13px] text-[#23272E] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5] disabled:cursor-not-allowed disabled:opacity-50 w-full",
+				className: "min-w-0 rounded-md border border-[var(--input)] bg-[var(--surface-card)] px-2 py-1.5 text-[13px] text-[color:var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50 w-full",
 				value: JSON.stringify(a),
 				onChange: (e) => s(C(e.currentTarget.value)),
 				children: u.map((e, t) => /* @__PURE__ */ r("option", {
@@ -1488,7 +1488,7 @@ function de({ name: t, schema: n, value: a, required: o, onChange: s, onError: c
 			}) : d === "number" || d === "integer" ? /* @__PURE__ */ r("input", {
 				id: f,
 				type: "number",
-				className: "min-w-0 rounded-md border border-[#7A879B] bg-white px-2 py-1.5 text-[13px] text-[#23272E] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5] disabled:cursor-not-allowed disabled:opacity-50 w-full",
+				className: "min-w-0 rounded-md border border-[var(--input)] bg-[var(--surface-card)] px-2 py-1.5 text-[13px] text-[color:var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50 w-full",
 				value: typeof a == "number" ? a : "",
 				min: typeof l.minimum == "number" ? l.minimum : void 0,
 				max: typeof l.maximum == "number" ? l.maximum : void 0,
@@ -1499,7 +1499,7 @@ function de({ name: t, schema: n, value: a, required: o, onChange: s, onError: c
 				}
 			}) : d === "string" ? /* @__PURE__ */ r("input", {
 				id: f,
-				className: "min-w-0 rounded-md border border-[#7A879B] bg-white px-2 py-1.5 text-[13px] text-[#23272E] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5] disabled:cursor-not-allowed disabled:opacity-50 w-full",
+				className: "min-w-0 rounded-md border border-[var(--input)] bg-[var(--surface-card)] px-2 py-1.5 text-[13px] text-[color:var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50 w-full",
 				value: typeof a == "string" ? a : "",
 				onChange: (e) => s(e.currentTarget.value)
 			}) : /* @__PURE__ */ r(ue, {
@@ -1509,7 +1509,7 @@ function de({ name: t, schema: n, value: a, required: o, onChange: s, onError: c
 				onError: c
 			}, t)),
 			b(l.description) && /* @__PURE__ */ r("p", {
-				className: "text-xs text-[#556176]",
+				className: "text-xs text-[color:var(--text-muted)]",
 				children: b(l.description)
 			})
 		]
@@ -1535,7 +1535,7 @@ function fe({ state: t, controller: a }) {
 				children: "试调用公开入口"
 			}),
 			/* @__PURE__ */ r("p", {
-				className: "rounded-md bg-[#FDF6ED] p-3 text-[13px] text-[#8A4D00]",
+				className: "rounded-md bg-[var(--warning)]/10 p-3 text-[13px] text-[color:var(--warning)]",
 				children: "调用可能间接影响设备或外部资源。每次提交都需要两项确认，取消等待不代表停止执行；未知结果不自动重试。"
 			}),
 			t.entries.length ? /* @__PURE__ */ i(n, { children: [/* @__PURE__ */ i("label", {
@@ -1560,7 +1560,7 @@ function fe({ state: t, controller: a }) {
 					}, e.key))]
 				})]
 			}), c && /* @__PURE__ */ i("div", {
-				className: "space-y-3 rounded-lg border border-[#E6EAF3] p-4",
+				className: "space-y-3 rounded-lg border border-[var(--hairline)] p-4",
 				children: [
 					/* @__PURE__ */ i("div", {
 						className: "flex flex-wrap items-center gap-2",
@@ -1570,7 +1570,7 @@ function fe({ state: t, controller: a }) {
 						})]
 					}),
 					c.reason && /* @__PURE__ */ r("p", {
-						className: "text-[13px] text-[#556176]",
+						className: "text-[13px] text-[color:var(--text-muted)]",
 						children: c.reason
 					}),
 					ce(c.schema) && /* @__PURE__ */ r(K, {
@@ -1603,12 +1603,12 @@ function fe({ state: t, controller: a }) {
 						onError: (e) => m({ input: e })
 					}, `${o}:${d}`),
 					/* @__PURE__ */ r("p", {
-						className: "text-xs text-[#556176]",
+						className: "text-xs text-[color:var(--text-muted)]",
 						children: "表单依据 catalog 输入模式。复杂引用、组合条件与正则最终由原服务验证，原准入与错误保留。"
 					}),
 					T.length > 0 && /* @__PURE__ */ r("ul", {
 						role: "alert",
-						className: "list-inside list-disc text-[13px] text-[#8A4D00]",
+						className: "list-inside list-disc text-[13px] text-[color:var(--destructive)]",
 						children: T.map((e, t) => /* @__PURE__ */ r("li", { children: e }, t))
 					}),
 					t.target?.kind === "browser" && /* @__PURE__ */ r(K, {
@@ -1829,14 +1829,14 @@ function ye({ state: t, controller: n, context: a }) {
 		className: "space-y-4",
 		children: [
 			/* @__PURE__ */ i("section", {
-				className: "space-y-3 rounded-lg border border-[#E6EAF3] p-4",
+				className: "space-y-3 rounded-lg border border-[var(--hairline)] p-4",
 				children: [
 					/* @__PURE__ */ r("h2", {
 						className: "text-[15px] font-semibold",
 						children: "调试报告"
 					}),
 					/* @__PURE__ */ r("p", {
-						className: "text-[13px] text-[#556176]",
+						className: "text-[13px] text-[color:var(--text-muted)]",
 						children: "报告汇总当前目标的公开元数据与已缓存快照，不自动采集 UI、不执行命令。断线仍可下载带过期标记的本地缓存。"
 					}),
 					/* @__PURE__ */ i("div", {
@@ -1889,7 +1889,7 @@ function ye({ state: t, controller: n, context: a }) {
 					ve(t.report) && /* @__PURE__ */ i("div", {
 						className: "flex flex-wrap items-center gap-2",
 						children: [/* @__PURE__ */ r("p", {
-							className: "text-[13px] text-[#8A4D00]",
+							className: "text-[13px] text-[color:var(--warning)]",
 							children: "报告仍有缓存快照页尚未加载；本地下载会如实保留当前完整性。"
 						}), /* @__PURE__ */ r(W, {
 							disabled: t.stale || !!t.busy,
@@ -1903,21 +1903,21 @@ function ye({ state: t, controller: n, context: a }) {
 					}),
 					/* @__PURE__ */ r("p", {
 						role: "status",
-						className: "text-[13px] text-[#556176]",
+						className: "text-[13px] text-[color:var(--text-muted)]",
 						children: u
 					}),
 					/* @__PURE__ */ r(X, { value: t.logId })
 				]
 			}),
 			/* @__PURE__ */ i("section", {
-				className: "space-y-3 rounded-lg border border-[#E6EAF3] p-4",
+				className: "space-y-3 rounded-lg border border-[var(--hairline)] p-4",
 				children: [
 					/* @__PURE__ */ r("h2", {
 						className: "text-[15px] font-semibold",
 						children: "安装组件与运行修订"
 					}),
 					/* @__PURE__ */ r("p", {
-						className: "text-[13px] text-[#556176]",
+						className: "text-[13px] text-[color:var(--text-muted)]",
 						children: "只读查询部署与当前运行代次。旧独立包缺少摘要时显示未知，不用文件名或版本推断运行代码已经更新。"
 					}),
 					/* @__PURE__ */ r(W, {
@@ -1931,7 +1931,7 @@ function ye({ state: t, controller: n, context: a }) {
 							y(x.installations).map((e, t) => {
 								let n = v(e);
 								return /* @__PURE__ */ i("article", {
-									className: "rounded-md border border-[#E6EAF3] p-3",
+									className: "rounded-md border border-[var(--hairline)] p-3",
 									children: [
 										/* @__PURE__ */ i("h3", {
 											className: "break-all text-sm font-medium",
@@ -1942,7 +1942,7 @@ function ye({ state: t, controller: n, context: a }) {
 											]
 										}),
 										/* @__PURE__ */ i("p", {
-											className: "my-2 break-all text-xs text-[#556176]",
+											className: "my-2 break-all text-xs text-[color:var(--text-muted)]",
 											children: [
 												"安装修订 ",
 												b(n.revision, "未知"),
@@ -1953,7 +1953,7 @@ function ye({ state: t, controller: n, context: a }) {
 										y(n.components).map((e, t) => {
 											let n = v(e);
 											return /* @__PURE__ */ i("div", {
-												className: "flex flex-wrap items-center gap-2 border-t border-[#E6EAF3] py-2 text-[13px]",
+												className: "flex flex-wrap items-center gap-2 border-t border-[var(--hairline)] py-2 text-[13px]",
 												children: [
 													/* @__PURE__ */ r("code", {
 														className: "break-all",
@@ -1965,7 +1965,7 @@ function ye({ state: t, controller: n, context: a }) {
 														children: n.build_state === "current" ? "运行修订已核对" : n.build_state === "refresh_required" ? "需更新运行实例" : "尚未观测构建"
 													}),
 													/* @__PURE__ */ i("span", {
-														className: "break-all text-xs text-[#556176]",
+														className: "break-all text-xs text-[color:var(--text-muted)]",
 														children: [
 															"运行代次 ",
 															b(n.running_generation, "未知"),
@@ -1982,7 +1982,7 @@ function ye({ state: t, controller: n, context: a }) {
 							y(x.standalone).map((e, t) => {
 								let n = v(e);
 								return /* @__PURE__ */ i("article", {
-									className: "space-y-1 rounded-md border border-[#E6EAF3] p-3 text-[13px]",
+									className: "space-y-1 rounded-md border border-[var(--hairline)] p-3 text-[13px]",
 									children: [/* @__PURE__ */ i("p", {
 										className: "break-all font-medium",
 										children: [
@@ -1993,7 +1993,7 @@ function ye({ state: t, controller: n, context: a }) {
 											b(n.version)
 										]
 									}), /* @__PURE__ */ i("p", {
-										className: "text-[#556176]",
+										className: "text-[color:var(--text-muted)]",
 										children: [
 											"部署摘要：",
 											b(n.digest, "未知"),
@@ -2005,7 +2005,7 @@ function ye({ state: t, controller: n, context: a }) {
 							}),
 							!y(x.installations).length && !y(x.standalone).length && /* @__PURE__ */ r(J, { title: "未查询到已安装组件" }),
 							/* @__PURE__ */ r("p", {
-								className: "text-[13px] text-[#556176]",
+								className: "text-[13px] text-[color:var(--text-muted)]",
 								children: b(x.note)
 							}),
 							/* @__PURE__ */ r(q, {
@@ -2017,14 +2017,14 @@ function ye({ state: t, controller: n, context: a }) {
 				]
 			}),
 			/* @__PURE__ */ i("section", {
-				className: "space-y-3 rounded-lg border border-[#E6EAF3] p-4",
+				className: "space-y-3 rounded-lg border border-[var(--hairline)] p-4",
 				children: [
 					/* @__PURE__ */ r("h2", {
 						className: "text-[15px] font-semibold",
 						children: "重载明确选定插件"
 					}),
 					/* @__PURE__ */ r("p", {
-						className: "text-[13px] text-[#8A4D00]",
+						className: "text-[13px] text-[color:var(--warning)]",
 						children: "重载当前浏览器插件运行实例会卸载其界面与资源。取消等待可能留下未确认结果，请先查询，不自动重复重载。"
 					}),
 					/* @__PURE__ */ i("p", {
@@ -2069,9 +2069,70 @@ var be = {
 	report: "汇总报告",
 	automation_run: "自动调试计划"
 }, xe = (e) => be[e] ?? "调试调用";
-function Se(e, t = !1) {
-	let n = v(e), r = v(n.result), i = v(n.error), a = b(n.tool), o = b(n.status), s = "调用完成", c = "neutral", l = b(r.reason) || b(i.message);
-	return t ? (s = "等待最终回执", l = "整段计划仍在执行，暂未取得此步骤的最终结果。") : o === "skipped" ? s = "未执行" : /indeterminate|unconfirmed|cancelled/.test(o) ? (s = "结果未确认", c = "warning") : o === "failed" ? (s = "执行失败", c = "error") : o === "succeeded" ? a === "ui_assert" ? r.status === "passed" ? (s = "页面检查通过", c = "success") : r.status === "failed" ? (s = "页面检查未通过", c = "error") : (s = "无法判定", c = "warning") : a === "data_read" ? s = "已读取" : a === "data_write" ? s = typeof r.revision == "string" && Object.hasOwn(r, "value") ? "已保存并回读" : "保存结果待核对" : (a === "ui_action" || a === "invoke") && (s = "已派发，业务结果未确认", l ||= "调用回执不代表业务操作完成，请通过明确检查核对实际状态。") : (s = "结果未知", c = "warning"), {
+function Se(e, t) {
+	let n = t?.commandId === e.commandId ? t : e, r = e.steps.find((t) => t.tool === e.tool), i = e.tool === "automation_run" ? xe(e.tool) : r?.label || xe(e.tool), a = e.tool === "automation_run" ? `${e.steps.length} 个步骤` : r?.id || xe(e.tool), o = "调用已返回", s = "neutral";
+	if (n.state === "queued" || n.state === "delivered" ? o = "等待回执" : n.state === "failed" ? (o = "调用失败", s = "error") : n.state === "succeeded" ? e.tool === "invoke" ? o = "已提交" : e.tool === "ui_action" ? (o = "已派发", s = "warning") : e.tool === "data_read" && (o = "已读取") : (o = "结果未确认", s = "warning"), t?.commandId === e.commandId) {
+		let e = v(t.response), n = t.tool === "invoke" && t.state === "succeeded" ? Ce(e) : null;
+		if (n) o = n.status, s = n.tone;
+		else if (t.state === "succeeded" && t.tool === "ui_assert") {
+			let e = Te(S(t))[0];
+			e && (o = e.status, s = e.tone);
+		} else t.state === "succeeded" && t.tool === "data_write" && (o = typeof e.revision == "string" && Object.hasOwn(e, "value") ? "已保存" : "保存待核对");
+	}
+	return {
+		label: i,
+		subtitle: a,
+		status: o,
+		tone: s
+	};
+}
+function Ce(e) {
+	let t = b(e.job_id);
+	if (e.result_in_original_job !== !0 || !t) return null;
+	let n = v(e.job), r = b(n.id) === t, i = r && b(n.log_id) || null;
+	return e.job_state_unavailable ? {
+		status: "任务状态未确认",
+		tone: "warning",
+		logId: i,
+		detail: `原任务 ${t} 的本次状态查询未确认；保留提交记录，不自动重新执行。`
+	} : r ? {
+		...{
+			queued: {
+				status: "任务排队中",
+				tone: "neutral"
+			},
+			running: {
+				status: "任务执行中",
+				tone: "neutral"
+			},
+			succeeded: {
+				status: "任务已成功",
+				tone: "success"
+			},
+			failed: {
+				status: "任务执行失败",
+				tone: "error"
+			},
+			cancelled: {
+				status: "任务已取消",
+				tone: "warning"
+			}
+		}[b(n.status)] ?? {
+			status: "任务状态未确认",
+			tone: "warning"
+		},
+		logId: i,
+		detail: `原任务 ${t} 的最后观测状态；完整业务结果仍由原任务入口提供，不代表额外页面检查通过。`
+	} : {
+		status: "任务已提交，结果待查询",
+		tone: "neutral",
+		logId: null,
+		detail: `调用已关联原任务 ${t}，尚未取得匹配的任务状态。提交受理不代表业务完成。`
+	};
+}
+function we(e, t = !1) {
+	let n = v(e), r = v(n.result), i = v(n.error ?? r.error), a = b(n.tool), o = b(n.status), s = "调用完成", c = "neutral", l = b(r.reason) || b(i.message), u = a === "invoke" ? Ce(r) : null;
+	return t ? (s = "等待最终回执", l = "整段计划仍在执行，暂未取得此步骤的最终结果。") : o === "skipped" ? s = "未执行" : /indeterminate|unconfirmed|cancelled/.test(o) ? (s = "结果未确认", c = "warning") : o === "failed" ? (s = "执行失败", c = "error") : o === "succeeded" ? a === "ui_assert" ? r.status === "passed" ? (s = "页面检查通过", c = "success") : r.status === "failed" ? (s = "页面检查未通过", c = "error") : (s = "无法判定", c = "warning") : a === "data_read" ? s = "已读取" : a === "data_write" ? s = typeof r.revision == "string" && Object.hasOwn(r, "value") ? "已保存并回读" : "保存结果待核对" : u ? (s = u.status, c = u.tone, l = u.detail) : (a === "ui_action" || a === "invoke") && (s = "已派发，业务结果未确认", l ||= "调用回执不代表业务操作完成，请通过明确检查核对实际状态。") : (s = "结果未知", c = "warning"), {
 		id: b(n.id),
 		label: b(n.label) || xe(a),
 		tool: a,
@@ -2079,246 +2140,357 @@ function Se(e, t = !1) {
 		tone: c,
 		result: S(n.result ?? null),
 		detail: l,
-		logId: b(n.log_id) || null
+		logId: u?.logId || b(n.log_id) || b(r.logId) || null
 	};
 }
-function Ce(e) {
+function Te(e) {
 	let t = v(e), n = v(t.response), r = t.state === "queued" || t.state === "delivered";
 	if (t.tool === "automation_run") {
 		let e = y(n.steps);
-		return (e.length ? e : y(t.steps)).map((e) => Se(S(e), r));
+		return (e.length ? e : y(t.steps)).map((e) => we(S(e), r));
 	}
-	return b(t.commandId) ? [Se({
+	if (!b(t.commandId)) return [];
+	let i = y(t.steps).map(v).find((e) => e.tool === t.tool);
+	return [we({
 		id: b(t.commandId),
 		tool: b(t.tool),
+		label: b(i?.label),
 		status: t.state === "succeeded" ? "succeeded" : t.state === "failed" ? "failed" : "indeterminate",
 		result: S(t.response ?? null)
-	}, r)] : [];
+	}, r)];
 }
-function we(e, t) {
-	let n = v(e), r = v(n.response);
-	if (t) return {
-		title: "连接已断开，显示最后一次结果",
-		description: "历史内容仍可查看；当前页面状态尚未确认。",
-		warning: !0
-	};
-	if (!b(n.commandId)) return {
-		title: "等待第一条调试调用",
-		description: "选定插件的公开调试记录会显示在这里，也可以先手动检查。",
-		warning: !1
-	};
-	if (n.state === "queued" || n.state === "delivered") return {
-		title: "计划执行中",
-		description: "等待最终回执，步骤结果返回后更新。",
-		warning: !1
-	};
-	if (/unconfirmed/.test(b(n.state)) || r.status === "indeterminate" || r.status === "cancelled") return {
-		title: "请求已派发，结果尚未确认",
-		description: "先查询原命令结果或读取实际状态，不自动重复执行。",
-		warning: !0
-	};
-	if (n.state === "failed" || r.status === "failed") return {
-		title: "调试结束，存在未通过的步骤",
-		description: "查看步骤结果与日志，再决定下一步检查。",
-		warning: !0
-	};
-	let i = Ce(e).filter((e) => e.status === "页面检查通过").length;
-	return {
-		title: i ? `调试结束 · ${i}项页面检查通过` : "调试调用已结束",
-		description: i ? "点击步骤查看对应结果；已通过的检查仅覆盖本次明确检查点。" : "调用回执已返回；业务是否完成仍需相应检查确认。",
-		warning: !1
-	};
+//#endregion
+//#region ../examples/browser-debugger/src/activity-details.tsx
+var Ee = {
+	neutral: "text-[color:var(--text-muted)]",
+	success: "text-[color:var(--success)]",
+	warning: "text-[color:var(--warning)]",
+	error: "text-[color:var(--destructive)]"
+};
+function De({ item: t, state: a, controller: o, compact: s, onData: c, onDetails: l }) {
+	let [u, d] = e.useState(""), f = a.activityDetail?.commandId === t.commandId ? a.activityDetail : null, p = Se(t, f), m = f?.state === "queued" || f?.state === "delivered", h = f ? Te(S(f)) : [], g = h.find((e) => e.id === u) ?? h.at(-1), _ = v(f?.response), y = _.result_in_original_job === !0 ? b(_.job_id) : "", x = a.activityDetailState === "loading" && !f, C = a.activityDetailState === "failed" && !f, w = a.connected && !a.stale, T = !(!f || !/unconfirmed/.test(f.state) && _.status !== "indeterminate" && _.status !== "cancelled");
+	return /* @__PURE__ */ i("section", {
+		"aria-label": "当前调用详情",
+		"aria-busy": x,
+		className: `min-w-0 ${s ? "px-4 pb-4 pt-1" : "space-y-5 px-6 pb-6"}`,
+		children: [!s && /* @__PURE__ */ i(n, { children: [
+			/* @__PURE__ */ i("p", {
+				className: "text-xs text-[color:var(--text-muted)]",
+				children: [
+					"#",
+					t.sequence,
+					" / ",
+					p.label
+				]
+			}),
+			/* @__PURE__ */ i("div", {
+				className: "flex flex-wrap items-start gap-3",
+				children: [/* @__PURE__ */ r("h3", {
+					className: "mr-auto min-w-0 break-words text-xl font-semibold text-[color:var(--foreground)]",
+					children: p.label
+				}), /* @__PURE__ */ i("span", {
+					className: `text-xs ${Ee[p.tone]}`,
+					children: [a.stale ? "最后观测 · " : "", p.status]
+				})]
+			}),
+			p.subtitle && /* @__PURE__ */ r("p", {
+				className: "break-all font-mono text-xs leading-relaxed text-[color:var(--text-muted)]",
+				children: p.subtitle
+			})
+		] }), x ? /* @__PURE__ */ r("div", {
+			role: "status",
+			className: "rounded-lg bg-[var(--muted)] p-5 text-sm text-[color:var(--text-muted)]",
+			children: "正在读取这条调用"
+		}) : C ? /* @__PURE__ */ i("div", {
+			className: "space-y-3 rounded-lg bg-[var(--destructive)]/5 p-5 text-sm text-[color:var(--destructive)]",
+			children: [/* @__PURE__ */ r("p", { children: "这条调用的详情暂未读取。" }), /* @__PURE__ */ r(W, {
+				disabled: !w,
+				onClick: () => void o.selectActivity(t.commandId),
+				children: "重新读取调用"
+			})]
+		}) : f ? /* @__PURE__ */ i(n, { children: [
+			f.tool === "automation_run" && /* @__PURE__ */ r("div", {
+				className: `${s ? "mb-3" : "mb-4"} space-y-1`,
+				"aria-label": "当前计划步骤",
+				children: m ? /* @__PURE__ */ r("p", {
+					className: "rounded-lg bg-[var(--muted)] px-4 py-4 text-sm text-[color:var(--text-muted)]",
+					children: "计划执行中，等待最终回执。"
+				}) : h.map((e, t) => /* @__PURE__ */ i("button", {
+					type: "button",
+					"aria-pressed": g?.id === e.id,
+					onClick: () => d(e.id),
+					className: `${g?.id === e.id ? "border-[var(--hairline-strong)] bg-[var(--studio-selected)]" : "border-[var(--hairline)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)]"} ${s ? "min-h-8 px-2 py-1.5 text-xs" : "min-h-12 px-4 py-3 text-[13px]"} flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md border text-left`,
+					children: [
+						/* @__PURE__ */ r("span", {
+							className: "font-mono text-xs text-[color:var(--text-faint)]",
+							children: String(t + 1).padStart(2, "0")
+						}),
+						/* @__PURE__ */ r("span", {
+							className: "mr-auto min-w-0 break-words font-medium",
+							children: e.label
+						}),
+						/* @__PURE__ */ r("span", {
+							className: `shrink-0 text-xs ${Ee[e.tone]}`,
+							children: e.status
+						})
+					]
+				}, e.id || t))
+			}),
+			!m && /* @__PURE__ */ i("div", {
+				className: `${s ? "space-y-2 p-3" : "space-y-4 p-5"} rounded-lg bg-[var(--muted)]`,
+				children: [
+					/* @__PURE__ */ r("h4", {
+						className: `${s ? "text-[13px]" : "text-base"} font-semibold ${Ee[g?.tone ?? "neutral"]}`,
+						children: a.stale ? "最后观测内容" : g?.status ?? "调用已返回"
+					}),
+					/* @__PURE__ */ r("p", {
+						className: `break-words ${s ? "text-xs" : "text-[13px]"} leading-relaxed text-[color:var(--text-muted)]`,
+						children: a.stale ? "当前状态尚未确认。重新连接只恢复观察，不会自动重放先前动作。" : g?.detail || (y ? "完整业务结果仍以原任务为准。" : "已收到调用回执，可展开公开证据核对结果。")
+					}),
+					y && /* @__PURE__ */ i("div", {
+						className: "space-y-2 text-xs text-[color:var(--text-muted)]",
+						children: [/* @__PURE__ */ r("span", { children: "原任务" }), /* @__PURE__ */ r("div", { children: /* @__PURE__ */ r(X, {
+							value: y,
+							label: "复制 Job ID"
+						}) })]
+					}),
+					g?.logId && /* @__PURE__ */ r(X, { value: g.logId }),
+					/* @__PURE__ */ i("details", {
+						className: "min-w-0 text-xs text-[color:var(--text-muted)]",
+						children: [/* @__PURE__ */ r("summary", {
+							className: "cursor-pointer font-medium text-[color:var(--studio-action-ink)]",
+							children: "公开证据"
+						}), /* @__PURE__ */ i("div", {
+							className: "mt-3 space-y-3",
+							children: [/* @__PURE__ */ r("pre", {
+								className: "max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border border-[var(--hairline)] bg-[var(--surface-card)] p-3 text-xs text-[color:var(--foreground)]",
+								children: JSON.stringify(g?.result ?? _, null, 2)
+							}), /* @__PURE__ */ i("div", {
+								className: "flex flex-wrap gap-2",
+								children: [
+									T && /* @__PURE__ */ r(W, {
+										disabled: !w,
+										onClick: () => void o.selectActivity(t.commandId),
+										children: "查询原命令结果"
+									}),
+									a.target?.kind === "browser" && /* @__PURE__ */ r(W, {
+										disabled: !w,
+										onClick: c,
+										children: "查看当前数据"
+									}),
+									/* @__PURE__ */ r(W, {
+										onClick: l,
+										children: "技术详情与日志"
+									})
+								]
+							})]
+						})]
+					})
+				]
+			}),
+			m && f.tool !== "automation_run" && /* @__PURE__ */ r("p", {
+				role: "status",
+				className: "rounded-lg bg-[var(--muted)] p-5 text-sm text-[color:var(--text-muted)]",
+				children: "调用已派发，等待最终回执。"
+			})
+		] }) : /* @__PURE__ */ r("p", {
+			className: "rounded-lg bg-[var(--muted)] p-5 text-sm text-[color:var(--text-muted)]",
+			children: "尚未取得这条调用的详情。"
+		})]
+	});
 }
 //#endregion
 //#region ../examples/browser-debugger/src/activity-view.tsx
-function Te({ state: t, controller: n, narrow: a, onData: o, onInspect: s, onDetails: c, onTargets: l }) {
-	let [u, d] = e.useState(""), f = t.activityDetail ?? t.activity?.items[0] ?? null, p = Ce(S(f)), m = p.find((e) => e.id === u) ?? p.at(-1), h = f?.state === "queued" || f?.state === "delivered";
-	return e.useEffect(() => d(""), [f?.commandId]), t.target ? f ? /* @__PURE__ */ i("div", {
-		className: `grid min-h-full gap-6 ${a ? "grid-cols-1" : "grid-cols-[minmax(0,1.66fr)_minmax(280px,1fr)]"}`,
-		children: [/* @__PURE__ */ i("section", {
-			className: "min-w-0 space-y-4",
+function Oe({ state: t, controller: n, narrow: a, onData: o, onInspect: s, onDetails: c, onTargets: l }) {
+	let u = e.useRef(null), d = e.useRef(/* @__PURE__ */ new Map()), f = e.useRef(null), [p, m] = e.useState(null), h = t.activitySelectedId, g = t.activity?.items ?? [], _ = g.find((e) => e.commandId === h) ?? (t.activityDetail?.commandId === h ? t.activityDetail : null), v = t.busy === "读取调试调用" || t.busy === "读取调试调用结果", y = !!t.busy && !v, b = t.connected && !t.stale;
+	function x() {
+		let e = u.current;
+		if (!e) return;
+		let t = e.getBoundingClientRect(), n = g.find((e) => {
+			let n = d.current.get(e.commandId)?.getBoundingClientRect();
+			return n && n.bottom > t.top;
+		}), r = n && d.current.get(n.commandId);
+		f.current = n && r ? {
+			commandId: n.commandId,
+			offset: r.getBoundingClientRect().top - t.top,
+			selection: h
+		} : null;
+	}
+	return e.useLayoutEffect(() => {
+		let e = u.current;
+		if (!e) return;
+		let n = f.current;
+		if (t.activityFollowing) e.scrollTop = 0;
+		else if (n && n.selection === h) {
+			let t = d.current.get(n.commandId);
+			t && (e.scrollTop += t.getBoundingClientRect().top - e.getBoundingClientRect().top - n.offset);
+		} else if (h) {
+			let t = d.current.get(h), n = e.getBoundingClientRect();
+			if (t) {
+				let r = t.getBoundingClientRect();
+				(r.top < n.top || r.top > n.bottom) && (e.scrollTop += r.top - n.top);
+			}
+		}
+		x();
+	}, [
+		g,
+		h,
+		t.activityFollowing,
+		a
+	]), e.useEffect(() => m(null), [h, t.target]), t.target ? !g.length && !_ ? /* @__PURE__ */ i("div", {
+		className: "flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-6",
+		children: [/* @__PURE__ */ i("div", {
+			className: "flex flex-wrap items-center gap-3",
+			children: [/* @__PURE__ */ r("h2", {
+				className: "mr-auto text-[15px] font-semibold",
+				children: "动作记录"
+			}), /* @__PURE__ */ r(W, {
+				disabled: !!t.busy || !b,
+				onClick: () => void n.refreshActivity(),
+				children: "刷新记录"
+			})]
+		}), /* @__PURE__ */ i("div", {
+			className: "flex min-h-64 flex-1 flex-col items-center justify-center gap-4 rounded-xl border border-[var(--hairline)] bg-[var(--muted)] p-6 text-center",
 			children: [
-				/* @__PURE__ */ i("div", {
-					className: "flex flex-wrap items-center gap-3",
-					children: [
-						/* @__PURE__ */ r("h2", {
-							className: "mr-auto text-[15px] font-semibold",
-							children: f.tool === "automation_run" ? `本次调试计划${p.length ? ` · ${p.length}步` : ""}` : xe(f.tool)
-						}),
-						/* @__PURE__ */ i("span", {
-							className: "text-xs text-[#556176]",
-							children: ["外部工具调用", t.stale ? " · 已过期" : ""]
-						}),
-						/* @__PURE__ */ r(W, {
-							disabled: !!t.busy,
-							onClick: () => void n.refreshActivity(),
-							children: "刷新"
-						})
-					]
-				}),
-				/* @__PURE__ */ r("div", {
-					className: "overflow-hidden rounded-xl border border-[#E6EAF3]",
-					children: p.length ? p.map((e, n) => /* @__PURE__ */ i("button", {
-						type: "button",
-						"aria-pressed": m?.id === e.id,
-						onClick: () => d(e.id),
-						className: `${m?.id === e.id ? "bg-[#EFEBFF]" : n % 2 ? "bg-[#FBFCFE]" : "bg-white"} flex min-h-20 w-full items-center gap-4 px-5 py-4 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5]`,
-						children: [
-							/* @__PURE__ */ r("span", {
-								"aria-hidden": "true",
-								className: e.tone === "success" ? "text-[#17664F]" : e.tone === "error" || e.tone === "warning" ? "text-[#8A4D00]" : "text-[#556176]",
-								children: h ? "○" : e.tone === "error" ? "!" : e.tone === "warning" ? "?" : e.status === "未执行" ? "—" : "✓"
-							}),
-							/* @__PURE__ */ r("span", {
-								className: "min-w-0 break-words font-medium",
-								children: e.label
-							}),
-							/* @__PURE__ */ r("span", {
-								"aria-hidden": "true",
-								className: "text-[#556176]",
-								children: "·"
-							}),
-							/* @__PURE__ */ i("span", {
-								className: `${e.tone === "success" ? "text-[#17664F]" : e.tone === "warning" || e.tone === "error" ? "text-[#8A4D00]" : "text-[#23272E]"} min-w-0 break-words`,
-								children: [t.stale ? "当时" : "", e.status]
-							})
-						]
-					}, e.id || n)) : /* @__PURE__ */ r("p", {
-						className: "p-5 text-sm text-[#556176]",
-						children: h ? "整段计划执行中，等待最终回执；尚未取得可展示的步骤。" : "回执未提供步骤正文，可在技术详情查看留存信息。"
-					})
+				/* @__PURE__ */ r("h3", {
+					className: "text-lg font-semibold",
+					children: "等待第一条调试调用"
 				}),
 				/* @__PURE__ */ r("p", {
-					className: "text-[13px] leading-relaxed text-[#556176]",
-					children: t.stale ? "这些是断线前的历史证据，不代表当前页面仍保持相同状态。" : h ? "等待最终回执；暂不显示逐步成功或失败。" : "点击步骤可查看结果。只有明确通过的检查会标记为通过。"
+					className: "max-w-xl text-sm leading-relaxed text-[color:var(--text-muted)]",
+					children: t.activity?.unavailable || "Agent 调用这个插件的公开调试工具后，这里会保留调用和结果。"
 				}),
-				(t.activity?.gap || t.activity?.retainedOnly) && /* @__PURE__ */ i("p", {
-					className: "text-xs text-[#556176]",
-					children: [t.activity?.gap ? "记录存在保留缺口。" : "", "此处仅展示仍留存的命令，不是完整历史。"]
-				}),
-				(t.activity?.items.length ?? 0) > 1 && /* @__PURE__ */ i("details", {
-					className: "rounded-lg border border-[#E6EAF3] p-3 text-[13px]",
-					children: [/* @__PURE__ */ i("summary", {
-						className: "cursor-pointer text-[#556176]",
-						children: [
-							"其他调试调用（",
-							t.activity?.items.length,
-							"）"
-						]
-					}), /* @__PURE__ */ r("div", {
-						className: "mt-2 space-y-2",
-						children: t.activity?.items.filter((e) => e.commandId !== f.commandId).map((e) => /* @__PURE__ */ i(W, {
-							onClick: () => void n.selectActivity(e.commandId),
-							children: [
-								xe(e.tool),
-								" · ",
-								e.state === "succeeded" ? "已返回" : e.state === "failed" ? "失败" : "等待核对"
-							]
-						}, e.commandId))
-					})]
-				}),
-				t.activity?.nextBefore != null && /* @__PURE__ */ r(W, {
-					disabled: !!t.busy,
-					onClick: () => void n.refreshActivity(t.activity?.nextBefore ?? void 0),
-					children: "查看更早记录"
-				})
-			]
-		}), /* @__PURE__ */ i("aside", {
-			"aria-label": "选中步骤的执行结果",
-			className: "min-w-0 space-y-5 rounded-xl bg-[#F7F8FC] p-6",
-			children: [
-				/* @__PURE__ */ i("h3", {
-					className: "text-sm font-semibold",
-					children: ["执行结果", t.stale ? " · 最后观测" : ""]
-				}),
-				/* @__PURE__ */ r("h4", {
-					className: `text-lg font-semibold ${m?.tone === "success" ? "text-[#17664F]" : m?.tone === "warning" || m?.tone === "error" || t.stale ? "text-[#8A4D00]" : "text-[#23272E]"}`,
-					children: t.stale ? "最后观测内容" : h ? "正在等待结果" : m?.status ?? "回执已返回"
-				}),
-				/* @__PURE__ */ r("p", {
-					className: "break-words text-sm leading-relaxed text-[#556176]",
-					children: t.stale ? "当前状态尚未确认。重新连接只恢复观察，不会自动重放先前动作。" : m?.detail || (h ? "最终结果返回后，这里会显示对应步骤的公开证据。" : "已收到此步骤回执，完整证据与日志在技术详情中。")
-				}),
-				!h && /* @__PURE__ */ i("div", {
-					className: "flex flex-col gap-3",
-					children: [
-						(/unconfirmed/.test(f.state) || v(f.response).status === "indeterminate" || v(f.response).status === "cancelled") && /* @__PURE__ */ r(W, {
-							primary: !0,
-							disabled: !!t.busy,
-							onClick: () => void n.selectActivity(f.commandId),
-							children: "查询原命令结果"
-						}),
-						/* @__PURE__ */ r(W, {
-							disabled: t.stale || !t.connected,
-							onClick: o,
-							children: "查看当前数据"
-						}),
-						/* @__PURE__ */ r(W, {
-							onClick: c,
-							children: "查看技术详情与日志"
-						})
-					]
-				}),
-				m?.logId && /* @__PURE__ */ r(X, { value: m.logId }),
-				/* @__PURE__ */ i("details", {
-					className: "text-[13px] text-[#556176]",
-					children: [/* @__PURE__ */ r("summary", {
-						className: "cursor-pointer",
-						children: "此步骤的公开证据"
-					}), /* @__PURE__ */ r("div", {
-						className: "mt-3",
-						children: /* @__PURE__ */ r(q, {
-							value: m?.result ?? v(f.response),
-							label: "展开原始结果"
-						})
+				t.target.kind === "browser" && /* @__PURE__ */ i("div", {
+					className: "flex flex-wrap justify-center gap-3",
+					children: [/* @__PURE__ */ r(W, {
+						primary: !0,
+						disabled: !b,
+						onClick: s,
+						children: "在页面上选择"
+					}), /* @__PURE__ */ r(W, {
+						onClick: o,
+						children: "查看数据"
 					})]
 				})
 			]
 		})]
 	}) : /* @__PURE__ */ i("div", {
-		className: "space-y-4",
-		children: [
-			/* @__PURE__ */ i("div", {
-				className: "flex flex-wrap items-center gap-3",
-				children: [/* @__PURE__ */ r("h2", {
-					className: "mr-auto text-[15px] font-semibold",
-					children: "当前插件的调试过程"
-				}), /* @__PURE__ */ r(W, {
-					disabled: !!t.busy,
-					onClick: () => void n.refreshActivity(),
-					children: "刷新记录"
-				})]
-			}),
-			/* @__PURE__ */ i("div", {
-				className: "flex min-h-64 flex-col items-center justify-center gap-4 rounded-xl border border-[#E6EAF3] bg-[#F7F8FC] p-6 text-center",
+		className: `${a ? "flex flex-col" : "grid grid-cols-[384px_minmax(0,1fr)]"} min-h-0 flex-1 overflow-hidden`,
+		children: [/* @__PURE__ */ i("section", {
+			"aria-label": "调试调用记录",
+			className: `${a ? "" : "border-r border-[var(--hairline)]"} flex min-h-0 min-w-0 flex-1 flex-col`,
+			children: [/* @__PURE__ */ i("header", {
+				className: "flex min-h-[52px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-6 py-2",
 				children: [
-					/* @__PURE__ */ r("h3", {
-						className: "text-lg font-semibold",
-						children: "等待第一条调试调用"
+					/* @__PURE__ */ r("h2", {
+						className: "text-sm font-semibold",
+						children: "动作记录"
 					}),
-					/* @__PURE__ */ r("p", {
-						className: "max-w-xl text-sm leading-relaxed text-[#556176]",
-						children: t.activity?.unavailable || "Agent 调用这个插件的公开调试工具后，可以在这里查看调用和结果。也可以先手动检查界面或数据。"
+					/* @__PURE__ */ r("span", {
+						className: "mr-auto text-[11px] text-[color:var(--text-faint)]",
+						children: g.length
 					}),
-					/* @__PURE__ */ i("div", {
-						className: "flex flex-wrap justify-center gap-3",
-						children: [/* @__PURE__ */ r(W, {
-							primary: !0,
-							disabled: !t.connected || t.stale,
-							onClick: s,
-							children: "在页面上选择"
-						}), /* @__PURE__ */ r(W, {
-							onClick: o,
-							children: "查看数据"
-						})]
+					/* @__PURE__ */ r("button", {
+						type: "button",
+						disabled: y || !b,
+						"aria-pressed": t.activityFollowing,
+						onClick: () => {
+							m(null), n.followLatestActivity();
+						},
+						className: `${t.activityNewCount ? "bg-[var(--warning)]/10 text-[color:var(--warning)]" : "bg-[var(--studio-action-soft)] text-[color:var(--studio-action-ink)]"} min-h-8 rounded-md px-2 py-1 text-[11px] disabled:opacity-50`,
+						children: t.activityNewCount ? `${t.activityNewCount} 条新记录 · 跟随最新` : "跟随最新"
+					}),
+					/* @__PURE__ */ r("button", {
+						type: "button",
+						disabled: !!t.busy || !b,
+						onClick: () => void n.refreshActivity(),
+						className: "min-h-8 text-xs text-[color:var(--text-muted)] disabled:opacity-50",
+						children: "刷新"
 					})
 				]
-			}),
-			/* @__PURE__ */ r("p", {
-				className: "text-xs text-[#556176]",
-				children: "这里只保留当前宿主仍留存的调用；没有记录不代表从未调用，也不代表 Agent 离线。"
+			}), /* @__PURE__ */ i("div", {
+				ref: u,
+				onScroll: x,
+				className: "min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-4 pt-3 [overflow-anchor:none]",
+				children: [
+					/* @__PURE__ */ r("ol", {
+						className: a ? "space-y-2" : "",
+						children: g.map((e) => {
+							let s = e.commandId === h, l = s && p !== e.commandId, u = Se(e, s ? t.activityDetail : null);
+							return /* @__PURE__ */ i("li", {
+								"data-activity-command": e.commandId,
+								ref: (t) => {
+									t ? d.current.set(e.commandId, t) : d.current.delete(e.commandId);
+								},
+								className: `${a ? `overflow-hidden rounded-lg border ${s ? "border-[var(--hairline-strong)]" : "border-[var(--hairline)]"}` : ""}`,
+								children: [/* @__PURE__ */ i("button", {
+									type: "button",
+									"aria-label": `查看第 ${e.sequence} 条调用：${u.label}`,
+									"aria-pressed": s,
+									"aria-expanded": a ? l : void 0,
+									disabled: y,
+									onClick: () => {
+										a && s && !t.activityFollowing ? m(l ? e.commandId : null) : (m(null), n.selectActivity(e.commandId));
+									},
+									className: `${s ? "bg-[var(--studio-selected)]" : "bg-[var(--surface-card)] hover:bg-[var(--surface-hover)]"} flex min-h-[72px] w-full items-start gap-3 px-3 py-3 text-left focus-visible:-outline-offset-2! disabled:opacity-50`,
+									children: [
+										/* @__PURE__ */ r("span", {
+											className: `${s ? "font-semibold text-[color:var(--foreground)]" : "text-[color:var(--text-faint)]"} mt-0.5 w-6 shrink-0 font-mono text-[11px]`,
+											children: e.sequence
+										}),
+										/* @__PURE__ */ i("span", {
+											className: "min-w-0 flex-1",
+											children: [/* @__PURE__ */ r("span", {
+												className: "block break-words text-[13px] font-medium",
+												children: u.label
+											}), u.subtitle && /* @__PURE__ */ r("span", {
+												className: "mt-1 block break-all text-[11px] leading-relaxed text-[color:var(--text-muted)]",
+												children: u.subtitle
+											})]
+										}),
+										/* @__PURE__ */ r("span", {
+											className: `mt-0.5 max-w-24 shrink-0 text-right text-[11px] leading-relaxed ${Ee[u.tone]}`,
+											children: u.status
+										})
+									]
+								}), a && l && /* @__PURE__ */ r(De, {
+									item: e,
+									state: t,
+									controller: n,
+									compact: !0,
+									onData: o,
+									onDetails: c
+								}, e.commandId)]
+							}, e.commandId);
+						})
+					}),
+					t.activity?.nextBefore != null && /* @__PURE__ */ r("button", {
+						type: "button",
+						disabled: !!t.busy || !b,
+						onClick: () => void n.refreshActivity(t.activity?.nextBefore ?? void 0),
+						className: "mt-4 min-h-9 w-full rounded-md border border-[var(--hairline)] px-3 py-2 text-xs text-[color:var(--studio-action-ink)] hover:bg-[var(--surface-hover)] focus-visible:-outline-offset-2! disabled:opacity-50",
+						children: "加载更早记录"
+					}),
+					t.activity?.gap && /* @__PURE__ */ r("p", {
+						className: "mt-3 text-[11px] leading-relaxed text-[color:var(--warning)]",
+						children: "记录存在保留缺口，仅显示当前仍留存的调用。"
+					})
+				]
+			})]
+		}), !a && /* @__PURE__ */ r("div", {
+			className: "min-h-0 min-w-0 overflow-y-auto overscroll-contain pt-5",
+			children: _ ? /* @__PURE__ */ r(De, {
+				item: _,
+				state: t,
+				controller: n,
+				compact: !1,
+				onData: o,
+				onDetails: c
+			}, _.commandId) : /* @__PURE__ */ r("p", {
+				className: "px-6 text-sm text-[color:var(--text-muted)]",
+				children: "选择一条调用查看结果。"
 			})
-		]
+		})]
 	}) : /* @__PURE__ */ i(J, {
 		title: "先选择要调试的插件",
 		children: [/* @__PURE__ */ r("p", { children: "选择插件 → 让 Agent 调用调试工具 → 在这里查看过程与结果。" }), /* @__PURE__ */ r("div", {
@@ -2333,7 +2505,7 @@ function Te({ state: t, controller: n, narrow: a, onData: o, onInspect: s, onDet
 }
 //#endregion
 //#region ../examples/browser-debugger/src/timeline-view.tsx
-function Ee({ state: t, controller: a }) {
+function ke({ state: t, controller: a }) {
 	let [o, s] = e.useState(""), [c, l] = e.useState(!0), [u, d] = e.useState(""), [f, p] = e.useState(!1), [m, h] = e.useState(null), [g, _] = e.useState(""), [x, S] = e.useState(!0), C = e.useRef(null);
 	e.useEffect(() => {
 		if (!f || !t.open || !t.sessionId || t.stale) return;
@@ -2359,7 +2531,7 @@ function Ee({ state: t, controller: a }) {
 				children: "事件时间线与公共日志"
 			}),
 			/* @__PURE__ */ r("p", {
-				className: "rounded-md bg-[#FDF6ED] p-3 text-[13px] text-[#8A4D00]",
+				className: "rounded-md bg-[var(--warning)]/10 p-3 text-[13px] text-[color:var(--warning)]",
 				children: "历史清理失败保留；新代成功不会擦除旧代失败。只约束真实资源冲突，无需先清空旧债务。"
 			}),
 			/* @__PURE__ */ i("div", {
@@ -2398,7 +2570,7 @@ function Ee({ state: t, controller: a }) {
 						onChange: (e) => d(e.currentTarget.value)
 					}),
 					/* @__PURE__ */ r("span", {
-						className: "text-[13px] text-[#556176]",
+						className: "text-[13px] text-[color:var(--text-muted)]",
 						children: f ? "自动跟随中" : "已暂停跟随"
 					}),
 					/* @__PURE__ */ r(W, {
@@ -2414,7 +2586,7 @@ function Ee({ state: t, controller: a }) {
 			}),
 			(t.eventGap || t.droppedEvents > 0) && /* @__PURE__ */ i("p", {
 				role: "status",
-				className: "text-[13px] text-[#8A4D00]",
+				className: "text-[13px] text-[color:var(--warning)]",
 				children: [
 					"事件游标存在缺口或截断：宿主已丢弃 ",
 					t.droppedEvents,
@@ -2424,12 +2596,12 @@ function Ee({ state: t, controller: a }) {
 			/* @__PURE__ */ i("div", {
 				className: "grid grid-cols-[minmax(0,1.4fr)_minmax(230px,1fr)] gap-4 max-[700px]:grid-cols-1",
 				children: [/* @__PURE__ */ i("section", {
-					className: "max-h-80 min-w-0 overflow-auto rounded-lg border border-[#E6EAF3]",
+					className: "max-h-80 min-w-0 overflow-auto rounded-lg border border-[var(--hairline)]",
 					"aria-label": "事件列表",
 					children: [w.length ? /* @__PURE__ */ i("table", {
 						className: "w-full text-left text-[13px]",
 						children: [/* @__PURE__ */ r("thead", {
-							className: "sticky top-0 bg-[#F7F8FC] text-[#556176]",
+							className: "sticky top-0 bg-[var(--muted)] text-[color:var(--text-muted)]",
 							children: /* @__PURE__ */ i("tr", { children: [
 								/* @__PURE__ */ r("th", {
 									className: "p-2",
@@ -2445,7 +2617,7 @@ function Ee({ state: t, controller: a }) {
 								})
 							] })
 						}), /* @__PURE__ */ r("tbody", { children: w.map((e) => /* @__PURE__ */ i("tr", {
-							className: `${e.level === "error" ? "bg-[#FDF6ED]" : ""} border-t border-[#E6EAF3]`,
+							className: `${m?.key === e.key ? "bg-[var(--studio-selected)]" : "hover:bg-[var(--surface-hover)]"} border-t border-[var(--hairline)]`,
 							children: [
 								/* @__PURE__ */ r("td", {
 									className: "p-2 font-mono text-xs",
@@ -2455,7 +2627,7 @@ function Ee({ state: t, controller: a }) {
 									className: "p-2",
 									children: /* @__PURE__ */ r("button", {
 										type: "button",
-										className: "w-full break-all text-left outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5]",
+										className: `${e.level === "error" ? "text-[color:var(--destructive)]" : ""} w-full break-all text-left`,
 										onClick: () => h(e),
 										children: e.label
 									})
@@ -2471,7 +2643,7 @@ function Ee({ state: t, controller: a }) {
 						children: "可手动读取下一页，或继续跟随。暂停仅影响自动读取，不暂停业务。"
 					}), /* @__PURE__ */ r("div", { ref: C })]
 				}), /* @__PURE__ */ r("section", {
-					className: "min-w-0 space-y-3 rounded-lg border border-[#E6EAF3] p-3",
+					className: "min-w-0 space-y-3 rounded-lg border border-[var(--hairline)] p-3",
 					"aria-label": "事件详情",
 					children: m ? /* @__PURE__ */ i(n, { children: [
 						/* @__PURE__ */ r("h3", {
@@ -2483,7 +2655,7 @@ function Ee({ state: t, controller: a }) {
 							children: m.level
 						}),
 						/* @__PURE__ */ i("p", {
-							className: "break-all text-xs text-[#556176]",
+							className: "break-all text-xs text-[color:var(--text-muted)]",
 							children: [
 								m.target?.pluginId ?? "目标未知",
 								" · ",
@@ -2499,7 +2671,7 @@ function Ee({ state: t, controller: a }) {
 				})]
 			}),
 			/* @__PURE__ */ i("section", {
-				className: "space-y-3 rounded-lg border border-[#E6EAF3] p-4",
+				className: "space-y-3 rounded-lg border border-[var(--hairline)] p-4",
 				children: [
 					/* @__PURE__ */ r("h3", {
 						className: "text-sm font-semibold",
@@ -2545,7 +2717,7 @@ function Ee({ state: t, controller: a }) {
 						]
 					}),
 					T.limited === !0 && /* @__PURE__ */ r("p", {
-						className: "text-[13px] text-[#8A4D00]",
+						className: "text-[13px] text-[color:var(--warning)]",
 						children: "结果已截断，仅展示公开搜索返回的有界条目。"
 					}),
 					t.logs !== null && /* @__PURE__ */ r("div", {
@@ -2553,7 +2725,7 @@ function Ee({ state: t, controller: a }) {
 						children: y(T.entries).length ? y(T.entries).map((e, t) => {
 							let n = v(e);
 							return /* @__PURE__ */ i("article", {
-								className: "space-y-1 border-b border-[#E6EAF3] py-2 text-[13px]",
+								className: "space-y-1 border-b border-[var(--hairline)] py-2 text-[13px]",
 								children: [
 									/* @__PURE__ */ i("div", {
 										className: "flex flex-wrap gap-2",
@@ -2563,7 +2735,7 @@ function Ee({ state: t, controller: a }) {
 												children: b(n.level)
 											}),
 											/* @__PURE__ */ r("time", {
-												className: "text-xs text-[#556176]",
+												className: "text-xs text-[color:var(--text-muted)]",
 												children: b(n.timestamp)
 											}),
 											/* @__PURE__ */ r("code", {
@@ -2580,7 +2752,7 @@ function Ee({ state: t, controller: a }) {
 								]
 							}, t);
 						}) : /* @__PURE__ */ r("p", {
-							className: "py-3 text-[13px] text-[#556176]",
+							className: "py-3 text-[13px] text-[color:var(--text-muted)]",
 							children: "未找到匹配的公开日志，不能据此推断业务没有运行。"
 						})
 					})
@@ -2591,16 +2763,16 @@ function Ee({ state: t, controller: a }) {
 }
 //#endregion
 //#region ../examples/browser-debugger/src/details-view.tsx
-function De({ state: e, controller: t, context: n, onInvoke: a, onResize: o }) {
+function Ae({ state: e, controller: t, context: n, onInvoke: a, onResize: o }) {
 	return /* @__PURE__ */ i("div", {
 		className: "space-y-4",
 		children: [
 			/* @__PURE__ */ r("p", {
-				className: "text-sm text-[#556176]",
+				className: "text-sm text-[color:var(--text-muted)]",
 				children: "按需展开完整身份、能力、日志和证据。查看历史不会重新执行原操作。"
 			}),
 			/* @__PURE__ */ i("details", {
-				className: "rounded-xl border border-[#E6EAF3] p-4",
+				className: "rounded-xl border border-[var(--hairline)] p-4",
 				children: [/* @__PURE__ */ r("summary", {
 					className: "cursor-pointer text-sm font-semibold",
 					children: "目标身份与公开登记"
@@ -2640,14 +2812,14 @@ function De({ state: e, controller: t, context: n, onInvoke: a, onResize: o }) {
 							label: "登记资源、能力与历史清理告警"
 						}),
 						!e.sessionCleanupSupported && /* @__PURE__ */ r("p", {
-							className: "rounded-lg bg-[#FDF6ED] p-3 text-[13px] text-[#8A4D00]",
+							className: "rounded-lg bg-[var(--warning)]/10 p-3 text-[13px] text-[color:var(--warning)]",
 							children: "此宿主缺少会话生命周期登记，请先关闭观察会话再停用调试器。"
 						})
 					]
 				})]
 			}),
 			/* @__PURE__ */ i("details", {
-				className: "rounded-xl border border-[#E6EAF3] p-4",
+				className: "rounded-xl border border-[var(--hairline)] p-4",
 				children: [/* @__PURE__ */ r("summary", {
 					className: "cursor-pointer text-sm font-semibold",
 					children: "公开能力、槽位与路由"
@@ -2664,20 +2836,20 @@ function De({ state: e, controller: t, context: n, onInvoke: a, onResize: o }) {
 				})]
 			}),
 			/* @__PURE__ */ i("details", {
-				className: "rounded-xl border border-[#E6EAF3] p-4",
+				className: "rounded-xl border border-[var(--hairline)] p-4",
 				children: [/* @__PURE__ */ r("summary", {
 					className: "cursor-pointer text-sm font-semibold",
 					children: "日志与事件"
 				}), /* @__PURE__ */ r("div", {
 					className: "mt-4",
-					children: /* @__PURE__ */ r(Ee, {
+					children: /* @__PURE__ */ r(ke, {
 						state: e,
 						controller: t
 					})
 				})]
 			}),
 			/* @__PURE__ */ i("details", {
-				className: "rounded-xl border border-[#E6EAF3] p-4",
+				className: "rounded-xl border border-[var(--hairline)] p-4",
 				children: [/* @__PURE__ */ r("summary", {
 					className: "cursor-pointer text-sm font-semibold",
 					children: "报告、安装修订与插件操作"
@@ -2691,7 +2863,7 @@ function De({ state: e, controller: t, context: n, onInvoke: a, onResize: o }) {
 				})]
 			}),
 			/* @__PURE__ */ i("details", {
-				className: "rounded-xl border border-[#E6EAF3] p-4",
+				className: "rounded-xl border border-[var(--hairline)] p-4",
 				children: [/* @__PURE__ */ r("summary", {
 					className: "cursor-pointer text-sm font-semibold",
 					children: "本次调用完整证据"
@@ -2707,14 +2879,14 @@ function De({ state: e, controller: t, context: n, onInvoke: a, onResize: o }) {
 				})]
 			}),
 			/* @__PURE__ */ i("details", {
-				className: "rounded-xl border border-[#E6EAF3] p-4",
+				className: "rounded-xl border border-[var(--hairline)] p-4",
 				children: [/* @__PURE__ */ r("summary", {
 					className: "cursor-pointer text-sm font-semibold",
 					children: "面板设置"
 				}), /* @__PURE__ */ i("div", {
 					className: "mt-3 space-y-2",
 					children: [/* @__PURE__ */ r("p", {
-						className: "text-[13px] text-[#556176]",
+						className: "text-[13px] text-[color:var(--text-muted)]",
 						children: "拖动标题栏移动浮窗，拖动右下角改变尺寸。Alt + 方向键移动悬浮球。"
 					}), /* @__PURE__ */ r(W, {
 						onClick: o,
@@ -2727,7 +2899,7 @@ function De({ state: e, controller: t, context: n, onInvoke: a, onResize: o }) {
 }
 //#endregion
 //#region ../examples/browser-debugger/src/data-view.tsx
-function Oe({ state: t, controller: n, narrow: a }) {
+function je({ state: t, controller: n, narrow: a }) {
 	let [o, s] = e.useState(""), [c, l] = e.useState(""), [u, d] = e.useState(null), [f, p] = e.useState(!1), [m, h] = e.useState({}), [g, _] = e.useState("null"), [b, x] = e.useState(""), w = e.useRef(!0);
 	e.useEffect(() => (w.current = !0, () => {
 		w.current = !1;
@@ -2782,12 +2954,12 @@ function Oe({ state: t, controller: n, narrow: a }) {
 						disabled: O,
 						"aria-pressed": e.id === o,
 						onClick: () => k(e.id),
-						className: `${e.id === o ? "bg-[#EFEBFF] text-[#6C4CF5]" : "bg-white text-[#23272E]"} min-h-24 w-full rounded-xl p-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5] disabled:opacity-50`,
+						className: `${e.id === o ? "bg-[var(--studio-selected)]" : "bg-[var(--surface-card)] hover:bg-[var(--surface-hover)]"} min-h-24 w-full rounded-xl p-4 text-left text-[color:var(--foreground)] disabled:opacity-50`,
 						children: [/* @__PURE__ */ r("span", {
 							className: "block text-sm font-medium",
 							children: e.label
 						}), /* @__PURE__ */ i("span", {
-							className: "mt-2 block text-xs text-[#556176]",
+							className: "mt-2 block text-xs text-[color:var(--text-muted)]",
 							children: [
 								e.writable ? "可修改" : "只读",
 								" · ",
@@ -2796,15 +2968,15 @@ function Oe({ state: t, controller: n, narrow: a }) {
 						})]
 					}, e.id))
 				}) : /* @__PURE__ */ r("p", {
-					className: "rounded-xl bg-[#F7F8FC] p-4 text-[13px] leading-relaxed text-[#556176]",
+					className: "rounded-xl bg-[var(--muted)] p-4 text-[13px] leading-relaxed text-[color:var(--text-muted)]",
 					children: "插件尚未公开数据源。空目录不代表插件没有内部状态。"
 				}),
 				/* @__PURE__ */ r("p", {
-					className: "text-[13px] leading-relaxed text-[#556176]",
+					className: "text-[13px] leading-relaxed text-[color:var(--text-muted)]",
 					children: "只列出插件主动公开的数据。修改不会读取插件私有状态。"
 				}),
 				b && /* @__PURE__ */ i("div", {
-					className: "space-y-3 rounded-lg bg-[#FDF6ED] p-3 text-[13px] text-[#8A4D00]",
+					className: "space-y-3 rounded-lg bg-[var(--warning)]/10 p-3 text-[13px] text-[color:var(--warning)]",
 					children: [
 						/* @__PURE__ */ r("p", { children: "当前编辑尚未保存，切换会放弃这些编辑。" }),
 						/* @__PURE__ */ r(W, {
@@ -2835,7 +3007,7 @@ function Oe({ state: t, controller: n, narrow: a }) {
 							children: E.label
 						}),
 						/* @__PURE__ */ i("p", {
-							className: "text-sm text-[#8A4D00]",
+							className: "text-sm text-[color:var(--warning)]",
 							children: [f ? "有未保存修改 · " : "", F]
 						}),
 						!E.writable && /* @__PURE__ */ r(G, { children: "只读数据源" })
@@ -2843,12 +3015,12 @@ function Oe({ state: t, controller: n, narrow: a }) {
 				}),
 				t.dataNotice && /* @__PURE__ */ r("p", {
 					role: "status",
-					className: "rounded-xl bg-[#FDF6ED] p-4 text-sm leading-relaxed text-[#8A4D00]",
+					className: "rounded-xl bg-[var(--warning)]/10 p-4 text-sm leading-relaxed text-[color:var(--warning)]",
 					children: t.dataNotice
 				}),
 				t.dataConflict && /* @__PURE__ */ i("div", {
 					role: "alert",
-					className: "space-y-2 rounded-xl bg-[#FDF6ED] p-5 text-sm leading-relaxed text-[#8A4D00]",
+					className: "space-y-2 rounded-xl bg-[var(--warning)]/10 p-5 text-sm leading-relaxed text-[color:var(--warning)]",
 					children: [/* @__PURE__ */ r("h4", {
 						className: "font-semibold",
 						children: "数据已发生变化，你的编辑已保留"
@@ -2882,7 +3054,7 @@ function Oe({ state: t, controller: n, narrow: a }) {
 					}, `${o}:${c}`)
 				}),
 				D && /* @__PURE__ */ i("div", {
-					className: "space-y-4 rounded-xl border border-[#E6EAF3] bg-[#F7F8FC] p-4",
+					className: "space-y-4 rounded-xl border border-[var(--hairline)] bg-[var(--muted)] p-4",
 					children: [
 						/* @__PURE__ */ r("h4", {
 							className: "text-sm font-semibold",
@@ -2893,7 +3065,7 @@ function Oe({ state: t, controller: n, narrow: a }) {
 							label: "查看刚读取的最新值"
 						}),
 						/* @__PURE__ */ r("p", {
-							className: "text-[13px] text-[#556176]",
+							className: "text-[13px] text-[color:var(--text-muted)]",
 							children: "比较后明确选择要保留的内容；这里不会自动保存。"
 						}),
 						/* @__PURE__ */ i("div", {
@@ -2913,7 +3085,7 @@ function Oe({ state: t, controller: n, narrow: a }) {
 					]
 				}),
 				/* @__PURE__ */ i("details", {
-					className: "text-[13px] text-[#556176]",
+					className: "text-[13px] text-[color:var(--text-muted)]",
 					children: [/* @__PURE__ */ r("summary", {
 						className: "cursor-pointer",
 						children: "高级 JSON 与修订信息"
@@ -2925,7 +3097,7 @@ function Oe({ state: t, controller: n, narrow: a }) {
 								children: ["当前编辑基于修订 ", /* @__PURE__ */ r("code", { children: c })]
 							}),
 							!E.schemaComplete && /* @__PURE__ */ r("p", {
-								className: "text-[#8A4D00]",
+								className: "text-[color:var(--warning)]",
 								children: "模式含被省略的敏感字段，不能用脱敏占位值恢复秘密。"
 							}),
 							/* @__PURE__ */ r("textarea", {
@@ -2951,7 +3123,7 @@ function Oe({ state: t, controller: n, narrow: a }) {
 				}),
 				P.length > 0 && /* @__PURE__ */ r("ul", {
 					role: "alert",
-					className: "list-inside list-disc text-[13px] text-[#8A4D00]",
+					className: "list-inside list-disc text-[13px] text-[color:var(--destructive)]",
 					children: P.map((e, t) => /* @__PURE__ */ r("li", { children: e }, t))
 				}),
 				/* @__PURE__ */ i("div", {
@@ -2974,7 +3146,7 @@ function Oe({ state: t, controller: n, narrow: a }) {
 }
 //#endregion
 //#region ../examples/browser-debugger/src/view.tsx
-var ke = {
+var Me = {
 	process: "调试过程",
 	targets: "选择调试插件",
 	tree: "检查界面",
@@ -2983,7 +3155,7 @@ var ke = {
 	details: "技术详情",
 	report: "保存调试报告"
 };
-function Ae({ controller: t, context: a }) {
+function Ne({ controller: t, context: a }) {
 	let d = e.useSyncExternalStore(t.subscribe, t.snapshot, t.snapshot), [f, p] = e.useState("process"), [_, v] = e.useState({
 		x: 112,
 		y: 48,
@@ -2993,23 +3165,23 @@ function Ae({ controller: t, context: a }) {
 		x: 16,
 		y: 16,
 		side: "right"
-	}), [x, C] = e.useState(null), w = e.useRef(null), T = e.useRef(null), E = e.useRef(null), D = e.useRef(!1), O = e.useRef(null), k = () => {
-		let e = T.current?.ownerDocument.defaultView;
+	}), [x, S] = e.useState(null), C = e.useRef(null), w = e.useRef(null), T = e.useRef(null), E = e.useRef(!1), D = e.useRef(null), O = () => {
+		let e = w.current?.ownerDocument.defaultView;
 		return {
 			width: e?.innerWidth ?? 1424,
 			height: e?.innerHeight ?? 805
 		};
 	};
 	e.useEffect(() => {
-		let e = T.current?.ownerDocument.defaultView;
+		let e = w.current?.ownerDocument.defaultView;
 		if (!e) return;
-		let t = k();
+		let t = O();
 		v(s(t)), b({
 			...u(e.innerWidth - 72, e.innerHeight - 64, t, !0),
 			side: "right"
 		});
 		let n = () => {
-			let e = k();
+			let e = O();
 			v((t) => o(t, e)), b((t) => ({
 				...u(t.side === "left" ? 0 : e.width, t.y, e, !0),
 				side: t.side
@@ -3017,10 +3189,10 @@ function Ae({ controller: t, context: a }) {
 		};
 		return e.addEventListener("resize", n), () => e.removeEventListener("resize", n);
 	}, []), e.useEffect(() => {
-		let e = T.current?.ownerDocument;
+		let e = w.current?.ownerDocument;
 		if (e && !d.open) return h(e, () => {
-			O.current?.mode !== "ball" && b((t) => {
-				let n = u(t.x, t.y, k(), !1, m(e, t.x));
+			D.current?.mode !== "ball" && b((t) => {
+				let n = u(t.x, t.y, O(), !1, m(e, t.x));
 				return n.x === t.x && n.y === t.y ? t : {
 					...t,
 					...n
@@ -3029,7 +3201,7 @@ function Ae({ controller: t, context: a }) {
 		});
 	}, [d.open]), e.useEffect(() => {
 		if (!d.open) return;
-		let e = requestAnimationFrame(() => w.current?.focus());
+		let e = requestAnimationFrame(() => C.current?.focus());
 		return () => cancelAnimationFrame(e);
 	}, [d.open]), e.useEffect(() => {
 		d.requested && p("targets");
@@ -3056,16 +3228,16 @@ function Ae({ controller: t, context: a }) {
 		t
 	]), e.useEffect(() => {
 		if (!d.busy?.startsWith("拾取")) return;
-		let e = T.current?.ownerDocument, n = (e) => {
-			e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), t.cancel(), w.current?.focus());
+		let e = w.current?.ownerDocument, n = (e) => {
+			e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), t.cancel(), C.current?.focus());
 		};
 		return e?.addEventListener("keydown", n, !0), () => e?.removeEventListener("keydown", n, !0);
 	}, [d.busy, t]);
-	function A() {
-		t.collapse(), C(null), requestAnimationFrame(() => T.current?.focus());
+	function k() {
+		t.collapse(), S(null), requestAnimationFrame(() => w.current?.focus());
 	}
-	function j(e, t) {
-		t.button === 0 && (e === "move" && t.target instanceof Element && t.target.closest("button,input,select,textarea,a") || (t.currentTarget.setPointerCapture(t.pointerId), O.current = {
+	function A(e, t) {
+		t.button === 0 && (e === "move" && t.target instanceof Element && t.target.closest("button,input,select,textarea,a") || (t.currentTarget.setPointerCapture(t.pointerId), D.current = {
 			mode: e,
 			pointerId: t.pointerId,
 			x: t.clientX,
@@ -3075,49 +3247,49 @@ function Ae({ controller: t, context: a }) {
 			moved: !1
 		}));
 	}
-	function M(e) {
-		let t = O.current;
+	function j(e) {
+		let t = D.current;
 		if (!t || t.pointerId !== e.pointerId) return;
 		let n = e.clientX - t.x, r = e.clientY - t.y;
 		Math.abs(n) + Math.abs(r) > 5 && (t.moved = !0), t.moved && (t.mode === "ball" ? b({
 			...t.ball,
-			...u(t.ball.x + n, t.ball.y + r, k(), !1)
+			...u(t.ball.x + n, t.ball.y + r, O(), !1)
 		}) : t.mode === "move" ? v(o({
 			...t.rect,
 			x: t.rect.x + n,
 			y: t.rect.y + r
-		}, k())) : v(o({
+		}, O())) : v(o({
 			...t.rect,
 			width: t.rect.width + n,
 			height: t.rect.height + r
-		}, k())));
+		}, O())));
 	}
-	function N(e) {
-		let t = O.current;
-		t && t.pointerId === e.pointerId && (e.currentTarget.hasPointerCapture(e.pointerId) && e.currentTarget.releasePointerCapture(e.pointerId), O.current = null, t.mode === "ball" && t.moved ? (b((e) => {
-			let t = k(), n = u(e.x, e.y, t, !0), r = T.current?.ownerDocument;
+	function M(e) {
+		let t = D.current;
+		t && t.pointerId === e.pointerId && (e.currentTarget.hasPointerCapture(e.pointerId) && e.currentTarget.releasePointerCapture(e.pointerId), D.current = null, t.mode === "ball" && t.moved ? (b((e) => {
+			let t = O(), n = u(e.x, e.y, t, !0), r = w.current?.ownerDocument;
 			return {
 				...r ? u(n.x, n.y, t, !1, m(r, n.x)) : n,
 				side: e.x + 24 < t.width / 2 ? "left" : "right"
 			};
-		}), D.current = !0) : t.mode === "move" && t.moved && v((e) => c(e, k())));
+		}), E.current = !0) : t.mode === "move" && t.moved && v((e) => c(e, O())));
 	}
-	let P = {
+	let N = {
 		"--df-x": `${_.x}px`,
 		"--df-y": `${_.y}px`,
 		"--df-width": `${_.width}px`,
 		"--df-height": `${_.height}px`
-	}, F = {
+	}, P = {
 		"--df-x": `${y.x}px`,
 		"--df-y": `${y.y}px`
-	}, I = d.stale || !!d.instanceId && !d.connected, L = !!d.sessionId && !d.stale && d.connected && !d.busy, R = f === "targets" || !d.target, z = d.activityDetail ?? d.activity?.items[0] ?? null, B = R ? {
+	}, F = d.stale || !!d.instanceId && !d.connected, I = !!d.sessionId && !d.stale && d.connected && !d.busy, L = f === "targets" || !d.target, R = f === "process" && !L, z = d.activity?.items.find((e) => e.commandId === d.activitySelectedId) ?? (d.activityDetail?.commandId === d.activitySelectedId ? d.activityDetail : null), B = L ? {
 		title: "先选择要调试的插件",
 		description: "选择插件 → 让 Agent 调用调试工具 → 在这里查看过程与结果。",
 		warning: !1
-	} : f === "process" ? we(S(z), I) : {
-		title: ke[f],
-		description: I ? "最后观测内容已过期，仅供只读查看。" : "当前插件的公开能力；所有修改仍按实际回执确认。",
-		warning: I
+	} : {
+		title: Me[f],
+		description: F ? "最后观测内容已过期，仅供只读查看。" : "当前插件的公开能力；所有修改仍按实际回执确认。",
+		warning: F
 	};
 	async function V() {
 		p("tree"), await t.action("pick", null, "", !1, !1);
@@ -3128,27 +3300,27 @@ function Ae({ controller: t, context: a }) {
 	return /* @__PURE__ */ i("div", {
 		"data-deviceforge-debugger": "",
 		"data-deviceforge-debugger-internal": "",
-		className: "font-sans text-[#23272E]",
+		className: "text-[color:var(--foreground)] [&_:focus-visible]:[outline:2px_solid_var(--ring)] [&_:focus-visible]:outline-offset-2",
 		children: [
 			/* @__PURE__ */ r("style", { children: g }),
 			/* @__PURE__ */ i("button", {
-				ref: T,
+				ref: w,
 				type: "button",
 				"aria-label": d.open ? "收起调试器" : "打开调试器",
 				"aria-expanded": d.open,
 				"aria-controls": "deviceforge-debugger-panel",
-				className: `${d.open ? "hidden" : "flex"} fixed left-[var(--df-x)] top-[var(--df-y)] z-[2147483001] size-12 touch-none select-none flex-col items-center justify-center rounded-full border border-white bg-[#6C4CF5] text-xs font-medium text-white shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5] focus-visible:ring-offset-2`,
-				style: F,
-				onPointerDown: (e) => j("ball", e),
-				onPointerMove: M,
-				onPointerUp: N,
-				onPointerCancel: N,
+				className: `${d.open ? "hidden" : "flex"} fixed left-[var(--df-x)] top-[var(--df-y)] z-[2147483001] size-12 touch-none select-none flex-col items-center justify-center rounded-full border border-[var(--studio-divider)] bg-[var(--studio-black)] text-xs font-medium text-[color:var(--studio-white)] shadow-lg hover:bg-[var(--studio-navigation)] focus-visible:ring-2 focus-visible:ring-[var(--surface-card)]`,
+				style: P,
+				onPointerDown: (e) => A("ball", e),
+				onPointerMove: j,
+				onPointerUp: M,
+				onPointerCancel: M,
 				onKeyDown: (e) => {
 					if (!e.altKey || !e.key.startsWith("Arrow")) return;
 					e.preventDefault();
 					let t = e.shiftKey ? 32 : 8;
 					b((n) => {
-						let r = k(), i = u(n.x + (e.key === "ArrowRight" ? t : e.key === "ArrowLeft" ? -t : 0), n.y + (e.key === "ArrowDown" ? t : e.key === "ArrowUp" ? -t : 0), r, !1);
+						let r = O(), i = u(n.x + (e.key === "ArrowRight" ? t : e.key === "ArrowLeft" ? -t : 0), n.y + (e.key === "ArrowDown" ? t : e.key === "ArrowUp" ? -t : 0), r, !1);
 						return {
 							...i,
 							side: e.key === "ArrowLeft" || e.key === "ArrowRight" ? i.x + 24 < r.width / 2 ? "left" : "right" : n.side
@@ -3156,50 +3328,51 @@ function Ae({ controller: t, context: a }) {
 					});
 				},
 				onClick: () => {
-					D.current ? D.current = !1 : d.open ? A() : t.open();
+					E.current ? E.current = !1 : d.open ? k() : t.open();
 				},
 				title: "调试器；拖动吸边，Alt + 方向键移动",
 				children: [/* @__PURE__ */ r("span", {
 					"aria-hidden": "true",
+					className: "text-base text-[color:var(--studio-lime)]",
 					children: "⌘"
 				}), /* @__PURE__ */ r("span", { children: "调试" })]
 			}),
 			/* @__PURE__ */ i("section", {
-				ref: w,
+				ref: C,
 				id: "deviceforge-debugger-panel",
 				role: "dialog",
 				"aria-modal": "false",
 				"aria-labelledby": "deviceforge-debugger-title",
 				tabIndex: -1,
 				hidden: !d.open || d.busy?.startsWith("拾取"),
-				style: P,
-				className: `${!d.open || d.busy?.startsWith("拾取") ? "hidden" : "flex"} fixed left-[var(--df-x)] top-[var(--df-y)] z-[2147483000] h-[var(--df-height)] w-[var(--df-width)] min-w-0 flex-col overflow-hidden rounded-2xl border border-[#E6EAF3] bg-white shadow-2xl outline-none`,
+				style: N,
+				className: `${!d.open || d.busy?.startsWith("拾取") ? "hidden" : "flex"} fixed left-[var(--df-x)] top-[var(--df-y)] z-[2147483000] h-[var(--df-height)] w-[var(--df-width)] min-w-0 flex-col overflow-hidden rounded-[var(--studio-radius)] border border-[var(--hairline)] bg-[var(--surface-card)] shadow-lg`,
 				onKeyDown: (e) => {
-					x ? (e.key.startsWith("Arrow") && (e.preventDefault(), e.stopPropagation(), v((t) => l(t, e.key, e.shiftKey, k()))), e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), v(o(x, k())), C(null), E.current?.focus()), e.key === "Enter" && (e.preventDefault(), e.stopPropagation(), C(null), E.current?.focus())) : e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), d.busy?.startsWith("拾取") ? t.cancel() : A());
+					x ? (e.key.startsWith("Arrow") && (e.preventDefault(), e.stopPropagation(), v((t) => l(t, e.key, e.shiftKey, O()))), e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), v(o(x, O())), S(null), T.current?.focus()), e.key === "Enter" && (e.preventDefault(), e.stopPropagation(), S(null), T.current?.focus())) : e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), d.busy?.startsWith("拾取") ? t.cancel() : k());
 				},
 				children: [
 					/* @__PURE__ */ i("header", {
-						className: "flex min-h-[72px] shrink-0 touch-none flex-wrap items-center gap-3 px-6 py-3 select-none",
+						className: "flex min-h-[72px] shrink-0 touch-none flex-wrap items-center gap-3 border-b border-[var(--hairline)] px-6 py-3 select-none",
 						title: "拖动标题栏移动面板，靠近窗口边缘时吸附",
-						onPointerDown: (e) => j("move", e),
-						onPointerMove: M,
-						onPointerUp: N,
-						onPointerCancel: N,
+						onPointerDown: (e) => A("move", e),
+						onPointerMove: j,
+						onPointerUp: M,
+						onPointerCancel: M,
 						children: [
 							/* @__PURE__ */ i("div", {
 								className: "mr-auto min-w-0",
 								children: [/* @__PURE__ */ r("h1", {
 									id: "deviceforge-debugger-title",
 									className: "truncate text-[18px] font-semibold",
-									children: R ? "选择调试插件" : ke[f]
+									children: L ? "选择调试插件" : Me[f]
 								}), /* @__PURE__ */ r("p", {
-									className: "mt-1 truncate text-xs text-[#556176]",
-									children: d.target ? `${I ? "最后调试" : "正在调试"}：${d.target.pluginId} · ${d.target.kind === "server" ? "服务器插件" : "浏览器插件"}` : "在这里选择插件，无需寻找插件页面"
+									className: "mt-1 truncate text-xs text-[color:var(--text-muted)]",
+									children: d.target ? `${F ? "最后调试" : "正在调试"}：${d.target.pluginId} · ${d.target.kind === "server" ? "服务器插件" : "浏览器插件"}` : "在这里选择插件，无需寻找插件页面"
 								})]
 							}),
 							/* @__PURE__ */ r("span", {
-								className: `${I ? "bg-[#FDF6ED] text-[#8A4D00]" : d.connected ? "bg-[#EAF8F0] text-[#17664F]" : "bg-[#F7F8FC] text-[#556176]"} rounded-full px-4 py-1.5 text-xs`,
-								children: I ? "已断开" : d.connected ? "已连接" : "待连接"
+								className: `${F ? "bg-[var(--warning)]/10 text-[color:var(--warning)]" : d.connected ? "bg-[var(--success)]/5 text-[color:var(--success)]" : "bg-[var(--muted)] text-[color:var(--text-muted)]"} rounded-full px-4 py-1.5 text-xs`,
+								children: F ? "已断开" : d.connected ? "已连接" : "待连接"
 							}),
 							d.target && /* @__PURE__ */ r(W, {
 								soft: !0,
@@ -3208,36 +3381,36 @@ function Ae({ controller: t, context: a }) {
 							}),
 							/* @__PURE__ */ r(W, {
 								"aria-label": "收起调试器，保留会话",
-								onClick: A,
+								onClick: k,
 								children: "收起"
 							}),
 							/* @__PURE__ */ r("button", {
 								type: "button",
 								"aria-label": "关闭调试会话，保留悬浮入口",
-								className: "size-9 rounded-lg text-lg text-[#556176] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5]",
+								className: "size-9 rounded-lg text-lg text-[color:var(--text-muted)] hover:bg-[var(--surface-hover)]",
 								onClick: () => {
-									t.close().then(() => T.current?.focus());
+									t.close().then(() => w.current?.focus());
 								},
 								children: "×"
 							})
 						]
 					}),
-					/* @__PURE__ */ i("div", {
-						className: `${B.warning ? "bg-[#FDF6ED]" : "bg-[#F7F8FC]"} min-h-24 shrink-0 space-y-2 px-6 py-4`,
+					!R && /* @__PURE__ */ i("div", {
+						className: `${B.warning ? "bg-[var(--warning)]/10" : "bg-[var(--muted)]"} min-h-24 shrink-0 space-y-2 px-6 py-4`,
 						children: [/* @__PURE__ */ r("h2", {
-							className: `text-lg font-semibold ${B.warning ? "text-[#8A4D00]" : f === "process" && Ce(S(z)).some((e) => e.status === "页面检查通过") ? "text-[#17664F]" : "text-[#23272E]"}`,
+							className: `text-lg font-semibold ${B.warning ? "text-[color:var(--warning)]" : "text-[color:var(--foreground)]"}`,
 							children: B.title
 						}), /* @__PURE__ */ r("p", {
-							className: "text-[13px] leading-relaxed text-[#556176]",
+							className: "text-[13px] leading-relaxed text-[color:var(--text-muted)]",
 							children: B.description
 						})]
 					}),
 					/* @__PURE__ */ i("div", {
-						className: "min-h-0 flex-1 overflow-auto p-6",
+						className: `${R ? "flex flex-col overflow-hidden" : "overflow-auto p-6"} min-h-0 flex-1`,
 						children: [
 							d.error && /* @__PURE__ */ i("div", {
 								role: "alert",
-								className: "mb-3 space-y-2 rounded-md bg-[#FDF6ED] p-3 text-[13px] text-[#8A4D00]",
+								className: `${R ? "mx-6 my-3 shrink-0" : "mb-3"} space-y-2 rounded-md bg-[var(--destructive)]/5 p-3 text-[13px] text-[color:var(--destructive)]`,
 								children: [
 									/* @__PURE__ */ r("p", { children: d.error.message }),
 									/* @__PURE__ */ r("code", {
@@ -3247,8 +3420,8 @@ function Ae({ controller: t, context: a }) {
 									/* @__PURE__ */ r(X, { value: d.error.logId })
 								]
 							}),
-							I && /* @__PURE__ */ i("div", {
-								className: "mb-4 flex flex-wrap items-center gap-3 text-[13px] text-[#8A4D00]",
+							F && /* @__PURE__ */ i("div", {
+								className: `${R ? "shrink-0 border-b border-[var(--hairline)] bg-[var(--warning)]/10 px-6 py-3" : "mb-4"} flex flex-wrap items-center gap-3 text-[13px] text-[color:var(--warning)]`,
 								children: [/* @__PURE__ */ i("span", {
 									className: "mr-auto",
 									children: [d.target ? "最后观测已过期；" : "调试连接已断开；", "重新连接只恢复观察，不重放先前动作。"]
@@ -3258,11 +3431,11 @@ function Ae({ controller: t, context: a }) {
 									children: d.target ? "重新连接并核对目标" : "重新连接调试器"
 								})]
 							}),
-							R ? /* @__PURE__ */ r(ie, {
+							L ? /* @__PURE__ */ r(ie, {
 								state: d,
 								controller: t
 							}) : /* @__PURE__ */ i(n, { children: [
-								f === "process" && /* @__PURE__ */ r(Te, {
+								f === "process" && /* @__PURE__ */ r(Oe, {
 									state: d,
 									controller: t,
 									narrow: _.width < 1040,
@@ -3273,12 +3446,12 @@ function Ae({ controller: t, context: a }) {
 								}),
 								f === "tree" && /* @__PURE__ */ i(n, { children: [
 									/* @__PURE__ */ r("p", {
-										className: "mb-4 text-sm text-[#556176]",
+										className: "mb-4 text-sm text-[color:var(--text-muted)]",
 										children: "在页面上选择后查看简短结果；完整树和查询工具可按需展开。"
 									}),
 									/* @__PURE__ */ r(ne, { value: d.result }),
 									/* @__PURE__ */ i("details", {
-										className: "mt-4 rounded-xl border border-[#E6EAF3] p-4",
+										className: "mt-4 rounded-xl border border-[var(--hairline)] p-4",
 										children: [/* @__PURE__ */ r("summary", {
 											className: "cursor-pointer text-sm font-medium",
 											children: "节点树、属性与界面检查工具"
@@ -3291,7 +3464,7 @@ function Ae({ controller: t, context: a }) {
 										})]
 									})
 								] }),
-								f === "data" && /* @__PURE__ */ r(Oe, {
+								f === "data" && /* @__PURE__ */ r(je, {
 									state: d,
 									controller: t,
 									narrow: _.width < 1040
@@ -3303,13 +3476,13 @@ function Ae({ controller: t, context: a }) {
 									className: "mt-4",
 									children: /* @__PURE__ */ r(ne, { value: d.result })
 								})] }),
-								f === "details" && /* @__PURE__ */ r(De, {
+								f === "details" && /* @__PURE__ */ r(Ae, {
 									state: d,
 									controller: t,
 									context: a,
 									onInvoke: () => p("invoke"),
 									onResize: () => {
-										C(_), E.current?.focus();
+										S(_), T.current?.focus();
 									}
 								}),
 								f === "report" && /* @__PURE__ */ r(ye, {
@@ -3321,21 +3494,16 @@ function Ae({ controller: t, context: a }) {
 						]
 					}),
 					/* @__PURE__ */ i("footer", {
-						className: "relative flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-t border-[#E6EAF3] bg-[#FBFCFE] px-6 py-2 pr-10",
+						className: "relative flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-t border-[var(--hairline)] bg-[var(--surface-chrome)] px-6 py-2 pr-10",
 						children: [
-							R ? /* @__PURE__ */ i(n, { children: [/* @__PURE__ */ r("p", {
-								className: "mr-auto text-[13px] text-[#556176]",
+							L ? /* @__PURE__ */ i(n, { children: [/* @__PURE__ */ r("p", {
+								className: "mr-auto text-[13px] text-[color:var(--text-muted)]",
 								children: d.target ? "选择后切换观察目标，不会停止业务插件。" : "尚未选择插件，调试器不会读取页面。"
 							}), d.target && /* @__PURE__ */ r(W, {
 								onClick: () => p("process"),
 								children: "返回调试过程"
 							})] }) : /* @__PURE__ */ i(n, { children: [
-								f === "process" ? /* @__PURE__ */ r(W, {
-									soft: !0,
-									disabled: !L || d.target?.kind !== "browser",
-									onClick: () => void V(),
-									children: "⌖ 在页面上选择"
-								}) : /* @__PURE__ */ r(W, {
+								f !== "process" && /* @__PURE__ */ r(W, {
 									soft: !0,
 									onClick: () => p("process"),
 									children: "← 返回调试过程"
@@ -3343,11 +3511,16 @@ function Ae({ controller: t, context: a }) {
 								/* @__PURE__ */ i("details", {
 									className: "relative",
 									children: [/* @__PURE__ */ r("summary", {
-										className: "cursor-pointer rounded-lg bg-white px-3 py-2 text-[13px] focus-visible:ring-2 focus-visible:ring-[#6C4CF5]",
+										className: "cursor-pointer rounded-lg bg-[var(--surface-card)] px-3 py-2 text-[13px] hover:bg-[var(--studio-selected)]",
 										children: "手动检查 ▾"
 									}), /* @__PURE__ */ i("div", {
-										className: "absolute bottom-full left-0 z-10 mb-2 flex min-w-40 flex-col gap-1 rounded-xl border border-[#E6EAF3] bg-white p-2 shadow-lg",
+										className: "absolute bottom-full left-0 z-10 mb-2 flex min-w-40 flex-col gap-1 rounded-xl border border-[var(--hairline)] bg-[var(--surface-raised)] p-2 shadow-lg",
 										children: [
+											/* @__PURE__ */ r(W, {
+												disabled: !I || d.target?.kind !== "browser",
+												onClick: () => void V(),
+												children: "在页面上选择"
+											}),
 											/* @__PURE__ */ r(W, {
 												disabled: !d.target,
 												onClick: () => p("tree"),
@@ -3386,22 +3559,22 @@ function Ae({ controller: t, context: a }) {
 								children: x ? "方向键每次8像素，Shift32像素；Enter应用，Esc取消" : d.notice
 							}),
 							x && /* @__PURE__ */ r("button", {
-								ref: E,
+								ref: T,
 								type: "button",
-								className: "text-[13px] text-[#6C4CF5]",
-								onClick: () => C(null),
+								className: "text-[13px] font-medium text-[color:var(--studio-action-ink)]",
+								onClick: () => S(null),
 								children: "完成尺寸调整"
 							}),
 							/* @__PURE__ */ r("button", {
 								type: "button",
 								"aria-label": "拖动调整调试面板尺寸",
-								className: "absolute right-0 bottom-0 flex size-7 touch-none cursor-se-resize items-center justify-center rounded-br-xl text-lg text-[#556176] outline-none focus-visible:ring-2 focus-visible:ring-[#6C4CF5]",
-								onPointerDown: (e) => j("resize", e),
-								onPointerMove: M,
-								onPointerUp: N,
-								onPointerCancel: N,
+								className: "absolute right-0 bottom-0 flex size-7 touch-none cursor-se-resize items-center justify-center rounded-br-xl text-lg text-[color:var(--text-muted)] focus-visible:-outline-offset-2!",
+								onPointerDown: (e) => A("resize", e),
+								onPointerMove: j,
+								onPointerUp: M,
+								onPointerCancel: M,
 								onKeyDown: (e) => {
-									e.key.startsWith("Arrow") && (e.preventDefault(), v((t) => l(t, e.key, e.shiftKey, k())));
+									e.key.startsWith("Arrow") && (e.preventDefault(), v((t) => l(t, e.key, e.shiftKey, O())));
 								},
 								children: "╱╱"
 							})
@@ -3411,7 +3584,7 @@ function Ae({ controller: t, context: a }) {
 			}),
 			d.open && d.busy?.startsWith("拾取") && /* @__PURE__ */ i("div", {
 				role: "status",
-				className: "fixed bottom-6 left-1/2 z-[2147483001] -translate-x-1/2 rounded-full border border-[#E6EAF3] bg-white px-5 py-3 text-sm shadow-lg",
+				className: "fixed bottom-6 left-1/2 z-[2147483001] -translate-x-1/2 rounded-full border border-[var(--hairline)] bg-[var(--surface-raised)] px-5 py-3 text-sm shadow-lg",
 				children: ["在页面上选择元素 · Esc 取消 ", /* @__PURE__ */ r(W, {
 					onClick: () => t.cancel(),
 					children: "取消选择"
@@ -3422,12 +3595,12 @@ function Ae({ controller: t, context: a }) {
 }
 //#endregion
 //#region ../examples/browser-debugger/src/controller-data.ts
-function je(e, t) {
+function Pe(e, t) {
 	let n = z(e, t);
 	if (!n || n.sourceId !== t) throw Error("插件数据回执缺少有效的源标识、修订或业务值，或来自其他数据源");
 	return n;
 }
-function Me(e) {
+function Fe(e) {
 	return {
 		refreshDataSources: () => e.run("读取数据源目录", async (t) => {
 			let n = await e.tool("data_catalog", {}, t);
@@ -3438,7 +3611,7 @@ function Me(e) {
 		}),
 		readDataSource: (t, n = null) => e.run("读取插件数据", async (r) => {
 			if (!e.snapshot().dataSources.some((e) => e.id === t)) throw Error("请先刷新并选择当前目标已登记的数据源");
-			let i = je(await e.tool("data_read", {
+			let i = Pe(await e.tool("data_read", {
 				source_id: t,
 				query: n
 			}, r), t);
@@ -3452,7 +3625,7 @@ function Me(e) {
 			if (!e.snapshot().dataSources.find((e) => e.id === t)?.writable) throw Error("当前数据源只读或尚未登记");
 			if (!i) throw Error("数据写入需要明确确认本次完整替换");
 			try {
-				let o = je(await e.tool("data_write", {
+				let o = Pe(await e.tool("data_write", {
 					source_id: t,
 					expected_revision: n,
 					value: r,
@@ -3475,9 +3648,33 @@ function Me(e) {
 	};
 }
 //#endregion
+//#region ../examples/browser-debugger/src/activity-history.ts
+var Ie = 500;
+function Le(e, t, n, r, i) {
+	let a = /* @__PURE__ */ new Map();
+	for (let t of e?.items ?? []) a.set(t.commandId, t);
+	for (let e of t.items) a.set(e.commandId, e);
+	n && !a.has(n.commandId) && a.set(n.commandId, n);
+	let o = [...a.values()].sort((e, t) => t.sequence - e.sequence), s = o.slice(0, Ie), c = r ? a.get(r) : void 0;
+	c && !s.some((e) => e.commandId === c.commandId) && (s.pop(), s.push(c), s.sort((e, t) => t.sequence - e.sequence));
+	let l = e?.items[0]?.sequence, u = t.items.some((t) => e?.items.some((e) => e.commandId === t.commandId)), d = l !== void 0 && (u || t.nextBefore === null || t.nextBefore <= l), f = !i && d && e ? e.nextBefore : t.nextBefore;
+	return {
+		...t,
+		items: s,
+		nextBefore: f,
+		gap: t.gap || e?.gap === !0 || o.length > s.length
+	};
+}
+function Re(e) {
+	return Math.max(0, ...e.filter((e) => e.tool !== "inspect").map((e) => e.sequence));
+}
+function ze(e, t) {
+	return e.filter((e) => e.tool !== "inspect" && e.sequence > t).length;
+}
+//#endregion
 //#region ../examples/browser-debugger/src/controller.ts
-function Ne(e) {
-	let t = V(e), n = new AbortController(), r = /* @__PURE__ */ new Set(), i = /* @__PURE__ */ new Set(), a = /* @__PURE__ */ new Map(), o = new AbortController(), s = 0, c = !1, l = 0, u = {
+function Be(e) {
+	let t = V(e), n = new AbortController(), r = /* @__PURE__ */ new Set(), i = /* @__PURE__ */ new Set(), a = /* @__PURE__ */ new Map(), o = new AbortController(), s = 0, c = !1, l = 0, u = null, d = 0, f = {
 		open: !1,
 		busy: null,
 		connected: !1,
@@ -3508,6 +3705,10 @@ function Ne(e) {
 		logs: null,
 		activity: null,
 		activityDetail: null,
+		activitySelectedId: null,
+		activityFollowing: !0,
+		activityNewCount: 0,
+		activityDetailState: "idle",
 		dataSources: [],
 		dataSnapshot: null,
 		dataConflict: !1,
@@ -3516,91 +3717,91 @@ function Ne(e) {
 		error: null,
 		notice: "首次只显示调试入口；打开后连接，明确选择目标后才采集。",
 		logId: null
-	}, d = () => u;
-	function f(e) {
+	}, p = () => f;
+	function m(e) {
 		if (!c) {
-			u = {
-				...u,
+			f = {
+				...f,
 				...e
 			};
 			for (let e of r) e();
 		}
 	}
-	function p(e, t, n, r) {
+	function h(e, t, n, r) {
 		let i = {
 			key: `local-${++l}`,
 			sequence: l,
-			target: u.target,
-			sessionId: u.sessionId ?? "",
+			target: f.target,
+			sessionId: f.sessionId ?? "",
 			level: n,
 			label: e,
 			logId: r,
 			raw: t
 		};
-		f({ events: [...u.events, i].slice(-500) });
+		m({ events: [...f.events, i].slice(-500) });
 	}
-	function m() {
+	function g() {
 		return o.abort(), o = new AbortController(), s++, s;
 	}
-	let h = () => Math.min(12e4, Math.max(45e3, x(v(u.capabilities).reload_timeout_ms, 5e4)));
-	async function g(t, r, i = !1, a = 15e3) {
+	let _ = () => Math.min(12e4, Math.max(45e3, x(v(f.capabilities).reload_timeout_ms, 5e4)));
+	async function C(t, r, i = !1, a = 15e3) {
 		if (c || e.signal.aborted) return;
-		if (u.busy && !i) {
-			f({ notice: `正在${u.busy}，可取消当前等待后再操作。` });
+		if (f.busy && !i) {
+			m({ notice: `正在${f.busy}，可取消当前等待后再操作。` });
 			return;
 		}
-		i && m();
-		let l = s, d = AbortSignal.any([
+		i && g();
+		let l = s, u = AbortSignal.any([
 			o.signal,
 			n.signal,
 			e.signal,
 			AbortSignal.timeout(a)
 		]);
-		f({
+		m({
 			busy: t,
 			error: null
 		});
 		try {
-			await E(r(d), d);
+			await E(r(u), u);
 		} catch (e) {
 			if (l !== s || c) return;
 			let n = T(e);
-			p(t, {
+			h(t, {
 				code: n.code,
 				message: n.message,
 				unconfirmed: n.unconfirmed
-			}, "error", n.logId), f({
+			}, "error", n.logId), m({
 				error: n,
-				logId: n.logId ?? u.logId,
+				logId: n.logId ?? f.logId,
 				notice: n.unconfirmed ? "结果未确认；请查询状态，独立新操作仍可显式发起。不会自动重放。" : n.message
-			}), /disconnect|inactive_session|stale_target|target_changed|wrong_instance|stale_generation/.test(n.code) && f({
+			}), /disconnect|inactive_session|stale_target|target_changed|wrong_instance|stale_generation/.test(n.code) && m({
 				stale: !0,
 				connected: !1,
 				sessionState: "disconnected"
 			});
 		} finally {
-			!c && l === s && f({ busy: null });
+			!c && l === s && m({ busy: null });
 		}
 	}
-	async function _(e, n, r) {
-		let i = u.sessionId;
-		if (!i || !u.target) throw Error("请先明确选择调试目标并打开会话");
-		if (u.stale || !u.connected) throw Error("当前为过期只读快照，请重新连接并核对目标代次");
+	async function w(e, n, r) {
+		let i = f.sessionId;
+		if (!i || !f.target) throw Error("请先明确选择调试目标并打开会话");
+		if (f.stale || !f.connected) throw Error("当前为过期只读快照，请重新连接并核对目标代次");
 		let a = await t.call(e, {
 			session_id: i,
 			parameters: n
-		}, r, e === "reload" ? h() : 15e3);
-		return r.throwIfAborted(), f({ logId: a.logId ?? u.logId }), a.data;
+		}, r, e === "reload" ? _() : 15e3);
+		return r.throwIfAborted(), m({ logId: a.logId ?? f.logId }), a.data;
 	}
-	async function C(e, n) {
-		let r = u.sessionId, i = u.target;
+	async function M(e, n) {
+		let r = f.sessionId, i = f.target;
 		if (!r || !i) throw Error("请先明确选择调试目标并打开会话");
 		try {
 			let i = await t.call("activity", {
 				session_id: r,
 				...e
 			}, n);
-			return n.throwIfAborted(), f({ logId: i.logId ?? u.logId }), i.data;
+			return n.throwIfAborted(), m({ logId: i.logId ?? f.logId }), i.data;
 		} catch (t) {
 			let r = T(t);
 			if (!n.aborted && e.command_id === void 0 && /(?:capability_unavailable|tool_(?:not_found|unavailable)|unknown_tool|service_unavailable)$/.test(r.code)) return {
@@ -3614,67 +3815,93 @@ function Ne(e) {
 			throw t;
 		}
 	}
-	function w(e, t = !1) {
+	async function N(e, t) {
+		let n = F(await M({
+			limit: 20,
+			...e === void 0 ? {} : { before: e }
+		}, t), f.target), r = Le(f.activity, n, f.activityDetail, u, e !== void 0), i = u ?? (n.items.find((e) => e.tool !== "inspect") ?? n.items[0])?.commandId;
+		if (m({
+			activity: r,
+			activityNewCount: u ? ze(r.items, d) : 0,
+			...e === void 0 ? {
+				activitySelectedId: i ?? null,
+				activityFollowing: u === null,
+				activityDetail: f.activityDetail?.commandId === i ? f.activityDetail : null,
+				activityDetailState: i ? "loading" : "idle"
+			} : {}
+		}), e === void 0 && i) try {
+			let e = F(await M({ command_id: i }, t), f.target).items.find((e) => e.commandId === i);
+			if (!e) throw Error("找不到当前目标的调试调用记录");
+			m({
+				activityDetail: e,
+				activityDetailState: "ready"
+			});
+		} catch (e) {
+			throw t.aborted || m({ activityDetailState: "failed" }), e;
+		}
+		m({ notice: n.gap ? "调试调用历史存在淘汰缺口；仅展示当前仍保留的公开记录。" : "调试调用记录已更新。" });
+	}
+	function P(e, t = !1) {
 		let n = v(e), r = j(n.tree);
 		if (!r) {
 			let e = y(n.roots).map((e) => ({
 				id: b(v(e).root_id),
 				label: b(v(e).contribution_id)
 			})).filter((e) => e.id);
-			f({
+			m({
 				notice: b(n.reason, "当前目标未提供可读取的 UI 树"),
 				...e.length ? { roots: e } : {}
 			});
 			return;
 		}
-		let i = u.tree, a = t && i?.id === r.id ? {
+		let i = f.tree, a = t && i?.id === r.id ? {
 			...r,
 			nodes: [...new Map([...i.nodes, ...r.nodes].map((e) => [e.id, e])).values()]
 		} : r;
-		f({
+		m({
 			tree: a,
-			trees: [...u.trees.filter((e) => e.id !== a.id), a].slice(-10),
-			rootId: b(n.root_id, u.rootId),
+			trees: [...f.trees.filter((e) => e.id !== a.id), a].slice(-10),
+			rootId: b(n.root_id, f.rootId),
 			stale: !1,
 			queries: null,
-			selectedNodeId: a.nodes.some((e) => e.id === u.selectedNodeId) ? u.selectedNodeId : "",
+			selectedNodeId: a.nodes.some((e) => e.id === f.selectedNodeId) ? f.selectedNodeId : "",
 			notice: "已读取观测结构；可观测不等于可插入，DOM 存在不证明像素可见或业务成功。"
 		});
 	}
-	function M(e) {
-		let t = u.tree;
+	function I(e) {
+		let t = f.tree;
 		if (!t) return;
 		let n = j({
 			id: t.id,
 			observedAt: t.observedAt,
 			nodes: y(v(e).nodes)
 		});
-		n && f({ tree: {
+		n && m({ tree: {
 			...t,
 			nodes: [...new Map([...t.nodes, ...n.nodes].map((e) => [e.id, e])).values()]
 		} });
 	}
-	async function N(e, t) {
-		let n = await _("inspect", {}, e), r = y(v(n).roots).map((e) => ({
+	async function L(e, t) {
+		let n = await w("inspect", {}, e), r = y(v(n).roots).map((e) => ({
 			id: b(v(e).root_id),
 			label: b(v(e).contribution_id)
 		})).filter((e) => e.id);
-		f({
+		m({
 			inspection: n,
 			entries: B(n),
 			roots: r,
-			rootId: r.some((e) => e.id === u.rootId) ? u.rootId : r.length === 1 ? r[0]?.id ?? "" : "",
+			rootId: r.some((e) => e.id === f.rootId) ? f.rootId : r.length === 1 ? r[0]?.id ?? "" : "",
 			notice: r.length > 1 ? "此目标有多个挂载根，请明确选择一个后读取 UI 树。" : "已检查公开目录与代次。"
-		}), t && u.target?.kind === "browser" && r.length === 1 && w(await _("ui_tree", { root_id: r[0]?.id ?? "" }, e));
+		}), t && f.target?.kind === "browser" && r.length === 1 && P(await w("ui_tree", { root_id: r[0]?.id ?? "" }, e));
 	}
-	async function P(e) {
+	async function R(e) {
 		let n = await t.call("targets", {}, e);
-		e.throwIfAborted(), f({
+		e.throwIfAborted(), m({
 			targets: A(n.data),
-			logId: n.logId ?? u.logId
+			logId: n.logId ?? f.logId
 		});
 	}
-	async function I(e, n) {
+	async function z(e, n) {
 		await t.call("session", {
 			action: "close",
 			session_id: e
@@ -3682,10 +3909,10 @@ function Ne(e) {
 		let r = a.get(e);
 		a.delete(e), await r?.();
 	}
-	async function L(n) {
-		await g("切换目标", async (r) => {
-			let o = u.sessionId;
-			f({
+	async function H(n) {
+		await C("切换目标", async (r) => {
+			let o = f.sessionId;
+			u = null, d = 0, m({
 				target: n,
 				sessionId: null,
 				sessionState: "opening",
@@ -3702,52 +3929,51 @@ function Ne(e) {
 				report: null,
 				activity: null,
 				activityDetail: null,
+				activitySelectedId: null,
+				activityFollowing: !0,
+				activityNewCount: 0,
+				activityDetailState: "idle",
 				dataSources: [],
 				dataSnapshot: null,
 				dataConflict: !1,
 				dataNotice: null,
 				stale: !1,
 				notice: "正在打开明确选定目标的调试会话"
-			}), o && await I(o, r);
+			}), o && await z(o, r);
 			let s = await t.call("session", {
 				action: "open",
 				target: O(n)
 			}, r), c = v(s.data), l = b(c.session_id);
 			if (l && i.add(l), l && e.debug?.registerSession && a.set(l, e.debug.registerSession(l)), r.throwIfAborted(), !l || c.state !== "active") throw Error("宿主没有返回有效活动会话");
-			let d = k(c.target);
-			if (!d || D(d) !== D(n)) throw Error("会话身份与明确选定目标不一致");
-			f({
+			let p = k(c.target);
+			if (!p || D(p) !== D(n)) throw Error("会话身份与明确选定目标不一致");
+			m({
 				sessionId: l,
 				sessionState: "active",
 				connected: !0,
 				logId: s.logId
-			}), await N(r, !1);
-			let p = F(await C({ limit: 20 }, r), n), m = p.items[0], h = null;
-			m && (h = F(await C({ command_id: m.commandId }, r), n).items.find((e) => e.commandId === m.commandId) ?? null), f({
-				activity: p,
-				activityDetail: h
-			});
+			}), await L(r, !1), await N(void 0, r);
 		}, !0);
 	}
-	async function R() {
-		c || u.busy || !u.open || await g("核对连接", async (e) => {
+	async function ee() {
+		c || f.busy || !f.open || await C("核对连接", async (e) => {
 			let n = await t.service("status", {}, e);
 			e.throwIfAborted();
 			let r = v(v(n.data).bridge), i = b(r.instanceId) || b(r.instance_id), a = r.state === "connected";
-			if (f({ capabilities: n.data }), (!u.target || u.target.kind === "browser" && u.target.instanceId === u.instanceId) && (!a || i !== u.instanceId)) f({
+			if (m({ capabilities: n.data }), (!f.target || f.target.kind === "browser" && f.target.instanceId === f.instanceId) && (!a || i !== f.instanceId)) m({
 				connected: !1,
 				stale: !0,
 				sessionState: "disconnected",
 				notice: b(r.reason, "连接已断开或实例已更换；保留最后快照，只读查看，不自动重放。")
 			});
-			else if (u.sessionId) {
+			else if (f.sessionId) {
 				let n = await t.call("session", {
 					action: "get",
-					session_id: u.sessionId
+					session_id: f.sessionId
 				}, e);
 				e.throwIfAborted();
 				let r = v(n.data), i = k(r.target);
-				(r.state !== "active" || !i || !u.target || D(i) !== D(u.target)) && f({
+				(r.state !== "active" || !i || !f.target || D(i) !== D(f.target)) && m({
 					stale: !0,
 					connected: !1,
 					sessionState: b(r.state, "target_changed"),
@@ -3756,18 +3982,18 @@ function Ne(e) {
 			}
 		});
 	}
-	async function z() {
-		f({ open: !0 }), await g("连接调试桥", async (e) => {
+	async function U() {
+		m({ open: !0 }), await C("连接调试桥", async (e) => {
 			let n = await t.service("capabilities", {}, e);
-			e.throwIfAborted(), f({ capabilities: n.data });
+			e.throwIfAborted(), m({ capabilities: n.data });
 			let r = v(v(n.data).bridge);
 			if (r.state === "disconnected") {
-				f({
-					instanceId: b(r.instanceId) || b(r.instance_id) || u.instanceId,
+				m({
+					instanceId: b(r.instanceId) || b(r.instance_id) || f.instanceId,
 					connected: !1,
 					stale: !0,
 					sessionState: "disconnected",
-					logId: n.logId ?? u.logId,
+					logId: n.logId ?? f.logId,
 					notice: b(r.reason, "调试桥已断开，请明确重新连接；不会自动选择目标或重放动作。")
 				});
 				return;
@@ -3776,16 +4002,16 @@ function Ne(e) {
 			e.throwIfAborted();
 			let a = b(v(i.data).instance_id);
 			if (!a) throw Error("调试桥未返回当前实例标识");
-			f({
+			m({
 				instanceId: a,
 				connected: !0,
 				notice: "已连接当前浏览器实例，请明确选择浏览器插件或服务器插件。"
-			}), await P(e);
+			}), await R(e);
 		});
 	}
-	function H() {
+	function W() {
 		if (c) return;
-		c = !0, o.abort(), n.abort(), r.clear(), e.signal.removeEventListener("abort", H);
+		c = !0, o.abort(), n.abort(), r.clear(), e.signal.removeEventListener("abort", W);
 		let s = AbortSignal.timeout(2e3), l = [...i].map((e) => {
 			let n = a.get(e);
 			return n ? Promise.resolve(n()) : t.call("session", {
@@ -3795,113 +4021,129 @@ function Ne(e) {
 		});
 		return i.clear(), a.clear(), E(Promise.allSettled(l), s).then(() => void 0, () => void 0);
 	}
-	return e.signal.addEventListener("abort", H, { once: !0 }), e.signal.aborted && H(), {
-		snapshot: d,
+	return e.signal.addEventListener("abort", W, { once: !0 }), e.signal.aborted && W(), {
+		snapshot: p,
 		subscribe(e) {
 			return r.add(e), () => {
 				r.delete(e);
 			};
 		},
-		open: z,
+		open: U,
 		collapse() {
-			f({ open: !1 });
+			m({ open: !1 });
 		},
 		cancel() {
-			m(), f({
+			g(), m({
 				busy: null,
+				activityDetailState: f.activityDetail ? "ready" : f.activitySelectedId ? "failed" : "idle",
 				notice: "已取消当前等待；已派发副作用结果未确认，不会自动重放。"
 			});
 		},
-		select: L,
-		checkConnection: R,
-		refreshTargets: () => g("刷新目标目录", P),
-		refreshActivity: (e) => u.busy ? Promise.resolve() : g("读取调试调用", async (t) => {
-			let n = F(await C({
-				limit: 20,
-				...e === void 0 ? {} : { before: e }
-			}, t), u.target), r = u.activity, i = e !== void 0 && r ? [...r.items, ...n.items.filter((e) => !r.items.some((t) => t.commandId === e.commandId))] : n.items, a = u.activityDetail;
-			e === void 0 && n.items[0] && (a = F(await C({ command_id: n.items[0].commandId }, t), u.target).items.find((e) => e.commandId === n.items[0]?.commandId) ?? null), f({
-				activity: {
-					...n,
-					items: i
-				},
-				activityDetail: a,
-				notice: n.gap ? "调试调用历史存在淘汰缺口；仅展示当前仍保留的公开记录。" : "调试调用记录已更新。"
-			});
-		}),
-		selectActivity: (e) => g("读取调试调用结果", async (t) => {
+		select: H,
+		checkConnection: ee,
+		refreshTargets: () => C("刷新目标目录", R),
+		refreshActivity: (e) => f.busy ? Promise.resolve() : C("读取调试调用", (t) => N(e, t)),
+		selectActivity: (e) => C("读取调试调用结果", async (t) => {
 			if (!e.trim()) throw Error("请选择要查看的调试调用");
-			let n = F(await C({ command_id: e }, t), u.target).items.find((t) => t.commandId === e);
-			if (!n) throw Error("找不到当前目标的调试调用记录");
-			f({
-				activityDetail: n,
-				notice: n.response === null ? "该调用尚无可展示的最终回执。" : "已读取原调试调用回执；不会重新派发动作。"
+			let n = f.activityFollowing, r = Re(f.activity?.items ?? []);
+			m({
+				activitySelectedId: e,
+				activityFollowing: !1,
+				activityNewCount: 0,
+				activityDetailState: "loading",
+				activityDetail: f.activityDetail?.commandId === e ? f.activityDetail : null
 			});
-		}),
-		...Me({
-			snapshot: d,
-			patch: f,
-			run: g,
-			tool: _
+			try {
+				let n = F(await M({ command_id: e }, t), f.target), i = n.items.find((t) => t.commandId === e);
+				if (!i) throw Error("找不到当前目标的调试调用记录");
+				u = e, d = r;
+				let a = f.activity;
+				m({
+					activityDetail: i,
+					activityDetailState: "ready",
+					...a ? { activity: Le(a, {
+						...n,
+						nextBefore: a.nextBefore
+					}, i, e, !0) } : {},
+					notice: i.response === null ? "该调用尚无可展示的最终回执。" : "已读取原调试调用回执；不会重新派发动作。"
+				});
+			} catch (e) {
+				throw t.aborted || m({
+					activityDetailState: "failed",
+					activityFollowing: n
+				}), e;
+			}
+		}, f.busy === "读取调试调用" || f.busy === "读取调试调用结果"),
+		followLatestActivity: () => C("读取调试调用", async (e) => {
+			u = null, d = 0, m({
+				activityFollowing: !0,
+				activityNewCount: 0
+			}), await N(void 0, e);
+		}, f.busy === "读取调试调用" || f.busy === "读取调试调用结果"),
+		...Fe({
+			snapshot: p,
+			patch: m,
+			run: C,
+			tool: w
 		}),
 		async requestTargets(e, t = null) {
-			e.length && (f({
+			e.length && (m({
 				requested: {
 					candidates: e,
 					installationId: t
 				},
 				open: !0
-			}), u.instanceId ? await g("带入市场目标", P, !0) : await z(), f({ notice: `市场已带入 ${e.length} 个候选组件，请核对实例、组件和代次后明确选择。` }));
+			}), f.instanceId ? await C("带入市场目标", R, !0) : await U(), m({ notice: `市场已带入 ${e.length} 个候选组件，请核对实例、组件和代次后明确选择。` }));
 		},
 		clearRequested() {
-			f({ requested: null });
+			m({ requested: null });
 		},
-		reconnect: (e) => g("显式重新连接", async (n) => {
+		reconnect: (e) => C("显式重新连接", async (n) => {
 			if (!e) throw Error("重连将创建新浏览器实例，请先明确确认");
 			let r = await t.service("reconnect", { input: { confirmed: e } }, n);
 			n.throwIfAborted();
 			let i = b(v(r.data).instance_id);
-			if (!i || i === u.instanceId) throw Error("重连尚未返回不同的新实例，请核对桥状态");
-			f({
+			if (!i || i === f.instanceId) throw Error("重连尚未返回不同的新实例，请核对桥状态");
+			m({
 				instanceId: i,
 				connected: !0,
-				stale: !!u.target,
+				stale: !!f.target,
 				sessionState: "disconnected",
 				notice: "新实例已建立；旧快照仍过期。请明确选择当前插件新代，会话与原动作不自动重放。"
-			}), await P(n);
+			}), await R(n);
 		}, !0),
-		installation: () => g("查询安装与运行修订", async (e) => {
+		installation: () => C("查询安装与运行修订", async (e) => {
 			let n = await t.service("installation", {}, e);
-			e.throwIfAborted(), f({
+			e.throwIfAborted(), m({
 				installation: n.data,
 				logId: n.logId
 			});
 		}),
-		logs: (e, n) => g("搜索服务器公共日志", async (r) => {
+		logs: (e, n) => C("搜索服务器公共日志", async (r) => {
 			let i = {
 				order: "desc",
 				...n ? { log_id: e.trim() } : { q: e.trim() }
 			}, a = await t.service("logs", { input: i }, r);
-			r.throwIfAborted(), f({
+			r.throwIfAborted(), m({
 				logs: a.data,
 				logId: a.logId,
 				notice: v(a.data).limited === !0 ? "日志搜索已受限截断；结果不是完整日志。" : "已读取服务器公共日志。"
 			});
 		}),
-		refreshInspection: () => g("检查目标", (e) => N(e, !1)),
+		refreshInspection: () => C("检查目标", (e) => L(e, !1)),
 		async close() {
-			await g("关闭调试会话", async (e) => {
-				u.sessionId && await I(u.sessionId, e), f({
+			await C("关闭调试会话", async (e) => {
+				f.sessionId && await z(f.sessionId, e), m({
 					open: !1,
 					sessionId: null,
 					sessionState: "closed",
-					stale: !!u.target,
+					stale: !!f.target,
 					notice: "调试会话已关闭；业务插件与任务继续由原入口管理。"
 				});
 			}, !0);
 		},
 		setRoot(e) {
-			u.roots.some((t) => t.id === e) && (m(), f({
+			f.roots.some((t) => t.id === e) && (g(), m({
 				rootId: e,
 				tree: null,
 				trees: [],
@@ -3911,24 +4153,24 @@ function Ne(e) {
 			}));
 		},
 		setNode(e) {
-			u.tree?.nodes.some((t) => t.id === e) && f({ selectedNodeId: e });
+			f.tree?.nodes.some((t) => t.id === e) && m({ selectedNodeId: e });
 		},
-		tree: () => g("读取 UI 树", async (e) => {
-			if (u.roots.length > 1 && !u.rootId) throw Error("请先明确选择挂载根");
-			w(await _("ui_tree", u.rootId ? { root_id: u.rootId } : {}, e));
+		tree: () => C("读取 UI 树", async (e) => {
+			if (f.roots.length > 1 && !f.rootId) throw Error("请先明确选择挂载根");
+			P(await w("ui_tree", f.rootId ? { root_id: f.rootId } : {}, e));
 		}),
-		nextTreePage: () => g("读取下一页节点", async (e) => {
-			let t = u.tree, n = v(v(t?.raw).page);
-			t && typeof n.nextOffset == "number" && w(await _("ui_tree", {
-				root_id: u.rootId,
+		nextTreePage: () => C("读取下一页节点", async (e) => {
+			let t = f.tree, n = v(v(t?.raw).page);
+			t && typeof n.nextOffset == "number" && P(await w("ui_tree", {
+				root_id: f.rootId,
 				snapshot_id: t.id,
 				offset: n.nextOffset,
 				limit: 500
 			}, e), !0);
 		}),
-		overview: (e = 0) => g("读取公开挂载目录", async (t) => {
-			f({
-				overview: await _("ui_tree", {
+		overview: (e = 0) => C("读取公开挂载目录", async (t) => {
+			m({
+				overview: await w("ui_tree", {
 					view: "overview",
 					offset: e,
 					limit: 100
@@ -3936,54 +4178,54 @@ function Ne(e) {
 				notice: "公开目录不代表页面已实例化；未挂载条目不生成 DOM 树。"
 			});
 		}),
-		query: (e) => g("语义查询", async (t) => {
-			let n = await _("ui_query", {
-				root_id: u.rootId,
+		query: (e) => C("语义查询", async (t) => {
+			let n = await w("ui_query", {
+				root_id: f.rootId,
 				query: e
 			}, t);
-			M(n), f({
+			I(n), m({
 				queries: y(v(n).nodes).map((e) => b(v(e).id)),
 				result: n,
 				notice: b(v(n).reason, "语义查询已完成；不完整观测不能证明节点不存在。")
 			});
 		}),
 		clearQuery() {
-			f({ queries: null });
+			m({ queries: null });
 		},
-		navigate: (e, t) => g("导航到公开路由", async (n) => {
+		navigate: (e, t) => C("导航到公开路由", async (n) => {
 			if (!t) throw Error("导航需要本次显式确认");
-			let r = await _("ui_action", { action: {
+			let r = await w("ui_action", { action: {
 				type: "navigate",
 				path: e,
 				confirmed: t
 			} }, n);
-			f({
+			m({
 				result: r,
 				notice: b(v(r).reason, "已请求导航，未证明页面或业务完成。")
 			});
 		}),
-		assertion: (e) => g("执行结构断言", async (t) => {
-			let n = await _("ui_assert", {
-				root_id: u.rootId,
+		assertion: (e) => C("执行结构断言", async (t) => {
+			let n = await w("ui_assert", {
+				root_id: f.rootId,
 				assertion: e
 			}, t);
-			f({
+			m({
 				result: n,
 				notice: `断言 ${b(v(n).status, "结果未知")}：${b(v(n).reason)}`
 			});
 		}),
-		diff: (e, t) => g("比较快照", async (n) => {
-			let r = await _("ui_diff", {
-				root_id: u.rootId,
+		diff: (e, t) => C("比较快照", async (n) => {
+			let r = await w("ui_diff", {
+				root_id: f.rootId,
 				before_id: e,
 				after_id: t
 			}, n);
-			f({
+			m({
 				result: r,
 				notice: b(v(r).reason, "已比较选定挂载根的两个快照。")
 			});
 		}),
-		action: (e, t, n, r, i) => g(e === "pick" ? "拾取节点（Esc 取消）" : "执行节点动作", async (a) => {
+		action: (e, t, n, r, i) => C(e === "pick" ? "拾取节点（Esc 取消）" : "执行节点动作", async (a) => {
 			if (e !== "pick" && !t) throw Error("请先选择当前快照中的节点");
 			if (e !== "highlight" && e !== "pick" && (!r || !i)) throw Error("请分别确认本次动作和未知副作用；可能间接影响设备");
 			let o = e === "pick" ? { type: e } : {
@@ -3996,32 +4238,32 @@ function Ne(e) {
 				generation: t.generation,
 				revision: t.revision
 			}), e === "fill" && (o.value = n), e === "select" && (o.values = n.split("\n").filter(Boolean));
-			let s = await _("ui_action", {
-				...u.rootId && e !== "pick" ? { root_id: u.rootId } : {},
+			let s = await w("ui_action", {
+				...f.rootId && e !== "pick" ? { root_id: f.rootId } : {},
 				action: o
 			}, a);
-			if (f({
+			if (m({
 				result: s,
 				notice: b(v(s).reason, "已收到节点动作回执；业务结果仍需核对。")
-			}), p(`节点动作 ${e}`, s, "info", u.logId), e === "pick") {
+			}), h(`节点动作 ${e}`, s, "info", f.logId), e === "pick") {
 				let e = v(s), t = v(e.owner), n = v(e.target);
-				if (e.status === "picked" && t.pluginId === u.target?.pluginId && String(t.generation) === u.target?.generation) {
+				if (e.status === "picked" && t.pluginId === f.target?.pluginId && String(t.generation) === f.target?.generation) {
 					let t = b(e.root_id);
-					t && f({ rootId: t }), w(await _("ui_tree", t ? { root_id: t } : {}, a)), !u.tree?.nodes.some((e) => e.id === n.id) && b(n.id) && M(await _("ui_query", {
-						root_id: u.rootId,
+					t && m({ rootId: t }), P(await w("ui_tree", t ? { root_id: t } : {}, a)), !f.tree?.nodes.some((e) => e.id === n.id) && b(n.id) && I(await w("ui_query", {
+						root_id: f.rootId,
 						query: {
 							id: b(n.id),
 							limit: 1
 						}
-					}, a)), u.tree?.nodes.some((e) => e.id === n.id) && f({ selectedNodeId: b(n.id) });
-				} else e.source === "host-dom" ? f({
+					}, a)), f.tree?.nodes.some((e) => e.id === n.id) && m({ selectedNodeId: b(n.id) });
+				} else e.source === "host-dom" ? m({
 					selectedNodeId: "",
 					notice: "已拾取宿主普通节点，仅展示只读身份；普通节点不能作为插件动作目标或插入槽位。"
-				}) : e.status === "picked" && f({ notice: "拾取到其他插件，仅展示归属；请明确切换目标后再查看。" });
+				}) : e.status === "picked" && m({ notice: "拾取到其他插件，仅展示归属；请明确切换目标后再查看。" });
 			}
 		}),
-		invoke: (e, t, n, r, i = !1) => g("试调用公开入口", async (a) => {
-			if (!u.entries.some((t) => t.key === e.key) || !e.available) throw Error("调用入口不在当前目标目录中");
+		invoke: (e, t, n, r, i = !1) => C("试调用公开入口", async (a) => {
+			if (!f.entries.some((t) => t.key === e.key) || !e.available) throw Error("调用入口不在当前目标目录中");
 			if (!n || !r) throw Error("试调用需要分别确认本次调用和未知副作用");
 			let o = {
 				kind: e.kind,
@@ -4030,31 +4272,31 @@ function Ne(e) {
 				confirmed: n,
 				allow_unknown_side_effects: r
 			};
-			u.target?.kind === "browser" && (o.include_result = i), e.version && (o.version = e.version);
-			let s = await _("invoke", o, a);
-			f({
+			f.target?.kind === "browser" && (o.include_result = i), e.version && (o.version = e.version);
+			let s = await w("invoke", o, a);
+			m({
 				result: s,
 				notice: "已收到调用回执；已接受或已派发不代表原业务完成，请核对原任务。"
-			}), p(`试调用 ${e.id}`, s, "info", u.logId);
+			}), h(`试调用 ${e.id}`, s, "info", f.logId);
 		}),
-		reload: (e) => g("重载选定插件", async (t) => {
-			let n = u.target;
+		reload: (e) => C("重载选定插件", async (t) => {
+			let n = f.target;
 			if (!n || !e) throw Error("请明确确认当前插件 ID 和代次后重载");
-			let r = await _("reload", { confirmed: !0 }, t);
-			f({ result: r }), p("插件重载", r, "info", u.logId), await P(t);
-			let i = u.targets.find((e) => e.kind === n.kind && e.instanceId === n.instanceId && e.pluginId === n.pluginId);
-			f({
+			let r = await w("reload", { confirmed: !0 }, t);
+			m({ result: r }), h("插件重载", r, "info", f.logId), await R(t);
+			let i = f.targets.find((e) => e.kind === n.kind && e.instanceId === n.instanceId && e.pluginId === n.pluginId);
+			m({
 				stale: !0,
 				sessionState: "target_changed",
 				notice: i?.generation && i.generation !== n.generation ? `已核到新代 ${i.generation}；请明确选择新代后继续观测，不重放原动作。` : "尚未核到不同的新代；请刷新目标目录检查结果，不自动重载或重放。"
 			});
-		}, !1, h()),
-		events: () => g("读取下一页事件", async (e) => {
-			let n = u.sessionId;
+		}, !1, _()),
+		events: () => C("读取下一页事件", async (e) => {
+			let n = f.sessionId;
 			if (!n) throw Error("请先选择调试会话；断线时可查看已缓存历史");
 			let r = await t.call("events", {
 				session_id: n,
-				after: u.cursor,
+				after: f.cursor,
 				limit: 100
 			}, e);
 			e.throwIfAborted();
@@ -4063,7 +4305,7 @@ function Ne(e) {
 				return {
 					key: `${n}:${x(t.sequence)}`,
 					sequence: x(t.sequence),
-					target: u.target,
+					target: f.target,
 					sessionId: n,
 					level: /failed|unconfirmed|disconnected/.test(i) ? "error" : "info",
 					label: `${b(t.kind)} ${i}`.trim(),
@@ -4071,33 +4313,33 @@ function Ne(e) {
 					raw: S(e)
 				};
 			});
-			f({
-				events: [...new Map([...u.events, ...a].map((e) => [e.key, e])).values()].slice(-500),
-				cursor: x(i.next_after, u.cursor),
+			m({
+				events: [...new Map([...f.events, ...a].map((e) => [e.key, e])).values()].slice(-500),
+				cursor: x(i.next_after, f.cursor),
 				eventGap: i.gap === !0,
 				droppedEvents: x(i.dropped_events),
 				logId: r.logId,
 				notice: i.gap === !0 ? "事件游标存在缺口；请保留截断提示，不据此推断没有发生事件。" : "事件分页已更新。"
 			});
 		}),
-		report: (e = !1, t = "json") => g("汇总调试报告", async (n) => {
-			let r = await _("report", { export: e ? t : "none" }, n);
-			f({
+		report: (e = !1, t = "json") => C("汇总调试报告", async (n) => {
+			let r = await w("report", { export: e ? t : "none" }, n);
+			m({
 				report: r,
 				notice: v(r).artifact ? "宿主已返回报告产物；可通过公开产物入口下载。" : "已汇总内存证据，可下载本地 JSON / Markdown；不是完整生产验收。"
 			});
 		}),
-		reportNext: () => g("读取报告快照续页", async (e) => {
-			let t = v(u.report), n = ve(u.report);
+		reportNext: () => C("读取报告快照续页", async (e) => {
+			let t = v(f.report), n = ve(f.report);
 			if (!n) throw Error("报告没有可读取的快照续页");
-			let r = v(await _("ui_tree", {
+			let r = v(await w("ui_tree", {
 				root_id: n.rootId,
 				snapshot_id: n.snapshotId,
 				offset: n.offset,
 				limit: 500
 			}, e));
 			if (!j(r.tree)) throw Error("报告快照续页未返回有效结构树");
-			f({
+			m({
 				report: S({
 					...t,
 					ui_snapshot_pages: [...y(t.ui_snapshot_pages), r]
@@ -4105,12 +4347,12 @@ function Ne(e) {
 				notice: "已读取指定快照续页；报告仍保留分页与不完整观测说明。"
 			});
 		}),
-		dispose: H
+		dispose: W
 	};
 }
 //#endregion
 //#region ../examples/browser-debugger/src/index.tsx
-var Pe = {
+var Ve = {
 	id: "deviceforge_debugger",
 	version: "0.1.0",
 	apiVersion: 2,
@@ -4123,8 +4365,8 @@ var Pe = {
 		async mount(e, n) {
 			let i = e.ownerDocument.createElement("div");
 			i.setAttribute("data-deviceforge-debugger", ""), i.setAttribute("data-deviceforge-debugger-internal", ""), e.append(i);
-			let a = Ne(n), o = t(i);
-			o.render(/* @__PURE__ */ r(Ae, {
+			let a = Be(n), o = t(i);
+			o.render(/* @__PURE__ */ r(Ne, {
 				controller: a,
 				context: n
 			}));
@@ -4144,6 +4386,6 @@ var Pe = {
 	}] }
 };
 //#endregion
-export { Pe as default };
+export { Ve as default };
 
 //# sourceMappingURL=index.js.map

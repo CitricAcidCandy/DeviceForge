@@ -3,10 +3,14 @@ use crate::{Error, Result, rules};
 use apk_plugin_sdk::devices::{CapabilityAvailability, DeviceState, PluginDevice};
 use std::collections::HashSet;
 
-const DEVICE_CAPABILITIES: [&str; 11] = [
+const DEVICE_CAPABILITIES: [&str; 15] = [
     "packages",
+    "app.recents",
     "app.start",
     "app.stop",
+    "app.reset",
+    "logcat",
+    "wifi",
     "app.uninstall",
     "input",
     "app.install",

@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "../plugins/marketplace/src/view.tsx",
+    "../plugins/marketplace/tests/migration-api.test.ts"
+  ]
+}

@@ -25,6 +25,11 @@ pub(crate) async fn current(
                 .filter(move |document| document.target == side && document.topic == topic)
         })
         .collect();
+    if topic == "dependencies" && target != "frontend" {
+        response["runtime_notes"] = json!([
+            "Java 需在运行 DeviceForge 服务的电脑自行安装。设置 JAVA_HOME 或将 java 加入 PATH，重启服务后重新检测插件依赖。使用 bundletool、apktool 等 JAR 前先确认 Java 已就绪。"
+        ]);
+    }
     response["documents"] =
         serde_json::to_value(documents).map_err(|_| Error::Invalid("指南正文无法编码".into()))?;
     let metadata = metadata(&view);

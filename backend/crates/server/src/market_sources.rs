@@ -83,7 +83,11 @@ pub(crate) async fn from_environment() -> Result<Vec<String>> {
         }
         return read(Path::new(&path)).await;
     }
-    if let Some(raw) = std::env::var_os("DEVICEFORGE_MARKETPLACE_SOURCES") {
+    sources_or_default(std::env::var_os("DEVICEFORGE_MARKETPLACE_SOURCES"))
+}
+
+fn sources_or_default(raw: Option<std::ffi::OsString>) -> Result<Vec<String>> {
+    if let Some(raw) = raw {
         let raw = raw
             .to_str()
             .ok_or_else(|| Error::Invalid("市场来源环境配置须为UTF-8".into()))?;
@@ -94,12 +98,23 @@ pub(crate) async fn from_environment() -> Result<Vec<String>> {
             .map_err(|_| Error::Invalid("市场来源环境配置格式无效".into()))?;
         return sources(entries);
     }
-    Ok(vec!["http://127.0.0.1:7040".into()])
+    Ok(vec!["http://192.168.50.41:7040".into()])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn market_default_respects_explicit_sources() {
+        assert_eq!(sources_or_default(None).unwrap(), ["http://192.168.50.41:7040"]);
+        let local = r#"[{"name":"local","url":"http://127.0.0.1:7040/"}]"#;
+        assert_eq!(
+            sources_or_default(Some(local.into())).unwrap(),
+            ["http://127.0.0.1:7040"]
+        );
+        assert!(sources_or_default(Some("[]".into())).is_err());
+    }
 
     #[tokio::test]
     async fn deployment_file_supports_cli_format_and_rejects_invalid_version_and_duplicates() {

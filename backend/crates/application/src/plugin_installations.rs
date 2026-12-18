@@ -1,5 +1,6 @@
 //! 统一插件安装生命周期；归档和目录操作留给基础设施端口。
 mod actions;
+mod migration;
 use crate::plugin_lifecycle::PluginService;
 use apk_domain::{
     Error, Result, browser_configurations::BrowserConfigurationStore,

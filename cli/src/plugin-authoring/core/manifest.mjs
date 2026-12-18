@@ -4,6 +4,7 @@ import { relativePath, validateRelease } from './contract.mjs';
 import { fixedVersion } from './versions.mjs';
 import { fields, text, marketMetadata } from './market.mjs';
 import { configurationDefinition } from './configuration.mjs';
+import { normalizeContributionIds } from './contributions.mjs';
 
 function identifier(value, label) {
   if (typeof value !== 'string' || !/^[a-z][a-z0-9._-]{0,98}$/.test(value) || value.startsWith('builtin.'))
@@ -15,9 +16,12 @@ function version(value) {
   return value;
 }
 function component(value, source) {
-  fields(value, ['id', 'kind', 'version', 'root', 'package_name', 'entrypoints', 'files', 'plugin'], '组件');
+  fields(value, ['id', 'kind', 'version', 'root', 'package_name', 'entrypoints', 'files', 'plugin', 'contributions'], '组件');
   if (!['server', 'browser'].includes(value.kind)) throw new Error('组件 kind 必须为 server 或 browser');
   const id = identifier(value.id ?? (source.components.length === 1 ? source.id : `${source.id}.${value.kind}`), '组件 ID');
+  if (value.kind !== 'browser' && value.contributions !== undefined)
+    throw new Error(`组件 ${id} 的 contributions 仅支持 browser 浏览器组件，服务器贡献仍写入 plugin`);
+  const contributions = normalizeContributionIds(id, value.contributions);
   const root = value.root ?? '.';
   if (root !== '.') relativePath(root);
   const entrypoints = fields(value.entrypoints, Object.keys(value.entrypoints ?? {}), '组件 entrypoints');
@@ -43,7 +47,7 @@ function component(value, source) {
   const packageName = value.package_name ?? `deviceforge-plugin-${id}`;
   if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(packageName)) throw new Error('组件 npm 包名无效');
   return { ...value, id, version: version(value.version ?? source.version), root, package_name: packageName, plugin,
-    entrypoints: structuredClone(entrypoints) };
+    entrypoints: structuredClone(entrypoints), ...(contributions === undefined ? {} : { contributions }) };
 }
 export function normalizeManifest(value) {
   fields(value, ['manifest_version', 'id', 'version', 'name', 'description', 'market', 'components',

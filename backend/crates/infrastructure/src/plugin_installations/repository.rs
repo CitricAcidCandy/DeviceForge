@@ -57,9 +57,14 @@ pub(super) fn sync_root(
         .iter()
         .flat_map(|record| record.tools.iter().map(key))
         .collect::<Vec<_>>();
-    writer
-        .set_references("host-installations", &tools)
-        .map_err(error)
+    // 仍持有同一写锁，只重试这份引用快照的瞬时 I/O 失败，不重放安装事务。
+    crate::atomic_publish::retry("插件共享工具引用保存", || {
+        match writer.set_references("host-installations", &tools) {
+            Err(deviceforge_tool_repository::Error::Io(cause)) => Err(cause),
+            result => Ok(result.map_err(error)),
+        }
+    })
+    .map_err(|cause| error(deviceforge_tool_repository::Error::Io(cause)))?
 }
 pub(super) fn sync(
     store: &FilePluginInstallations,

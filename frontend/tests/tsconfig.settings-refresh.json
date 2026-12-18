@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "../plugins/settings/src/**/*.ts",
+    "../plugins/settings/src/**/*.tsx",
+    "../scripts/settings-refresh-harness.tsx",
+    "../plugins/settings/tests/settings-refresh.test.ts"
+  ]
+}

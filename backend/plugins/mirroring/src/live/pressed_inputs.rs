@@ -1,3 +1,4 @@
+use super::model::Control;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -15,7 +16,7 @@ impl PressedInputs {
     pub(crate) fn record(&mut self, bytes: &[u8]) -> Result<(), String> {
         match bytes.first().copied() {
             Some(0) => self.key(bytes),
-            Some(2) => self.touch(bytes),
+            Some(Control::INJECT_TOUCH_EVENT) => self.touch(bytes),
             Some(_) => Ok(()),
             None => Err("设备输入跟踪缺少完整消息".into()),
         }
@@ -71,12 +72,6 @@ impl PressedInputs {
             }
         }
         released
-    }
-
-    pub(crate) fn clear(&mut self) {
-        self.keys.clear();
-        self.key_order.clear();
-        self.touches.clear();
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -180,11 +175,12 @@ mod tests {
     }
 
     #[test]
-    fn clear_discards_tracking_after_confirmed_resource_cleanup() {
+    fn releasing_mixed_inputs_clears_tracking_once() {
         let mut pressed = PressedInputs::new();
         pressed.record(&key(Action::Down, 29)).unwrap();
         pressed.record(&touch(Action::Down, 1, 10)).unwrap();
-        pressed.clear();
+        assert_eq!(pressed.release().len(), 2);
+        assert!(pressed.is_empty());
         assert!(pressed.release().is_empty());
     }
 }

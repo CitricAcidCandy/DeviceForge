@@ -8,6 +8,7 @@ import type { Dispose, HostResult, JsonValue, WorkspaceInstance, WorkspaceViewCo
 import type { MarketplaceEntry } from '../plugins/marketplace/src/model/index.ts';
 import { marketContext } from '../plugins/marketplace/tests/context.ts';
 import { registerCompositionStartupImports } from './composition-startup-imports.ts';
+import { MARKETPLACE_EXPERIENCE_KEY } from '../plugins/marketplace/src/workbench/experience-preference.ts';
 
 function entry(id: string, name: string): MarketplaceEntry {
   return {
@@ -23,12 +24,13 @@ function directory(): HostResult<JsonValue> {
   return { data: { snapshotVersion: 1, packages: empty, installations: empty,
     runtime: [], bundled: [], clients: [], progress: null, cleanup: [], workspaceCleanup: [] }, logId: 'memory-directory' };
 }
-async function fixture(unit: TestContext) {
+async function fixture(unit: TestContext, classic = false) {
   const imports = registerCompositionStartupImports(); assert.deepEqual(imports.diagnostics, []);
   const browser = new JSDOM('<!doctype html><html><body><main></main><button id="outside">其他实例入口</button></body></html>', {
     url: 'http://127.0.0.1:7031/#/marketplace', pretendToBeVisual: true,
   });
   const w = browser.window, document = w.document;
+  if (classic) w.localStorage.setItem(MARKETPLACE_EXPERIENCE_KEY, 'classic');
   const saved = new Map<string, PropertyDescriptor | undefined>();
   for (const [name, value] of Object.entries({
     window: w, document, navigator: w.navigator, HTMLElement: w.HTMLElement, Element: w.Element,
@@ -132,6 +134,10 @@ function search(root: ParentNode) {
 function dialog(document: Document) {
   const result = document.querySelector<HTMLElement>('[role="dialog"]'); assert.ok(result); return result;
 }
+function inspection(root: ParentNode, name: string) {
+  const result = root.querySelector<HTMLElement>(`section[role="region"][aria-label="${name} 详情"]`);
+  assert.ok(result); return result;
+}
 async function click(button: HTMLButtonElement) { await act(async () => { button.focus(); button.click(); }); }
 async function type(input: HTMLInputElement, value: string) {
   const w = input.ownerDocument.defaultView; assert.ok(w);
@@ -140,7 +146,7 @@ async function type(input: HTMLInputElement, value: string) {
 }
 
 test('市场详情返焦：真实卡片标题与安装入口分别关闭后返回原按钮，保搜索与零业务写入', async (unit) => {
-  const f = await fixture(unit);
+  const f = await fixture(unit, true);
   const input = search(f.root);
   await type(input, '保留的市场草稿'); await f.settleCatalog();
   const title = named(f.root, '查看 甲插件 详情');
@@ -170,7 +176,7 @@ test('市场详情返焦：真实卡片标题与安装入口分别关闭后返�
 });
 
 test('市场详情返焦：隐藏及卸载不夺外部焦点，详情按原约定恢复且失效入口不聚焦别卡片', async (unit) => {
-  const f = await fixture(unit);
+  const f = await fixture(unit, true);
   const title = named(f.root, '查看 甲插件 详情');
   await click(title);
   const initial = dialog(f.document);
@@ -205,4 +211,98 @@ test('市场详情返焦：隐藏及卸载不夺外部焦点，详情按原约�
   assert.equal(f.root.childElementCount, 0);
   assert.equal(f.listeners.size, 0);
   assert.equal(f.writes(), 0); assert.equal(f.network(), 0);
+});
+
+test('新版名称与预览详情返回各自真实入口，隐藏和卸载不抢外部焦点且恢复原资源', async (unit) => {
+  const fixtureState = await fixture(unit);
+  const trigger = named(fixtureState.root, '查看 甲插件 详情');
+  const selectedCard = trigger.closest('article[data-studio-card]');
+  assert.ok(selectedCard);
+  assert.equal(selectedCard.querySelectorAll('button[aria-label="查看 甲插件 详情"]').length, 1);
+  const previewTrigger = named(selectedCard, '预览 甲插件 功能');
+  const cover = previewTrigger.closest('[data-studio-cover]'); assert.ok(cover);
+  const identity = cover.getAttribute('data-studio-cover-key'); assert.ok(identity);
+  assert.equal(previewTrigger === trigger, false);
+  const counts = fixtureState.reads();
+  await click(trigger);
+  const detail = inspection(fixtureState.root, '甲插件');
+  assert.equal(detail.getAttribute('aria-label'), '甲插件 详情');
+  assert.equal(detail.querySelector('[data-studio-cover]')?.getAttribute('data-studio-cover-key'), identity);
+  assert.equal(fixtureState.document.querySelector('[role="dialog"]'), null);
+  assert.equal(fixtureState.root.querySelectorAll('section[role="region"]').length, 1);
+  assert.equal(detail.closest('article'), null);
+  assert.ok(selectedCard.closest('[hidden],[inert]'));
+  await click(named(detail, '返回市场目录'));
+  assert.equal(detail.isConnected, false);
+  assert.equal(fixtureState.document.activeElement === trigger, true, '从名称进入后返回本次名称按钮');
+  assert.deepEqual(fixtureState.reads(), counts);
+  await click(previewTrigger);
+  const beforeHidden = inspection(fixtureState.root, '甲插件');
+  assert.equal(beforeHidden.querySelector('[data-studio-cover]')?.getAttribute('data-studio-cover-key'), identity);
+  await fixtureState.visible(false, () => { fixtureState.outside.focus(); });
+  assert.equal(beforeHidden.isConnected, false);
+  assert.equal(fixtureState.document.activeElement === fixtureState.outside, true, '隐藏详情保留外部焦点');
+  await fixtureState.visible(true);
+  await fixtureState.settleCatalog();
+  const restoredTrigger = named(fixtureState.root, '预览 甲插件 功能');
+  const restoredCard = restoredTrigger.closest('article[data-studio-card]');
+  assert.ok(restoredCard);
+  const restoredDetail = inspection(fixtureState.root, '甲插件');
+  assert.equal(restoredDetail.getAttribute('aria-label'), '甲插件 详情');
+  assert.equal(restoredDetail.querySelector('[data-studio-cover]')?.getAttribute('data-studio-cover-key'), identity);
+  assert.equal(fixtureState.document.activeElement === fixtureState.outside, true, '恢复详情不夺外部焦点');
+  await click(named(restoredDetail, '返回市场目录'));
+  assert.equal(restoredDetail.isConnected, false);
+  assert.equal(fixtureState.document.activeElement === restoredTrigger, true, '恢复后返回本次同身份预览按钮');
+  await click(restoredTrigger);
+  const beforeUnmount = inspection(fixtureState.root, '甲插件');
+  await fixtureState.unmount(() => { fixtureState.outside.focus(); });
+  assert.equal(beforeUnmount.isConnected, false);
+  assert.equal(fixtureState.document.activeElement === fixtureState.outside, true, '卸载详情不夺外部焦点');
+  assert.equal(fixtureState.root.childElementCount, 0);
+  assert.equal(fixtureState.listeners.size, 0);
+  assert.equal(fixtureState.writes(), 0);
+  assert.equal(fixtureState.network(), 0);
+});
+
+test('新版封面与安装详情分别返回本次入口，Escape保留搜索草稿和查询', async (unit) => {
+  const fixtureState = await fixture(unit);
+  const input = search(fixtureState.root);
+  await type(input, '主内容查看保留的草稿');
+  await fixtureState.settleCatalog();
+  const title = named(fixtureState.root, '查看 甲插件 详情');
+  const selectedCard = title.closest('article[data-studio-card]');
+  assert.ok(selectedCard);
+  const install = named(selectedCard, '安装');
+  const counts = fixtureState.reads();
+  await click(title);
+  const overview = inspection(fixtureState.root, '甲插件');
+  assert.ok(selectedCard.closest('[hidden],[inert]'));
+  await click(named(overview, '返回市场目录'));
+  assert.equal(overview.isConnected, false);
+  assert.equal(fixtureState.document.activeElement === title, true, '封面详情返回最初的唯一详情入口');
+  await click(install);
+  const detail = inspection(fixtureState.root, '甲插件');
+  assert.equal(detail.getAttribute('aria-label'), '甲插件 详情');
+  assert.ok(named(detail, '确认安装'));
+  await act(async () => { detail.dispatchEvent(new fixtureState.browser.window.KeyboardEvent('keydown', {
+    key: 'Escape', bubbles: true, cancelable: true,
+  })); });
+  assert.equal(detail.querySelector('[aria-label="安装版本核对"]'), null, '第一次Escape仅退出安装核对');
+  assert.equal(detail.isConnected, true, '仍在同资源详情层级');
+  const detailInstall = detail.querySelector<HTMLButtonElement>('button[data-studio-install-trigger]'); assert.ok(detailInstall);
+  assert.equal(fixtureState.document.activeElement === detailInstall, true, '先返回详情内本资源安装入口');
+  assert.equal(fixtureState.writes(), 0);
+  await act(async () => { detail.dispatchEvent(new fixtureState.browser.window.KeyboardEvent('keydown', {
+    key: 'Escape', bubbles: true, cancelable: true,
+  })); });
+  assert.equal(detail.isConnected, false);
+  assert.equal(fixtureState.document.activeElement === install, true, '安装核对返回最初安装入口');
+  assert.equal(fixtureState.document.querySelector('[role="dialog"]'), null);
+  assert.equal(fixtureState.root.querySelector('section[role="region"]'), null);
+  assert.equal(search(fixtureState.root), input);
+  assert.equal(input.value, '主内容查看保留的草稿');
+  assert.deepEqual(fixtureState.reads(), counts);
+  assert.equal(fixtureState.writes(), 0);
+  assert.equal(fixtureState.network(), 0);
 });

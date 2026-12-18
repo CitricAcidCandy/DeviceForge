@@ -156,7 +156,9 @@ test('浏览器单清单生成身份工厂、组件包、离线闭包和可直�
   assert.equal(plan.remote_written, false);
   assert.equal(plan.source.release_id, value.id);
   assert.deepEqual(await json(source), value, '打包不改写唯一声明');
-  await assert.rejects(packPlugin({ source, destination }), /已存在/);
+  const repeated = await packPlugin({ source, destination });
+  assert.equal(repeated.archive, report.archive);
+  assert.equal(repeated.sha256, report.sha256);
 }));
 
 test('服务器、原生与浏览器成套共用一个版本，组件可显式覆盖', async () => fixture(async (root) => {

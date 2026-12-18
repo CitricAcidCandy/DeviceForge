@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { readWorkspaceBuildTool } from '../scripts/workspace-build-tool.ts';
 
@@ -75,4 +75,25 @@ test('对应版本真实归档缺失或不是普通文件时拒绝，不回退�
   await assert.rejects(readWorkspaceBuildTool(f.frontend, f.root), /构建工具归档.*0\.1\.1/u);
   await mkdir(join(f.root, 'dist', 'deviceforge-plugin-tools-0.1.1.tgz'));
   await assert.rejects(readWorkspaceBuildTool(f.frontend, f.root), /构建工具归档.*普通文件/u);
+});
+
+test('默认工具归档缓存位于根artifacts固定位置且相同字节不重写，不改开发依赖', async (unit) => {
+  const parent = resolve(import.meta.dirname, '../../artifacts/build-cache/browser-plugin-unit-tests');
+  const root = join(parent, 'installed-sdk-cache');
+  const frontend = join(root, 'frontend'), installed = join(frontend, 'node_modules/@deviceforge/plugin-tools');
+  await mkdir(join(installed, 'lib'), { recursive: true });
+  unit.after(async () => {
+    assert.equal(dirname(await realpath(root)), await realpath(parent));
+    await rm(root, { recursive: true, force: true });
+  });
+  await writeFile(join(installed, 'package.json'), JSON.stringify({ name: '@deviceforge/plugin-tools', version: '0.1.0', files: ['lib'] }));
+  await writeFile(join(installed, 'lib/index.js'), 'export {};');
+  const tool = await readWorkspaceBuildTool(frontend), first = await lstat(tool.archive);
+  assert.equal(tool.archive, join(root, 'artifacts/build-cache/installed-sdk/deviceforge-plugin-tools-0.1.0.tgz'));
+  const repeated = await readWorkspaceBuildTool(frontend), second = await lstat(repeated.archive);
+  assert.deepEqual(repeated.content, tool.content);
+  assert.equal(second.mtimeMs, first.mtimeMs);
+  assert.equal(second.ino, first.ino);
+  assert.equal(await readFile(join(installed, 'lib/index.js'), 'utf8'), 'export {};');
+  await assert.rejects(lstat(join(frontend, 'artifacts')), { code: 'ENOENT' });
 });

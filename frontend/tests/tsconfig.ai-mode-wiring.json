@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "../plugins/ai/src/**/*.ts",
+    "../plugins/ai/src/**/*.tsx",
+    "./ai-mode-wiring.test.ts",
+    "./ai-mode-availability.test.ts"
+  ]
+}

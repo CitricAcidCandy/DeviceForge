@@ -564,6 +564,25 @@ pub(super) async fn prepare_reported(
 
 #[async_trait::async_trait]
 impl PreparedInstallation for Prepared {
+    async fn commit_migration(self: Box<Self>, plan: MigrationPlan) -> Result<InstalledRelease> {
+        self.commit_migration_with_context(
+            plan,
+            apk_domain::ExecutionContext {
+                deadline: Some(std::time::Instant::now() + std::time::Duration::from_secs(120)),
+            },
+        )
+        .await
+    }
+    async fn commit_migration_with_context(
+        self: Box<Self>,
+        plan: MigrationPlan,
+        context: apk_domain::ExecutionContext,
+    ) -> Result<InstalledRelease> {
+        let store = self.store.clone();
+        store
+            .work(move |store| transaction::commit_migration(store, *self, plan, context))
+            .await
+    }
     fn info(&self) -> &InstalledRelease {
         &self.info
     }

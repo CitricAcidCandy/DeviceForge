@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "deviceforge_frida",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "Frida",
   "description": "服务器状态、进程与脚本调试",
   "market": {

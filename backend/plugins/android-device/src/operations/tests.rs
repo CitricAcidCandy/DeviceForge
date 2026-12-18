@@ -28,7 +28,7 @@ fn command(operation: &str, value: Value) -> commands::Command {
 }
 
 #[test]
-fn all_eight_short_names_accept_their_exact_envelopes() {
+fn short_names_accept_their_exact_envelopes() {
     let inputs = [
         ("discover", json!({})),
         (
@@ -40,6 +40,10 @@ fn all_eight_short_names_accept_their_exact_envelopes() {
             json!({"device_id":null,"input":{"address":"[::1]:5555"}}),
         ),
         ("packages", json!({"device_id":"设备:一","input":{}})),
+        (
+            "packages",
+            json!({"device_id":"device","input":{"launcher":true}}),
+        ),
         (
             "app.start",
             json!({"device_id":"device","input":{"package":"com.example"}}),
@@ -151,6 +155,10 @@ fn envelopes_require_explicit_fields_correct_scope_and_strict_objects() {
         ("packages", json!({"device_id":"device","input":[]})),
         (
             "packages",
+            json!({"device_id":"device","input":{"launcher":"true"}}),
+        ),
+        (
+            "packages",
             json!({"device_id":"device","input":{"extra":true}}),
         ),
         (
@@ -213,6 +221,30 @@ fn command_arguments_preserve_original_serial_and_only_connect_has_a_short_point
             vec!["-s", device, "shell", "am", "force-stop", "com.example"],
         ),
         (
+            "app.reset",
+            json!({"device_id":device,"input":{"package":"com.example"}}),
+            vec![
+                "-s",
+                device,
+                "shell",
+                "pm",
+                "clear",
+                "--user",
+                "current",
+                "com.example",
+            ],
+        ),
+        (
+            "wifi",
+            json!({"device_id":device,"input":{"enabled":true}}),
+            vec!["-s", device, "shell", "svc", "wifi", "enable"],
+        ),
+        (
+            "wifi",
+            json!({"device_id":device,"input":{"enabled":false}}),
+            vec!["-s", device, "shell", "svc", "wifi", "disable"],
+        ),
+        (
             "app.uninstall",
             json!({"device_id":device,"input":{"package":"com.example"}}),
             vec!["-s", device, "uninstall", "com.example"],
@@ -221,6 +253,17 @@ fn command_arguments_preserve_original_serial_and_only_connect_has_a_short_point
         let command = command(name, input);
         assert_eq!(command.args, expected, "{name}");
         assert!(command.short_limit.is_none());
+    }
+}
+
+#[test]
+fn device_controls_reject_malformed_inputs() {
+    for (name, input) in [
+        ("app.reset", json!({"package":"com.example;id"})),
+        ("wifi", json!({"enabled":"false"})),
+        ("logcat", json!({"args":["-c"]})),
+    ] {
+        assert!(parse(name, &json!({"device_id":"device","input":input})).is_err());
     }
 }
 

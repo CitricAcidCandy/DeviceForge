@@ -11,16 +11,21 @@ import { workspacePluginPackages } from '../scripts/workspace-plugin-packages.ts
 import type { Dispose, HostContext, JsonValue, UiAccess, WorkspaceMount } from '../src/plugin-sdk/index.ts';
 import { createWorkspaceRegistry } from '../src/plugins/workspace/index.ts';
 import { createPointRegistry } from '../src/plugins/points/index.ts';
+import { createOperationState } from '../src/features/operations/models/state.ts';
+import type { OperationDto } from '../src/services/api/index.ts';
 import { deviceTarget, screenWorkbenchTarget, DEVICE_APPS_INSTANCE_ID, DEVICE_APPS_VIEW, DEVICE_SCREEN_VIEW,
   DEVICE_WORKBENCH_INSTANCE_ID, DEVICES_PLUGIN_ID } from '../plugins/devices/src/model.ts';
 import { DEVICE_WORKBENCH_PANE_EVENT } from '../plugins/devices/src/model.ts';
 import { directory } from './device-fixtures.ts';
 import { deferred, requestUrl, signal, success } from './fixtures.ts';
+import type { PluginInstallation } from '../src/features/plugin-installations/index.ts';
 
 const browser = new JSDOM('<!doctype html><html><body></body></html>', {
   url: 'http://localhost/', pretendToBeVisual: true,
 });
 const globals: Readonly<Record<string, unknown>> = {
+  ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  PointerEvent: browser.window.PointerEvent,
   window: browser.window, document: browser.window.document, navigator: browser.window.navigator,
   Element: browser.window.Element, HTMLElement: browser.window.HTMLElement, Node: browser.window.Node,
   DocumentFragment: browser.window.DocumentFragment, MutationObserver: browser.window.MutationObserver,
@@ -40,7 +45,6 @@ for (const [key, value] of Object.entries(globals))
   Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 Object.defineProperty(browser.window.HTMLMediaElement.prototype, 'pause', { configurable: true, value() {} });
 const aliases = new Map(workspacePluginPackages(resolve(import.meta.dirname, '..')).aliases.map((item) => [item.find, item.replacement]));
-aliases.set('@deviceforge/plugin-sdk', resolve(import.meta.dirname, '../src/plugin-sdk/index.ts'));
 const loader = registerHooks({
   resolve(specifier, context, next) {
     const path = aliases.get(specifier);
@@ -63,6 +67,7 @@ const { createRoot } = await import('react-dom/client');
 const { createProductServices } = await import('../src/app/product/services.ts');
 const { createDeviceViewsBridge } = await import('../src/app/product/device-views.tsx');
 const { DeviceScreen } = await import('../src/pages/devices/screen/index.tsx');
+const { installationIssue } = await import('../src/pages/devices/screen/StudioStage.tsx');
 const { default: createDeviceAppsPlugin } = await import('../plugins/device-apps/src/index.ts');
 const { default: createDevicesPlugin } = await import('../plugins/devices/src/index.ts');
 const { installPublicUi } = await import('../src/app/public-ui.ts');
@@ -96,6 +101,7 @@ async function fixture(appsMount?: WorkspaceMount) {
   const releases: Dispose[] = [];
   const registry = createWorkspaceRegistry();
   const points = createPointRegistry();
+  let directoryContext: HostContext | undefined;
   const baseExtensions = (() => {
     const value = services.runtime.host.extensions;
     assert.ok(value);
@@ -133,7 +139,8 @@ async function fixture(appsMount?: WorkspaceMount) {
         const resolved = registry.resolveView(id);
         if (!resolved) throw new Error('测试公开挂载目标暂不可用');
         const provider = resolved.instance.snapshot().provider?.pluginId;
-        const source = provider === DEVICE_APPS_VIEW.pluginId ? appsContext : context;
+        const source = provider === DEVICE_APPS_VIEW.pluginId ? appsContext : provider === DEVICES_PLUGIN_ID
+          ? directoryContext ?? context : context;
         const mount = provider === DEVICE_APPS_VIEW.pluginId ? appsMount ?? resolved.definition.mount : resolved.definition.mount;
         return mount(element, { ...source, signal: AbortSignal.any([source.signal, caller]) }, resolved.instance);
       },
@@ -174,6 +181,18 @@ async function fixture(appsMount?: WorkspaceMount) {
     browser.window.document.body.replaceChildren();
   }
   return { services, requests, initialRequests: [...requests], registry, consumer, context, open, mounted, cleanup,
+    async deviceContext(ui: UiAccess) {
+      services.runtime.webPlugins.register({ id: DEVICES_PLUGIN_ID, trusted: true, plugin: {
+        id: DEVICES_PLUGIN_ID, version: '0.1.0', apiVersion: 2, panels: [],
+        activate: async (origin) => {
+          assert.ok(origin.extensions);
+          directoryContext = { ...context, ui, extensions: { ...origin.extensions, points: extensions(DEVICES_PLUGIN_ID, 1, owner.signal).points } };
+        },
+      } });
+      await services.runtime.webPlugins.load(DEVICES_PLUGIN_ID);
+      assert.ok(directoryContext);
+      return directoryContext;
+    },
     stopApps() { appsOwner.abort(); },
     async reloadApps() {
       appsOwner.abort(); appsOwner = new AbortController();
@@ -223,7 +242,7 @@ test('严格匹配提供者与代次，不因localId相同而改选设备或执�
       await act(async () => { await screen.dispose(); });
     }
     const absent = await f.open('apps', deviceTarget(null));
-    assert.match(absent.element.textContent ?? '', /请在设备目录选择设备/);
+    assert.match(absent.element.textContent ?? '', /请先在设备工作台选择设备/);
     assert.equal(absent.element.querySelector('[data-product-section="apps"]'), null);
     assert.deepEqual(f.requests, f.initialRequests);
   } finally { await f.cleanup(); }
@@ -331,93 +350,568 @@ test('画面可见性沿原active入口暂停读取，隐藏保留组件且不�
   } finally { await f.cleanup(); }
 });
 
-test('工作台应用慢挂载不被提供者loaded通知取消，原画面和应用草稿保持', async () => {
-  const ready = deferred<void>();
-  const attempts: AbortSignal[] = [];
-  let releases = 0;
-  const f = await fixture(async (target, context) => {
-    attempts.push(context.signal);
-    const input = target.ownerDocument.createElement('input');
-    input.setAttribute('aria-label', '待完成的应用草稿');
-    target.append(input);
-    await ready.promise;
-    return () => { releases++; input.remove(); };
+const mirroring: PluginInstallation = {
+  id: 'mirroring', name: '投屏', version: '1.0.0', revision: 'release-1', enabled: true, status: 'enabled',
+  components: [], description: '', summary: '',
+};
+
+test('设备插件已启用但缺少依赖时不提示重新启用，也不误报未安装', () => {
+  assert.deepEqual(installationIssue({ ...mirroring, status: 'dependencies_required' }, '投屏插件'), {
+    reason: '投屏插件依赖未就绪', title: '查看依赖', href: '#/marketplace?dependencies=mirroring', dependencyId: 'mirroring',
   });
+  assert.deepEqual(installationIssue({ ...mirroring, id: 'android-packages', status: 'configuration_required' }, '设备应用插件'), {
+    reason: '设备应用插件需要配置', title: '去配置', href: '#/marketplace?configure=android-packages',
+  });
+  assert.deepEqual(installationIssue({ ...mirroring, enabled: false, status: 'installed' }, '投屏插件'), {
+    reason: '投屏插件已停用', title: '管理插件', href: '#/marketplace?manage=mirroring',
+  });
+  assert.equal(installationIssue({ ...mirroring, status: 'recovery_blocked' }, '投屏插件')?.href, '#/marketplace?manage=mirroring');
+  assert.equal(installationIssue({ ...mirroring, status: 'recovery_blocked', failure: { phase: 'component_cleanup', reason: '上次回收未确认' } }, '投屏插件'), null);
+  assert.equal(installationIssue(mirroring, '投屏插件'), null);
+  assert.equal(installationIssue(undefined, '投屏插件'), null);
+});
+
+test('工作台仅在投屏参数可见且依赖未就绪时读取版本，隐藏后取消读取', async unit => {
+  const workspace = await fixture();
+  const element = browser.window.document.createElement('div');
+  const root = createRoot(element);
+  const { services } = workspace;
+  const snapshot = services.runtime.devices.snapshot();
+  const devices = { ...services.runtime.devices, subscribe: () => () => {}, snapshot: () => ({
+    ...snapshot, providers: snapshot.providers.map(provider => ({ ...provider, definition: { ...provider.definition,
+      capabilities: provider.definition.capabilities.map(item => ({ ...item, operation: 'plugin.android-device.read' })),
+    } })),
+  }) };
+  const reads: AbortSignal[] = [];
+  unit.mock.method(services.client, 'call', async (_endpoint: unknown, target: unknown, request: AbortSignal) => {
+    assert.deepEqual(target, { kind: 'release', id: 'mirroring' });
+    reads.push(request);
+    return new Promise<never>(() => {});
+  });
+  async function render(status: PluginInstallation['status'], active: boolean, pane: 'params' | 'apps' = 'params') {
+    const source = services.runtime.pluginInstallations;
+    const pluginInstallations = { ...source, subscribe: () => () => {}, snapshot: () => ({
+      ...source.snapshot(), result: { logId: 'test', data: [{ ...mirroring, status }] },
+    }) };
+    const runtime = { ...services.runtime, devices, pluginInstallations };
+    await act(async () => root.render(createElement(DeviceScreen, { services: { ...services, runtime }, active, pane,
+      applicationContent: '应用', studio: { actionTarget: null, panelOpen: true, setPanelOpen() {} },
+    })));
+  }
   try {
-    f.registry.access({ pluginId: DEVICES_PLUGIN_ID, generation: 1, signal: f.context.signal }).open({
-      instanceId: DEVICE_APPS_INSTANCE_ID, workspaceId: 'deviceforge_devices.workspace',
-      provider: DEVICE_APPS_VIEW, target: deviceTarget(first), visible: false,
-    });
-    const screen = await f.open('screen', screenWorkbenchTarget(first));
-    const canvas = screen.element.querySelector('canvas');
-    const tab = [...screen.element.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((entry) => entry.textContent === '应用');
-    assert.ok(canvas && tab);
-    const requests = [...f.requests];
-    await act(async () => tab.click());
-    assert.equal(attempts.length, 1);
-    const input = screen.element.querySelector<HTMLInputElement>('input[aria-label="待完成的应用草稿"]');
-    assert.ok(input);
-    input.value = '慢挂载期间输入的草稿';
-    await act(async () => {
-      f.context.extensions?.emitEvent('host.plugins.changed', {
-        pluginId: DEVICE_APPS_VIEW.pluginId, generation: 1, stage: 'loaded',
-      });
-    });
-    assert.equal(attempts.length, 1, '当前公开挂载会等待就绪，loaded不能取消后重挂');
-    assert.equal(attempts[0]?.aborted, false);
-    await act(async () => { ready.resolve(); });
-    assert.equal(screen.element.querySelector('canvas'), canvas);
-    assert.equal(screen.element.querySelector('input[aria-label="待完成的应用草稿"]'), input);
-    assert.equal(input.value, '慢挂载期间输入的草稿');
-    assert.deepEqual(f.requests, requests);
-    await act(async () => { await screen.dispose(); });
-    assert.equal(releases, 1);
+    await render('dependencies_required', false);
+    await render('dependencies_required', true, 'apps');
+    await render('configuration_required', true);
+    assert.ok(element.querySelector('a[href="#/marketplace?configure=mirroring"]'));
+    assert.equal(reads.length, 0);
+    await render('dependencies_required', true);
+    assert.ok(element.querySelector('a[href="#/marketplace?dependencies=mirroring"]'));
+    assert.equal(reads.length, 1);
+    assert.equal(reads[0]?.aborted, false);
+    await render('dependencies_required', false);
+    assert.equal(reads[0]?.aborted, true);
   } finally {
-    ready.resolve();
-    await f.cleanup();
+    await act(async () => root.unmount());
+    await workspace.cleanup();
   }
 });
 
-test('工作台应用失败不随loaded通知重放，显式重新打开保留画面并可继续', async () => {
-  let attempts = 0;
-  const f = await fixture(async (target) => {
-    attempts++;
-    if (attempts === 1) throw new Error('应用挂载结果未确认');
-    const input = target.ownerDocument.createElement('input');
-    input.setAttribute('aria-label', '显式恢复的应用草稿');
-    target.append(input);
-    return () => input.remove();
-  });
+test('应用抽屉缓存、搜索、悬浮工具、危险操作确认、日志下载和底栏手机控制', async (unit) => {
+  const workspace = await fixture();
+  const { services } = workspace;
+  const element = browser.window.document.createElement('div');
+  browser.window.document.body.append(element);
+  const root = createRoot(element);
+  const calls: unknown[] = [];
+  const capabilities = ['packages', 'app.start', 'app.stop', 'app.reset', 'app.uninstall', 'app.install', 'app.install_apks', 'logcat', 'wifi', 'input', 'screenshot'].map((id) => ({
+    id, operation: `plugin.android-device.${id}`, scope: 'device', version: 1,
+    access: id === 'packages' || id === 'logcat' ? 'read' : 'write',
+  }));
+  const snapshot = services.runtime.devices.snapshot();
+  const directory = {
+    ...snapshot,
+    providers: snapshot.providers.map(provider => ({ ...provider, definition: { ...provider.definition, capabilities } })),
+    selected: { ...snapshot.selected, capabilities: capabilities.map(({ id }) => ({ id, version: 1, available: true })) },
+  };
+  const catalog = capabilities.map(({ id, operation }) => ({
+    id: operation, title: id, input_schema: { properties: { input: {
+      type: 'object', required: id.startsWith('app.install') ? ['artifact_id'] : id.startsWith('app.') ? ['package'] : id === 'wifi' ? ['enabled'] : [],
+      properties: id === 'packages' ? { launcher: { type: 'boolean' } }
+        : id.startsWith('app.install') ? { artifact_id: { type: 'string' } }
+        : id === 'wifi' ? { enabled: { type: 'boolean' } } : id === 'logcat' ? {} : { package: { type: 'string' } },
+    } } },
+  }));
+  const initialList = deferred<void>();
+  const backgroundList = deferred<void>();
+  let packageReads = 0;
+  const devices = { ...services.runtime.devices, snapshot: () => directory,
+    invoke: async ({ capability, input }: { capability: string; input: unknown }) => {
+      calls.push([capability, input]);
+      if (capability === 'packages') {
+        packageReads++;
+        if (packageReads === 1) await initialList.promise;
+        if (packageReads === 2) await backgroundList.promise;
+      }
+      const result = capability === 'app.recents' ? {
+        output: 'org.demo.music\norg.demo.notes\norg.demo.chat', foreground: 'org.demo.music',
+        revision: 'a'.repeat(64),
+        applications: [
+          { identifier: 'org.demo.notes', label: '笔记', preview: 'AAAA' },
+          { identifier: 'org.demo.chat', label: '聊天' },
+        ],
+      } : capability === 'packages' ? {
+        output: 'package:org.demo.photos\npackage:org.demo.music',
+        applications: [
+          { identifier: 'org.demo.photos', label: '相册', icon: 'AAAA' },
+          { identifier: 'org.demo.music', label: '音乐' },
+        ],
+      } : {};
+      const artifacts = capability === 'logcat' || capability === 'screenshot' ? [{
+        id: `${capability}-${calls.length}`, filename: capability === 'logcat' ? 'logcat.txt' : 'image.png',
+        media_type: capability === 'logcat' ? 'text/plain' : 'image/png', size: 3, created_at: 1,
+        sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      }] : [];
+      return { logId: 'test', data: { id: 'job', operation: `plugin.android-device.${capability}`,
+        status: 'succeeded', result: { result, artifacts } } };
+    },
+  };
+  const state = createOperationState();
+  let catalogReads = 0;
+  const operations = { ...services.runtime.operations, ...state,
+    refresh: (signal: AbortSignal) => state.refresh(async () => {
+      catalogReads++;
+      if (catalogReads === 2) throw new Error('目录暂时不可用');
+      return { data: [...catalog, { id: 'plugin.mirroring.record' }] as unknown as OperationDto[], logId: 'test' };
+    }, signal),
+  };
+  const recorder = {
+    ...services.mirroring,
+    async refreshOperations() {},
+    async record(input: { device_id: string; duration_ms: number }) {
+      calls.push(['record', input.device_id, input.duration_ms]);
+      return { data: {} };
+    },
+    async downloadRecording() { return { data: new Blob(['movie'], { type: 'video/mp4' }) }; },
+  };
+  const artifacts = { download: async (id: string) => {
+    assert.match(id, /^(logcat|screenshot)-\d+$/);
+    return { data: new Blob(['abc']), logId: 'test' };
+  } };
+  const uploadId = '11111111-1111-4111-8111-111111111111';
+  const builtId = '22222222-2222-4222-8222-222222222222';
+  const subject = { ...services, mirroring: recorder, runtime: { ...services.runtime, devices, operations, artifacts },
+    artifactBrowser: { upload: async () => ({ data: { id: uploadId } }) },
+    packageAnalysis: { buildApks: async (input: unknown) => {
+      assert.deepEqual(input, { artifact_id: uploadId, mode: 'default' });
+      return { data: { artifacts: [{ filename: 'built.apks', id: builtId }] } };
+    } },
+  } as unknown as typeof services;
+  const downloads: string[] = [];
+  const anchor = browser.window.HTMLAnchorElement.prototype;
+  const click = anchor.click;
+  const button = (label: string) => {
+    const item = element.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    assert.ok(item, label);
+    return item;
+  };
   try {
-    f.registry.access({ pluginId: DEVICES_PLUGIN_ID, generation: 1, signal: f.context.signal }).open({
-      instanceId: DEVICE_APPS_INSTANCE_ID, workspaceId: 'deviceforge_devices.workspace',
-      provider: DEVICE_APPS_VIEW, target: deviceTarget(first), visible: false,
+    anchor.click = function () { downloads.push(this.download); };
+    const sampled: unknown[] = [];
+    const studio = { actionTarget: null, panelOpen: false, setPanelOpen() { assert.fail('截图不应打开参数面板'); },
+      sampleOnLaunch: async (name: string, _signal: AbortSignal, settings: unknown) => sampled.push([name, settings]) };
+    await act(async () => root.render(createElement(DeviceScreen, { services: subject, active: true, studio })));
+    assert.equal(calls.length, 0);
+    assert.equal(catalogReads, 1);
+    await act(async () => button('打开设备应用').click());
+    assert.equal(catalogReads, 1);
+    await act(async () => button('关闭应用列表').click());
+    await act(async () => button('打开设备应用').click());
+    assert.equal(packageReads, 1, '快速关闭再打开复用正在进行的读取');
+    await act(async () => { initialList.resolve(); });
+    await act(async () => button('关闭应用列表').click());
+    await act(async () => button('打开设备应用').click());
+    assert.equal(packageReads, 1, '再次打开直接使用已加载的图标');
+    assert.equal(button('启动 相册').querySelector('img')?.getAttribute('src'), 'data:image/webp;base64,AAAA');
+    const filter = async (value: string) => act(async () => {
+      const search = element.querySelector<HTMLInputElement>('input[aria-label="搜索应用"]');
+      assert.ok(search);
+      Object.getOwnPropertyDescriptor(browser.window.HTMLInputElement.prototype, 'value')!.set!.call(search, value);
+      search.dispatchEvent(new browser.window.Event('input', { bubbles: true }));
     });
-    const screen = await f.open('screen', screenWorkbenchTarget(first));
-    const canvas = screen.element.querySelector('canvas');
-    const tab = [...screen.element.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((entry) => entry.textContent === '应用');
-    assert.ok(canvas && tab);
-    const requests = [...f.requests];
-    await act(async () => tab.click());
-    assert.match(screen.element.textContent ?? '', /应用挂载结果未确认/);
+    await filter('相册');
+    assert.equal(element.querySelector('[aria-label="启动 音乐"]'), null);
+    const panel = element.querySelector<HTMLElement>('[aria-label="设备应用"]')!;
+    const tile = button('启动 相册').closest('li')!;
+    panel.getBoundingClientRect = () => new browser.window.DOMRect(0, 0, 300, 320);
+    tile.getBoundingClientRect = () => new browser.window.DOMRect(192, 206, 94, 98);
     await act(async () => {
-      f.context.extensions?.emitEvent('host.plugins.changed', {
-        pluginId: DEVICE_APPS_VIEW.pluginId, generation: 1, stage: 'loaded',
-      });
+      button('启动 相册').dispatchEvent(new browser.window.MouseEvent('mouseover', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 260));
     });
-    assert.equal(attempts, 1);
-    assert.match(screen.element.textContent ?? '', /应用挂载结果未确认/);
-    const retry = [...screen.element.querySelectorAll<HTMLButtonElement>('button')].find((entry) => entry.textContent === '重新打开应用');
+    const toolbar = element.querySelector<HTMLElement>('[aria-label="相册 操作"]')!;
+    assert.equal(toolbar.style.left, '8px');
+    assert.equal(toolbar.style.top, '206px');
+    assert.ok(toolbar.classList.contains('-translate-y-full'));
+    const focusApp = async () => act(async () => {
+      button('启动 相册').blur();
+      button('启动 相册').focus();
+    });
+    const confirm = async (text: string) => act(async () => {
+      const choice = Array.from(element.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button'))
+        .find((item) => item.textContent === text);
+      assert.ok(choice, text);
+      choice.click();
+    });
+    await act(async () => button('停止').click());
+    await focusApp();
+    await act(async () => {
+      button('缓存日志').click();
+      await new Promise(requestAnimationFrame);
+    });
+    assert.match(downloads[0]!, /^\d{8}-\d{6}_相册\.txt$/);
+    await focusApp();
+    await act(async () => button('卸载').click());
+    await confirm('取消');
+    assert.equal(calls.length, 3);
+    await focusApp();
+    await act(async () => button('重置数据').click());
+    assert.equal(calls.length, 3);
+    await confirm('确认重置');
+    await focusApp();
+    await act(async () => button('卸载').click());
+    await confirm('确认卸载');
+    assert.equal(element.querySelector('[aria-label="启动 相册"]'), null);
+    await filter('MUSIC');
+    assert.equal(element.querySelector('[aria-label="启动 相册"]'), null);
+    const toggle = button('启动应用时自动采样');
+    assert.equal(toggle.getAttribute('aria-checked'), 'false');
+    await act(async () => button('自动采样设置').click());
+    const [interval, duration] = Array.from(element.querySelectorAll<HTMLSelectElement>('[aria-label="设备应用"] select'));
+    assert.equal(interval?.value, '1');
+    assert.equal(duration?.value, '30');
+    assert.ok(duration);
+    await act(async () => {
+      duration.value = '5';
+      duration.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+    });
+    await act(async () => toggle.click());
+    await act(async () => button('启动 音乐').click());
+    assert.deepEqual(sampled, [['org.demo.music', { interval_ms: 1000, duration_secs: 300 }]]);
+    assert.equal(button('打开设备应用').getAttribute('aria-expanded'), 'false');
+    await act(async () => button('主屏').click());
+    await act(async () => button('锁屏').click());
+    await act(async () => button('录屏').click());
+    assert.equal(downloads[1], 'screen.mp4');
+    assert.equal(button('Wi-Fi 控制').disabled, false);
+    await act(async () => {
+      button('Wi-Fi 控制').dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    const enable = Array.from(browser.window.document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+      .find((item) => item.textContent === '开启 Wi-Fi');
+    assert.ok(enable);
+    await act(async () => enable.click());
+    assert.deepEqual(calls, [
+      ['packages', { launcher: true }],
+      ['app.stop', { package: 'org.demo.photos' }],
+      ['logcat', {}],
+      ['app.reset', { package: 'org.demo.photos' }],
+      ['app.uninstall', { package: 'org.demo.photos' }],
+      ['app.start', { package: 'org.demo.music' }],
+      ['input', { action: { kind: 'keyevent', key_code: 3 } }],
+      ['input', { action: { kind: 'keyevent', key_code: 223 } }],
+      ['record', first.localId, 10000],
+      ['wifi', { enabled: true }],
+    ]);
+    await act(async () => button('打开设备应用').click());
+    assert.equal(element.querySelector('[aria-label="启动 相册"]'), null, '已卸载应用不应从缓存恢复');
+    await act(async () => state.invalidate());
+    assert.equal(catalogReads, 2);
+    const retry = [...element.querySelectorAll('button')].find((item) => item.textContent === '刷新能力目录');
     assert.ok(retry);
     await act(async () => retry.click());
-    assert.equal(attempts, 2);
-    assert.ok(screen.element.querySelector('input[aria-label="显式恢复的应用草稿"]'));
+    assert.equal(catalogReads, 3);
+    assert.ok(button('启动 音乐'));
+    assert.equal(packageReads, 1, '目录恢复后仍复用同一设备的列表');
+    await act(async () => button('关闭应用列表').click());
+    const now = Date.now();
+    unit.mock.method(Date, 'now', () => now + 6 * 60_000);
+    await act(async () => button('打开设备应用').click());
+    assert.equal(packageReads, 2);
+    assert.equal(button('启动 音乐').getAttribute('aria-disabled'), 'false', '后台刷新时仍可直接启动');
+    await act(async () => { backgroundList.reject(new Error('暂时不可用')); });
+    assert.ok(button('启动 音乐'));
+    assert.match(element.textContent!, /刷新失败/);
+    await act(async () => button('刷新应用').click());
+    assert.equal(packageReads, 3);
+    assert.ok(button('启动 相册'));
+    assert.equal(button('启动应用时自动采样').getAttribute('aria-checked'), 'true');
+    await act(async () => button('启动应用时自动采样').click());
+    for (const suffix of ['apk', 'APKS', 'aab']) {
+      await act(async () => button('关闭应用列表').click());
+      const drag = (type: string, node: Element) => {
+        const event = new browser.window.Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'dataTransfer', { value: {
+          types: ['Files'], files: [new File(['test'], `demo.${suffix}`)],
+        } });
+        node.dispatchEvent(event);
+      };
+      await act(async () => drag('dragover', button('打开设备应用')));
+      assert.match(element.textContent!, /拖动到此处进行安装/);
+      const before: number = calls.length;
+      await act(async () => drag('drop', element.querySelector('[aria-label="设备应用"]')!));
+      assert.deepEqual(calls.slice(before), [
+        [suffix === 'apk' ? 'app.install' : 'app.install_apks', { artifact_id: suffix === 'aab' ? builtId : uploadId }],
+        ['packages', { launcher: true }],
+      ]);
+      assert.match(element.textContent!, /安装完成/);
+    }
+    await act(async () => button('关闭应用列表').click());
+    const dragOver = (node: Element, data: object) => {
+      const event = new browser.window.Event('dragover', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], files: [], ...data } });
+      node.dispatchEvent(event);
+    };
+    const launcher = button('打开设备应用');
+    const unknown = { items: [{ kind: 'file', type: '' }] };
+    await act(async () => {
+      dragOver(launcher, { files: [new File(['test'], 'demo.txt')] });
+      dragOver(launcher, { items: [{ kind: 'file', type: 'image/png' }] });
+      dragOver(element.querySelector('.media-canvas-area')!, unknown);
+      launcher.dispatchEvent(new browser.window.Event('dragstart', { bubbles: true }));
+      dragOver(launcher, unknown);
+      launcher.dispatchEvent(new browser.window.Event('dragend', { bubbles: true }));
+    });
+    assert.equal(element.querySelector('[aria-label="设备应用"]'), null);
+    await act(async () => dragOver(launcher, unknown));
+    assert.match(element.textContent!, /拖动到此处进行安装/);
+    await act(async () => button('关闭应用列表').click());
+    const capture = [...element.querySelectorAll('button')].find((item) => item.textContent === '截图');
+    assert.ok(capture);
+    const shoot = () => act(async () => {
+      capture.click();
+      await new Promise(requestAnimationFrame);
+    });
+    await shoot();
+    assert.ok(button('查看最近 1 张截图'));
+    await shoot();
+    assert.equal(button('查看最近 2 张截图').querySelectorAll('img').length, 2);
+    const recent = { id: 'app.recents', operation: 'plugin.android-device.app.recents', scope: 'device', version: 1, access: 'read' };
+    capabilities.push(recent);
+    directory.selected.capabilities.push({ id: recent.id, version: 1, available: true });
+    const recentOperation = { id: recent.operation, title: recent.id, input_schema: { properties: {
+      input: { type: 'object', required: [], properties: { known: { type: 'string' } } },
+    } } };
+    await act(async () => {
+      await state.refresh(async () => ({ data: [...catalog, recentOperation] as unknown as OperationDto[], logId: 'test' }), signal());
+    });
+    assert.deepEqual(calls.at(-1), ['app.recents', {}]);
+    const notes = button('切换到 笔记');
+    assert.ok(notes.closest('.media-canvas-area'), '未投屏也能看到最近任务');
+    assert.equal(notes.closest('.media-frame'), null, '任务栏独立于设备画面');
+    assert.equal(notes.querySelector('img')?.src, 'data:image/webp;base64,AAAA');
+    assert.equal(button('切换到 聊天').querySelector('img'), null);
+    assert.equal(element.querySelector('[aria-label="切换到 音乐"]'), null);
+    const area = element.querySelector<HTMLElement>('.media-canvas-area')!;
+    const rail = area.querySelector<HTMLElement>('.studio-recents')!;
+    Object.defineProperties(area, { clientWidth: { value: 800 }, clientHeight: { value: 280 } });
+    Object.defineProperty(area.querySelector('.media-frame')!, 'offsetWidth', { value: 360 });
+    await act(async () => button('切换为应用图标').click());
+    assert.equal(notes.querySelector('.studio-recent-window'), null);
+    assert.equal(notes.querySelector('.studio-recent-label')?.textContent, '笔记');
+    assert.equal(browser.window.localStorage.getItem('deviceforge.studio.recentDisplay'), 'icons');
+    await act(async () => button('切换为缩略图').click());
+    assert.equal(rail.style.getPropertyValue('--recent-side-space'), '220px');
+    assert.equal(notes.querySelector('img')?.src, 'data:image/webp;base64,AAAA');
+    await act(async () => notes.click());
+    assert.deepEqual(calls.at(-1), ['app.start', { package: 'org.demo.notes' }]);
+    assert.ok(button('切换到 音乐'));
+    Object.defineProperty(rail, 'offsetHeight', { value: 140 });
+    const source = subject.runtime.mirroringStreaming;
+    const video = { codec: 'h264', format: 'annexb', width: 2400, height: 1080 } as const;
+    const mirroringStreaming = { ...source, snapshot: () => ({ ...source.snapshot(), video }), subscribe: () => () => {} };
+    const runtime = { ...subject.runtime, mirroringStreaming };
+    await act(async () => root.render(createElement(DeviceScreen, {
+      services: { ...subject, runtime }, active: true, studio,
+    })));
+    assert.equal(area.style.getPropertyValue('--recent-rail-height'), '140px');
+    assert.equal(rail.querySelector('[aria-expanded]'), null, '横屏高度不足时仍常驻显示');
+    assert.ok(rail.querySelector('.studio-recent-window'));
+    const list = rail.querySelector<HTMLElement>('.studio-recents-list')!;
+    Object.defineProperties(list, { clientWidth: { value: 240 }, scrollWidth: { value: 480 } });
+    list.dispatchEvent(new browser.window.WheelEvent('wheel', { deltaY: 80, cancelable: true }));
+    assert.equal(list.scrollLeft, 80);
+    list.dispatchEvent(new browser.window.Event('scroll'));
+    assert.ok(list.hasAttribute('data-before') && list.hasAttribute('data-after'));
+    list.scrollLeft = 240;
+    list.dispatchEvent(new browser.window.Event('scroll'));
+    assert.equal(list.hasAttribute('data-after'), false);
+  } finally {
+    browser.window.localStorage.removeItem('deviceforge.studio.sampleOnLaunch');
+    browser.window.localStorage.removeItem('deviceforge.studio.sampleOnLaunch.settings');
+    browser.window.localStorage.removeItem('deviceforge.studio.recentDisplay');
+    anchor.click = click;
+    await act(async () => root.unmount());
+    element.remove();
+    await workspace.cleanup();
+  }
+});
+
+test('工作台手机按键通过在线设备输入能力提交一次并拒绝旧目标', async () => {
+  const { sendAndroidKey } = await import('../src/pages/devices/screen/device-keys.ts');
+  const workspace = await fixture();
+  try {
+    const { services } = workspace;
+    const snapshot = services.runtime.devices.snapshot();
+    const calls: unknown[] = [];
+    const operation = 'plugin.android-device.input';
+    const devices = { ...services.runtime.devices,
+      snapshot: () => ({ ...snapshot,
+        providers: snapshot.providers.map(provider => ({ ...provider, definition: { ...provider.definition,
+          capabilities: [{ id: 'input', scope: 'device', version: 1, access: 'write', operation }] } })),
+        selected: { ...snapshot.selected, capabilities: [{ id: 'input', version: 1, available: true }] },
+      }),
+      invoke: async (args: unknown) => {
+        calls.push(args);
+        return { logId: 'test', data: { id: 'button', operation, status: 'succeeded', result: {} } };
+      },
+    };
+    const subject = { ...services, runtime: { ...services.runtime, devices } } as unknown as typeof services;
+    await sendAndroidKey(subject, JSON.stringify(snapshot.selection), 25, signal());
+    await assert.rejects(sendAndroidKey(subject, JSON.stringify(second), 25, signal()), /已变化/);
+    assert.deepEqual(calls, [{ providerId: first.providerId, generation: first.generation, deviceId: first.localId,
+      capability: 'input', version: 1, input: { action: { kind: 'keyevent', key_code: 25 } } }]);
+  } finally { await workspace.cleanup(); }
+});
+
+test('工作台样片、竖屏、横屏和结束投屏复用机框与画布', async () => {
+  const workspace = await fixture();
+  const element = browser.window.document.createElement('div');
+  const root = createRoot(element);
+  const { services } = workspace;
+  const source = services.runtime.mirroringStreaming;
+  const snapshot = source.snapshot();
+  const studio = { actionTarget: null, panelOpen: false, setPanelOpen() {} };
+  const render = async (video: typeof snapshot.video) => {
+    const mirroringStreaming = { ...source, snapshot: () => ({ ...snapshot, video }), subscribe: () => () => {} };
+    const runtime = { ...services.runtime, mirroringStreaming };
+    await act(async () => root.render(createElement(DeviceScreen, { services: { ...services, runtime }, active: false, studio })));
+  };
+  try {
+    await render(null);
+    const frame = element.querySelector<HTMLElement>('.media-frame');
+    const screen = frame?.querySelector('.media-frame-screen');
+    const canvas = screen?.querySelector('canvas');
+    assert.ok(frame && screen && canvas && screen.querySelector('img'));
+    const metal = frame.firstElementChild;
+    assert.ok(metal && metal.classList.contains('rounded-[40px]'));
+    assert.match(metal.className, /linear-gradient.*#575963.*#c9ccd4.*#6b6e78.*#383640.*#b0b0ba.*#4f4f54/);
+    assert.ok(metal.firstElementChild?.classList.contains('rounded-[38px]'));
+    assert.ok(screen.classList.contains('rounded-[33px]!'));
+    const outer = frame.className;
+    const inner = screen.className;
+    const portrait = { codec: 'h264', format: 'annexb', width: 1080, height: 2400 } as const;
+    for (const video of [portrait, { ...portrait, width: 2400, height: 1080 }, null]) {
+      await render(video);
+      assert.equal(element.querySelector('.media-frame'), frame);
+      assert.equal(frame.firstElementChild, metal);
+      assert.equal(frame.className, outer);
+      assert.equal(screen.className, inner);
+      assert.equal(frame.style.getPropertyValue('--studio-screen-inset'), '9px');
+      assert.equal(frame.dataset.orientation, video && video.width > video.height ? 'landscape' : 'portrait');
+      if (frame.dataset.orientation === 'landscape') assert.ok(frame.closest('.media-canvas-area')?.parentElement?.classList.contains('pt-[60px]'));
+      assert.equal(screen.querySelector('canvas'), canvas);
+      assert.equal(canvas.hidden, !video);
+      assert.equal(!!screen.querySelector('img'), !video);
+      assert.equal(!!screen.querySelector('svg[aria-label^="当前为演示画面"]'), !video);
+    }
+  } finally {
+    await act(async () => root.unmount());
+    await workspace.cleanup();
+  }
+});
+
+test('适应窗口胶囊旁替换为投屏参数按钮，打开浮层不重建画面或调用投屏服务', async () => {
+  const storage = browser.window.localStorage;
+  const key = 'deviceforge.studio.backdrop';
+  const previous = storage.getItem(key);
+  storage.setItem(key, 'off');
+  const workspace = await fixture();
+  try {
+    const screen = await workspace.open('screen', screenWorkbenchTarget(first));
+    const canvas = screen.element.querySelector('canvas');
+    const toggle = screen.element.querySelector<HTMLButtonElement>('[aria-label="投屏参数"]');
+    assert.ok(canvas && toggle);
+    const dock = screen.element.querySelector('[aria-label="画布操作"]');
+    assert.ok(dock && dock.classList.contains('bg-white'));
+    const navigation = dock.querySelector('[aria-label="设备导航"]');
+    assert.equal(navigation, dock.children[1]);
+    assert.deepEqual([...navigation!.querySelectorAll('button')].map((button) => button.ariaLabel), ['返回', '主屏', '最近任务']);
+    assert.ok(dock.querySelector('[aria-label="更多工具"]'));
+    assert.equal(screen.element.querySelectorAll('[aria-label="打开设备应用"]').length, 1);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.ok(screen.element.querySelector('.workbench-rail[hidden][inert]'));
+    const requests = [...workspace.requests];
+    const back = navigation!.querySelector<HTMLButtonElement>('[aria-label="返回"]');
+    assert.equal(back?.getAttribute('aria-disabled'), 'true');
+    await act(async () => back!.focus());
+    assert.match(browser.window.document.querySelector('[role="tooltip"]')?.textContent ?? '', /返回.*Android 输入能力/);
+    await act(async () => { back!.click(); back!.blur(); });
+    const zoom = screen.element.querySelector<HTMLSelectElement>('select[aria-label="画面缩放"]');
+    assert.ok(zoom);
+    const original = zoom.value;
+    for (const value of ['1.25', '1', original]) {
+      await act(async () => { zoom.value = value; zoom.dispatchEvent(new browser.window.Event('change', { bubbles: true })); });
+      assert.equal(zoom.value, value);
+      if (value === '1.25') assert.ok(canvas.closest('.media-canvas-area')?.parentElement?.classList.contains('pt-[60px]'));
+      assert.equal(screen.element.querySelector('canvas'), canvas);
+    }
+    await act(async () => toggle.click());
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    const sample = screen.element.querySelector('img[alt="设备样片，非实时画面"]');
+    assert.ok(sample);
+    const clock = screen.element.querySelector('svg[aria-label^="当前为演示画面"]');
+    assert.ok(clock);
+    assert.match(clock.textContent ?? '', /\d{2}:\d{2}.*月.*日.*星期.*当前为演示画面/);
+    const blocked = screen.element.querySelector<HTMLButtonElement>('[aria-label="设备画面操作"] button[aria-describedby]');
+    assert.ok(blocked?.disabled);
+    assert.match(screen.element.querySelector('[aria-label="设备画面操作"] [role="status"]')?.textContent ?? '', /不支持投屏/);
+    assert.ok(screen.element.querySelector('.bg-studio-stage'));
+    assert.ok(dock.classList.contains('bg-white'));
+    assert.equal(dock.children[1], navigation);
+    assert.ok(screen.element.querySelector('[role="dialog"][aria-label="投屏参数面板"]'));
+    assert.equal(screen.element.querySelector('[aria-label="投屏快捷控制"]'), null);
+    await act(async () => toggle.click());
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(screen.element.querySelector('img[alt="设备样片，非实时画面"]'), sample);
+    assert.equal(screen.element.querySelector('[role="dialog"][aria-label="投屏参数面板"]'), null);
+    assert.equal(screen.element.querySelector('[aria-label="显示投屏背景"]'), null);
     assert.equal(screen.element.querySelector('canvas'), canvas);
-    assert.deepEqual(f.requests, requests);
+    assert.deepEqual(workspace.requests, requests);
+  } finally {
+    if (previous === null) storage.removeItem(key);
+    else storage.setItem(key, previous);
+    await workspace.cleanup();
+  }
+});
+
+test('旧应用插件停用或重新加载不打断应用抽屉', async () => {
+  let attempts = 0;
+  const f = await fixture(async () => { attempts++; throw new Error('不应挂载旧面板'); });
+  try {
+    const screen = await f.open('screen', screenWorkbenchTarget(first));
+    const trigger = screen.element.querySelector<HTMLButtonElement>('[aria-label="打开设备应用"]');
+    assert.ok(trigger);
+    await act(async () => trigger.click());
+    const search = screen.element.querySelector('[aria-label="搜索应用"]');
+    assert.ok(search);
+    await act(async () => f.stopApps());
+    await act(async () => f.reloadApps());
+    assert.equal(screen.element.querySelector('[aria-label="搜索应用"]'), search);
+    assert.equal(attempts, 0);
   } finally { await f.cleanup(); }
 });
 
-test('工作台原应用页签公开挂载独立插件，切面不重建画面或草稿，停用不回退内置应用', async () => {
+test('工作台只通过抽屉管理应用，保留画布和画面参数', async () => {
   const f = await fixture();
   try {
     f.registry.access({ pluginId: 'deviceforge_devices', generation: 1, signal: f.context.signal }).open({
@@ -430,46 +924,36 @@ test('工作台原应用页签公开挂载独立插件，切面不重建画面�
     assert.equal(screen.element.querySelector('[data-product-section="apps"]'), null, '打开应用页签前不挂载应用业务');
     const apps = [...screen.element.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === '应用');
     const params = [...screen.element.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === '画面参数');
-    assert.ok(apps && params); assert.equal(apps.disabled, false);
+    assert.ok(params); assert.equal(apps, undefined);
     const requests = [...f.requests];
-    await act(async () => apps.click());
-    const input = screen.element.querySelector('input[aria-label="筛选应用标识"]');
-    assert.ok(input instanceof browser.window.HTMLInputElement);
-    assert.equal(screen.element.querySelectorAll('[data-product-section="apps"]').length, 1);
-    const setter = Object.getOwnPropertyDescriptor(browser.window.HTMLInputElement.prototype, 'value')?.set;
-    assert.ok(setter);
-    await act(async () => {
-      setter.call(input, '保留的筛选草稿');
-      input.dispatchEvent(new browser.window.Event('input', { bubbles: true }));
-    });
+    const openApps = screen.element.querySelector<HTMLButtonElement>('[aria-label="打开设备应用"]');
+    assert.ok(openApps);
+    await act(async () => openApps.click());
+    assert.equal(openApps.getAttribute('aria-expanded'), 'true');
+    const launcher = screen.element.querySelector('[role="dialog"][aria-label="设备应用"]');
+    const search = launcher?.querySelector('input[aria-label="搜索应用"]');
+    assert.ok(search);
+    await act(async () => { search.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    assert.equal(openApps.getAttribute('aria-expanded'), 'false');
+    await act(async () => openApps.click());
+    assert.ok(screen.element.querySelector('[aria-label="启动应用时自动采样"]'));
+    assert.equal(screen.element.textContent?.includes('管理应用'), false);
+    await act(async () => openApps.click());
     await act(async () => params.click());
     assert.equal(screen.element.querySelector('canvas'), canvas);
-    assert.equal(screen.element.querySelector('input[aria-label="筛选应用标识"]'), input);
-    assert.ok(input.closest('[hidden][inert]'));
-    assert.equal(f.registry.snapshot().instances.find((entry) => entry.instanceId === DEVICE_APPS_INSTANCE_ID)?.visible, false);
-    await act(async () => apps.click());
-    assert.equal(input.value, '保留的筛选草稿');
-    assert.equal(f.registry.snapshot().instances.find((entry) => entry.instanceId === DEVICE_APPS_INSTANCE_ID)?.visible, true);
-    await act(async () => f.consumer.setVisible(screen.id, false));
-    assert.equal(screen.element.querySelector('input[aria-label="筛选应用标识"]'), input);
-    assert.equal(f.registry.snapshot().instances.find((entry) => entry.instanceId === DEVICE_APPS_INSTANCE_ID)?.visible, false);
-    await act(async () => f.consumer.setVisible(screen.id, true));
-    assert.equal(input.value, '保留的筛选草稿');
-    await act(async () => f.stopApps());
-    assert.equal(screen.element.querySelector('canvas'), canvas);
-    assert.equal(screen.element.querySelector('[data-product-section="apps"]'), null);
-    assert.equal(apps.disabled, true);
-    await act(async () => f.reloadApps());
-    assert.equal(apps.disabled, false);
-    assert.ok(screen.element.querySelector('[data-product-section="apps"]'));
-    assert.notEqual(screen.element.querySelector('input[aria-label="筛选应用标识"]'), input);
     assert.ok(f.requests.slice(requests.length).every((request) => request.method === 'GET'));
     const stage = screen.element.querySelector('.device-workbench');
-    assert.ok(stage?.classList.contains('@max-[1024px]/device-screen:grid-cols-[minmax(0,1fr)]'));
+    assert.ok(stage?.classList.contains('grid-cols-[minmax(0,1fr)]'));
     assert.ok(stage?.parentElement?.classList.contains('@container/device-screen'));
     const rail = screen.element.querySelector('.workbench-rail');
-    assert.ok(rail?.classList.contains('@max-[1024px]/device-screen:row-start-2'));
-    assert.ok(screen.element.querySelector('.media-stage-readout')?.classList.contains('@max-[1024px]/device-screen:left-[62px]'));
+    assert.ok(rail && rail.classList.contains('absolute'));
+    assert.ok(screen.element.querySelector('[aria-label="设备导航"]'));
+    const close = screen.element.querySelector<HTMLButtonElement>('[aria-label="关闭画面工具"]');
+    assert.ok(close);
+    await act(async () => close.click());
+    assert.ok(rail.hasAttribute('hidden'));
+    assert.equal(screen.element.querySelector('canvas'), canvas);
+    assert.equal(screen.element.querySelector('[aria-label="插件插槽：由插件在此渲染工具"]'), null);
     const origins: HostContext[] = [];
     f.services.runtime.webPlugins.register({ id: DEVICES_PLUGIN_ID, trusted: true, plugin: {
       id: DEVICES_PLUGIN_ID, version: '0.1.0', apiVersion: 2, panels: [],
@@ -481,13 +965,13 @@ test('工作台原应用页签公开挂载独立插件，切面不重建画面�
     await act(async () => { extensions.emitEvent(DEVICE_WORKBENCH_PANE_EVENT, { screenInstanceId: 'another-screen', pane: 'apps' }); });
     assert.equal(screen.element.querySelector('.device-workbench')?.getAttribute('data-pane'), 'params');
     await act(async () => { extensions.emitEvent(DEVICE_WORKBENCH_PANE_EVENT, { screenInstanceId: screen.id, pane: 'apps' }); });
-    assert.equal(screen.element.querySelector('.device-workbench')?.getAttribute('data-pane'), 'apps');
+    assert.equal(openApps.getAttribute('aria-expanded'), 'true');
     assert.equal(screen.element.querySelector('canvas'), canvas);
-    assert.equal(screen.element.querySelectorAll('[data-product-section="apps"]').length, 1);
+    assert.equal(screen.element.querySelectorAll('[data-product-section="apps"]').length, 0);
   } finally { await f.cleanup(); }
 });
 
-test('设备业务根视图接回竖工具和显式目录，公开子挂载不重复创建应用或自动发现', async () => {
+test('设备业务根视图切换设备时保留画布，不重复创建应用或自动发现', async () => {
   const f = await fixture();
   const document = browser.window.document;
   const element = document.createElement('div');
@@ -501,9 +985,8 @@ test('设备业务根视图接回竖工具和显式目录，公开子挂载不�
   } });
   try {
     assert.ok(f.context.ui?.mount);
-    const { extensions: _extensions, ...base } = f.context;
     const ui: UiAccess = { ...f.registry.access({ pluginId: DEVICES_PLUGIN_ID, generation: 1, signal: f.context.signal }), mount: f.context.ui.mount };
-    const context = { ...base, ui };
+    const context = await f.deviceContext(ui);
     const plugin = createDevicesPlugin({ id: DEVICES_PLUGIN_ID, version: '0.1.0', apiVersion: 2 });
     assert.ok(plugin.activate); await plugin.activate(context);
     ui.setVisible(DEVICE_WORKBENCH_INSTANCE_ID, true);
@@ -518,26 +1001,39 @@ test('设备业务根视图接回竖工具和显式目录，公开子挂载不�
     assert.equal(element.querySelectorAll('[data-product-section="apps"]').length, 0);
     assert.ok(element.querySelector('nav[aria-label="设备工具"] a[href="#/performance"]'));
     assert.ok(element.querySelector('nav[aria-label="设备工具"] a[href="#/terminal"]'));
-    const connectButton = element.querySelector<HTMLButtonElement>('button[aria-label="连接设备"]');
+    const more = element.querySelector<HTMLButtonElement>('[aria-label="画布操作"] button[aria-label="更多工具"]');
     const capabilitiesButton = element.querySelector<HTMLButtonElement>('button[aria-label="能力与原始结果"]');
-    assert.ok(connectButton && capabilitiesButton);
+    assert.ok(more && capabilitiesButton);
+    assert.equal(element.querySelector('button[aria-label="投屏设置"]'), null);
+    const paramsButton = element.querySelector<HTMLButtonElement>('button[aria-label="投屏参数"]');
+    assert.ok(paramsButton && paramsButton.querySelector('svg'));
+    await act(async () => paramsButton.click());
+    assert.ok(element.querySelector('[role="dialog"][aria-label="投屏参数面板"]'));
+    assert.equal(element.querySelector('aside[aria-label="当前设备"] [data-tools-open]'), null);
+    assert.equal(element.querySelector('canvas'), canvas);
+    await act(async () => paramsButton.click());
     assert.equal(capabilitiesButton.disabled, false);
-    const directoryButton = element.querySelector<HTMLButtonElement>('button[aria-label="设备目录"]');
+    const switchButton = element.querySelector<HTMLButtonElement>('aside button[aria-label="切换设备"]');
     const dialog = element.querySelector('dialog');
-    assert.ok(directoryButton && dialog); assert.equal(dialog.open, false);
+    assert.ok(switchButton && dialog); assert.equal(dialog.open, false);
     const requests = [...f.requests];
-    await act(async () => directoryButton.click());
-    assert.equal(dialog.open, true);
-    assert.ok(dialog.querySelector('button[role="radio"], input[type="radio"]'));
+    await act(async () => switchButton.click());
+    assert.equal(dialog.open, false);
+    assert.equal(switchButton.getAttribute('aria-expanded'), 'true');
+    assert.ok(element.querySelector('input[aria-label="筛选切换设备"]'));
     assert.equal(element.querySelector('canvas'), canvas);
     assert.deepEqual(f.requests, requests);
-    await act(async () => { dialog.dispatchEvent(new browser.window.Event('cancel', { cancelable: true })); });
+    await act(async () => switchButton.click());
+    assert.equal(switchButton.getAttribute('aria-expanded'), 'false');
     assert.equal(dialog.open, false);
     assert.equal(element.querySelector('canvas'), canvas);
+    await act(async () => { more.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    const connectButton = [...browser.window.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === '连接设备');
+    assert.ok(connectButton);
     await act(async () => connectButton.click());
     assert.ok(element.querySelector('[data-product-section="devices-connect"]'), '连接工具必须打开真实业务表单而不是目录');
     assert.equal(element.querySelectorAll('dialog[open]').length, 1);
-    assert.equal(dialog.open, false);
+    assert.equal(dialog.open, true);
     const closeConnection = element.querySelector<HTMLButtonElement>('button[aria-label="关闭连接与断开设备"]');
     assert.ok(closeConnection);
     await act(async () => closeConnection.click());
@@ -546,7 +1042,7 @@ test('设备业务根视图接回竖工具和显式目录，公开子挂载不�
     assert.equal(element.querySelectorAll('dialog[open]').length, 1);
     await act(async () => ui.setVisible(DEVICE_WORKBENCH_INSTANCE_ID, false));
     assert.equal(element.querySelectorAll('dialog[open]').length, 0);
-    assert.ok(element.querySelector('[data-device-view="screen"][hidden]'));
+    assert.equal(ui.snapshot().instances.find((item) => item.provider?.pluginId === DEVICE_SCREEN_VIEW.pluginId)?.visible, false);
     assert.ok(f.requests.every((request) => request.method === 'GET'));
     for (const label of ['添加功能', '编辑布局', '停靠方式']) assert.equal(element.textContent?.includes(label), false);
   } finally {

@@ -20,7 +20,7 @@ export function WorkbenchTools(props: {
     setOwned({ context, operations });
     return () => { controller.abort(); operations.dispose(); };
   }, [props.context]);
-  return owned ? <LoadedTools {...props} owned={owned} /> : <p className="p-5 text-xs text-[#596479]">正在读取公开能力目录</p>;
+  return owned ? <LoadedTools {...props} owned={owned} /> : <p className="p-5 text-xs text-muted-foreground">正在读取公开能力目录</p>;
 }
 function LoadedTools({ kind, owned, provider, reference, onShowPane }: {
   readonly kind: 'connection' | 'capabilities'; readonly owned: { context: HostContext; operations: OperationSource };
@@ -41,7 +41,7 @@ function LoadedTools({ kind, owned, provider, reference, onShowPane }: {
   return <div className="@container/device-tools min-h-0 min-w-0">
     {kind === 'connection'
       ? <DeviceConnections context={owned.context} operations={owned.operations} initialProvider={provider} onRefresh={refresh} />
-      : <><button type="button" onClick={refresh} className="ml-5 mt-4 text-xs text-[#6C4CF5]">刷新能力目录</button>
+      : <><button type="button" onClick={refresh} className="ml-5 mt-4 text-xs text-primary">刷新能力目录</button>
         <DeviceCapabilities context={owned.context} operations={owned.operations} reference={reference} onShowPane={onShowPane} /></>}
   </div>;
 }

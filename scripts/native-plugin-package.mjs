@@ -1,6 +1,9 @@
 import { execFile } from 'node:child_process';
+import { availableParallelism } from 'node:os';
 import { promisify } from 'node:util';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { buildDirectory, withBuildDirectory } from './build-directory.mjs';
+import { ordinaryDirectory, publishBuildFiles, removeBuildTree } from './release-build-safety.mjs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inside, readJson, regularFile } from '../cli/src/paths.mjs';
@@ -18,12 +21,13 @@ import {
   loadNativePluginSource,
 } from './native-plugin-source.mjs';
 import { copyNativePluginAssets } from './native-plugin-assets.mjs';
+import { measureFile } from './plugin-releases/io.mjs';
 
 const execute = promisify(execFile);
 const defaultRoot = fileURLToPath(new URL('../', import.meta.url));
 
 async function loadPlans(backend, selected, options) {
-  const output = await execute(
+  const output = await options.execute(
     'cargo',
     ['metadata', '--format-version', '1', '--no-deps'],
     options,
@@ -52,25 +56,29 @@ async function loadPlans(backend, selected, options) {
   return { metadata, plans: selectPluginPlans(plans, selected) };
 }
 
-async function compilePlugins(plans, metadata, options) {
-  const compiler = await execute('rustc', ['-vV'], options);
+async function compilePlugins(plans, metadata, options, runtimeDirectory) {
+  // 完整打包复用同一轮宿主产物。单独打包插件时仍由 Cargo 提供校验器。
+  const validator = runtimeDirectory === undefined
+    ? undefined
+    : await regularFile(runtimeDirectory, 'win32-x64/validate-plugin.exe');
+  const compiler = await options.execute('rustc', ['-vV'], options);
   const host = verifyNativeHost(compiler.stdout.match(/^host: (.+)$/m)?.[1]?.trim() || '');
   const args = [
     'build',
     '--locked',
     '--release',
     '--bins',
-    '-j',
-    '1',
     '--target',
     host,
+    '--target-dir',
+    options.env.CARGO_TARGET_DIR,
     '--message-format=json-render-diagnostics',
-    '-p',
-    'apk-server',
   ];
+  if (!validator) args.push('-p', 'apk-server');
   for (const plan of plans) args.push('-p', plan.crate);
-  const build = await execute('cargo', args, { ...options, timeout: 1800000 });
-  if (build.stderr) process.stderr.write(build.stderr);
+  const building = options.execute('cargo', args, { ...options, timeout: 3600000 });
+  building.child?.stderr?.pipe(process.stderr, { end: false });
+  const build = await building;
   const artifacts = build.stdout
     .trim()
     .split(/\r?\n/)
@@ -90,6 +98,7 @@ async function compilePlugins(plans, metadata, options) {
       throw new Error('Cargo 没有返回目标目录内的原生入口');
     return regularFile(dirname(entry.executable), basename(entry.executable));
   }
+  if (validator) return { validator, binary };
   const server = metadata.packages.find(
     (pkg) => pkg.name === 'apk-server' && metadata.workspace_members.includes(pkg.id),
   );
@@ -132,21 +141,28 @@ async function packOne(plan, temporary, destination, compiled, options, cliVersi
   const manifest = await materializeManifest(directory, directory);
   const checkPath = join(temporary, `${plan.id}.validate.json`);
   await writeFile(checkPath, JSON.stringify(manifest));
-  await execute(compiled.validator, [checkPath], { ...options, timeout: 15000, maxBuffer: 65536 });
+  await options.execute(compiled.validator, [checkPath], {
+    ...options,
+    timeout: 15000,
+    maxBuffer: 65536,
+  });
   const npm = npmCommand(options.env);
-  const output = await execute(
+  const output = await options.execute(
     npm.command,
     [...npm.prefix, 'pack', '--ignore-scripts', '--json', '--pack-destination', destination],
     { ...options, cwd: directory },
   );
   const packed = JSON.parse(output.stdout);
   if (
+    !Array.isArray(packed) ||
     packed.length !== 1 ||
     packed[0].name !== plan.packageJson.name ||
     packed[0].version !== plan.packageJson.version
   )
     throw new Error('npm 打包结果与插件计划不一致');
   const archive = await regularFile(destination, packed[0].filename);
+  if ((await measureFile(archive)).size !== packed[0].size)
+    throw new Error('原生插件归档实际大小与npm报告不符');
   return {
     id: plan.id,
     name: packed[0].name,
@@ -156,41 +172,86 @@ async function packOne(plan, temporary, destination, compiled, options, cliVersi
   };
 }
 
-export async function packNativePlugins({
-  root = defaultRoot,
-  destination = join(root, 'artifacts'),
-  selected = [],
-  signal,
-} = {}) {
+export async function packNativePlugins(
+  {
+    root = defaultRoot,
+    destination = join(root, 'artifacts'),
+    selected = [],
+    runtimeDirectory,
+    signal,
+    stagingRoot = join(root, 'artifacts/native-plugin-staging'),
+  } = {},
+  dependencies = {},
+) {
   root = resolve(root);
   destination = resolve(destination);
-  const backend = join(root, 'backend');
-  const cliVersion = (await readJson(join(root, 'package.json'))).version;
-  const environment = { ...process.env };
-  delete environment.APK_API_TOKEN;
-  const options = {
-    cwd: backend,
-    env: environment,
-    windowsHide: true,
-    timeout: 120000,
-    maxBuffer: 16 * 1024 * 1024,
-    signal,
-  };
-  const { metadata, plans } = await loadPlans(backend, selected, options);
-  const compiled = await compilePlugins(plans, metadata, options);
-  const stagingRoot = join(root, '.runtime-staging');
-  await mkdir(stagingRoot, { recursive: true });
-  await mkdir(destination, { recursive: true });
-  const temporary = await mkdtemp(join(stagingRoot, 'plugin-pack-'));
-  try {
-    const results = [];
-    for (const plan of plans)
-      results.push(await packOne(plan, temporary, destination, compiled, options, cliVersion));
-    return results;
-  } finally {
-    // 仅清理本次创建的暂存目录，发布的 tgz 和其他构建目录继续保留。
-    if (!inside(stagingRoot, temporary) || temporary === stagingRoot)
-      throw new Error('插件打包清理路径越界');
-    await rm(temporary, { recursive: true, force: true });
-  }
+  stagingRoot = resolve(stagingRoot);
+  const outputLock =
+    destination === join(root, 'artifacts')
+      ? join(root, 'artifacts/build-cache/native-output')
+      : destination;
+  return withBuildDirectory(root, stagingRoot, () =>
+    withBuildDirectory(root, outputLock, async () => {
+      if (destination !== join(root, 'artifacts')) await buildDirectory(root, destination);
+      else await ordinaryDirectory(root, destination);
+      if (
+        inside(stagingRoot, destination) ||
+        (inside(destination, stagingRoot) && destination !== join(root, 'artifacts'))
+      )
+        throw new Error('原生插件目标与暂存不能重叠');
+      const backend = join(root, 'backend');
+      const cliVersion = (await readJson(join(root, 'package.json'))).version;
+      const environment = { ...process.env };
+      const cargoTarget = await buildDirectory(root, join(root, 'artifacts/build-cache/backend'));
+      environment.CARGO_TARGET_DIR = cargoTarget;
+      environment.CARGO_INCREMENTAL = '0';
+      environment.CARGO_BUILD_JOBS ||= String(Math.min(4, availableParallelism()));
+      environment.npm_config_cache = await buildDirectory(root, join(root, 'artifacts/npm-cache'));
+      delete environment.APK_API_TOKEN;
+      const options = {
+        cwd: backend,
+        env: environment,
+        windowsHide: true,
+        timeout: 120000,
+        maxBuffer: 16 * 1024 * 1024,
+        signal,
+        execute: dependencies.execute ?? execute,
+      };
+      return withBuildDirectory(root, cargoTarget, async () => {
+        const { metadata, plans } = await loadPlans(backend, selected, options);
+        if (resolve(metadata.target_directory) !== cargoTarget)
+          throw new Error('Cargo 目标目录与发行缓存不一致');
+        const compiled = await compilePlugins(plans, metadata, options, runtimeDirectory);
+        const temporary = join(stagingRoot, 'plugin-pack');
+        const archives = join(stagingRoot, 'archives');
+        const previous = await buildDirectory(root, join(stagingRoot, 'previous-files'));
+        if ((await readdir(previous)).length) throw new Error('原生插件备份尚未恢复');
+        for (const directory of [temporary, archives]) {
+          await removeBuildTree(root, directory);
+          await mkdir(directory);
+        }
+        try {
+          const results = [];
+          for (const plan of plans)
+            results.push(await packOne(plan, temporary, archives, compiled, options, cliVersion));
+          await publishBuildFiles(
+            root,
+            stagingRoot,
+            destination,
+            results.map((item) => basename(item.archive)),
+          );
+          return results.map((item) => ({
+            ...item,
+            archive: join(destination, basename(item.archive)),
+          }));
+        } finally {
+          // 仅清理本次创建的暂存目录，发布的 tgz 和其他构建目录继续保留。
+          if (!inside(stagingRoot, temporary) || temporary === stagingRoot)
+            throw new Error('插件打包清理路径越界');
+          await removeBuildTree(root, temporary);
+          await removeBuildTree(root, archives);
+        }
+      });
+    }),
+  );
 }

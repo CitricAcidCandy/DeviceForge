@@ -2,15 +2,15 @@ use super::{
     checked,
     device::Device,
     device_messages::{Decoder, DeviceMessage},
-    model::Open,
+    model::{Control, Open},
     ownership::{Command, Ownership, View},
     pressed_inputs::PressedInputs,
 };
 use crate::config::Config;
 use deviceforge_plugin_runtime::InvocationContext;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpStream,
+    io::{AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    net::{TcpStream, tcp::OwnedWriteHalf},
 };
 
 pub(crate) struct OwnedControl<'a> {
@@ -18,6 +18,7 @@ pub(crate) struct OwnedControl<'a> {
     ownership: Ownership,
     device: Option<Device>,
     socket: Option<TcpStream>,
+    video_control: Option<OwnedWriteHalf>,
     decoder: Decoder,
     parameters: Open,
     pressed: PressedInputs,
@@ -43,6 +44,7 @@ impl<'a> OwnedControl<'a> {
             ownership,
             device: None,
             socket: None,
+            video_control: None,
             decoder: Decoder::new(),
             parameters,
             pressed: PressedInputs::new(),
@@ -96,6 +98,21 @@ impl<'a> OwnedControl<'a> {
         Ok(guard.view())
     }
 
+    pub(crate) fn bind_video(&mut self, writer: OwnedWriteHalf) {
+        self.video_control = Some(writer);
+    }
+
+    pub(crate) async fn reset_video(&mut self, context: &InvocationContext) -> Result<(), String> {
+        let writer = self.video_control.as_mut().ok_or("视频控制连接未就绪")?;
+        checked(context, async {
+            writer
+                .write_all(&Control::ResetVideo {}.encode()?)
+                .await
+                .map_err(|_| "设备视频重置失败".to_owned())
+        })
+        .await
+    }
+
     pub(crate) async fn send(
         &mut self,
         bytes: &[u8],
@@ -109,8 +126,15 @@ impl<'a> OwnedControl<'a> {
         let Some(socket) = self.socket.as_mut() else {
             return Ok(());
         };
+        let writer: &mut (dyn AsyncWrite + Send + Unpin) = if uses_video_coordinates(bytes) {
+            self.video_control
+                .as_mut()
+                .ok_or("触摸需要当前视频控制连接")?
+        } else {
+            socket
+        };
         checked(context, async {
-            tokio::time::timeout(std::time::Duration::from_secs(1), socket.write_all(bytes))
+            tokio::time::timeout(std::time::Duration::from_secs(1), writer.write_all(bytes))
                 .await
                 .map_err(|_| "设备控制写入超时")?
                 .map_err(|_| "设备控制连接已断开".to_owned())
@@ -143,25 +167,43 @@ impl<'a> OwnedControl<'a> {
         self.parameters.clipboard_autosync
     }
 
+    async fn release_inputs(&mut self) -> bool {
+        if self.pressed.is_empty() {
+            return true;
+        }
+        let mut touches = Vec::new();
+        let mut keys = Vec::new();
+        for message in self.pressed.release() {
+            if uses_video_coordinates(&message) {
+                touches.extend(message);
+            } else {
+                keys.extend(message);
+            }
+        }
+        let (touches_released, keys_released) = tokio::join!(
+            release_to(self.video_control.as_mut(), &touches),
+            release_to(self.socket.as_mut(), &keys),
+        );
+        let released = touches_released && keys_released;
+        if !released && let Some(device) = self.device.as_mut() {
+            device.unresolved = true;
+        }
+        released
+    }
+
+    pub(crate) async fn detach_video(&mut self) -> bool {
+        let released = self.release_inputs().await;
+        self.video_control = None;
+        released
+    }
+
     async fn stop(&mut self) -> bool {
-        let released = if let Some(socket) = self.socket.as_mut() {
-            let bytes: Vec<u8> = self.pressed.release().into_iter().flatten().collect();
-            tokio::time::timeout(std::time::Duration::from_secs(1), socket.write_all(&bytes))
-                .await
-                .is_ok_and(|result| result.is_ok())
-        } else {
-            let released = self.pressed.is_empty();
-            self.pressed.clear();
-            released
-        };
+        let released = self.release_inputs().await;
         self.socket = None;
         self.decoder = Decoder::new();
         let Some(device) = self.device.as_mut() else {
             return released;
         };
-        if !released {
-            device.unresolved = true;
-        }
         if !device.cleanup(self.config, &self.parameters).await || !released {
             return false;
         }
@@ -171,6 +213,23 @@ impl<'a> OwnedControl<'a> {
 
     pub(crate) async fn close(&mut self) -> bool {
         let clean = self.stop().await;
+        self.video_control = None;
         self.ownership.unregister(clean).await.is_ok() && clean
     }
+}
+
+fn uses_video_coordinates(bytes: &[u8]) -> bool {
+    bytes.first() == Some(&Control::INJECT_TOUCH_EVENT)
+}
+
+async fn release_to(writer: Option<&mut (impl AsyncWrite + Unpin)>, bytes: &[u8]) -> bool {
+    if bytes.is_empty() {
+        return true;
+    }
+    let Some(writer) = writer else {
+        return false;
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(1), writer.write_all(bytes))
+        .await
+        .is_ok_and(|result| result.is_ok())
 }

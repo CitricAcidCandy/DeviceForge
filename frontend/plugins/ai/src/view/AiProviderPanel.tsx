@@ -2,24 +2,16 @@ import { hostUi } from '@deviceforge/plugin-sdk';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useDraftState } from './use-draft-state.ts';
 import { SlidersHorizontalIcon } from 'lucide-react';
-const { EmptyState, JsonResult } = hostUi();
+const { JsonResult } = hostUi();
 import { ErrorNotice, ActionFeedback } from '@deviceforge/business-kit/react';
 import { useAction, useSnapshot } from '@deviceforge/business-kit/react';
 import { useOperationAvailable } from '@deviceforge/business-kit/react';
-const cn: ReturnType<typeof hostUi>['cn'] = (...inputs) => hostUi().cn(...inputs);
 import type { AiServices } from '../services.ts';
+import type { AiMode, AiModeAvailability } from '../model/mode-availability.ts';
 import { SessionList } from './SessionList.tsx';
 import { PromptComposer } from './PromptComposer.tsx';
-import { AiSettingsSheet } from './AiSettingsSheet.tsx';
-const itemNames: Readonly<Record<string, string>> = {
-  agent_message: '回答',
-  reasoning: '推理摘要',
-  command_execution: '命令执行',
-  file_change: '文件改动',
-  mcp_tool_call: 'MCP 调用',
-  web_search: '搜索',
-  todo_list: '任务计划',
-};
+import { AiSettingsSheet, modeLabels } from './AiSettingsSheet.tsx';
+import { AssistantOutput } from './AssistantOutput.tsx';
 
 /**
  * AI 助手主面板：左侧会话栏、中间会话流、设置收进右侧抽屉。
@@ -31,15 +23,18 @@ export function AiProviderPanel({
   onProviderChange,
   instanceId,
   visible,
+  modes,
 }: {
   services: AiServices;
   provider: 'sdk' | 'cli';
   instanceId: string;
   visible: boolean;
+  modes: Readonly<Record<AiMode, AiModeAvailability>>;
   onProviderChange: (value: 'sdk' | 'cli') => void;
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
+  const settingsOrigin = useRef<HTMLButtonElement | null>(null);
   const visibleRef = useRef(visible);
   useLayoutEffect(() => {
     visibleRef.current = visible;
@@ -79,23 +74,29 @@ export function AiProviderPanel({
   const answerText = streamText || answer?.text || '';
   const items = mode === 'stream' ? current.stream.items : [];
   const threadLabel = thread || project || '新会话';
-  const statusLabel = liveSession
-    ? '运行中'
-    : answerText
-      ? '已完成'
-      : current.session
-        ? String(current.session.status)
-        : '待发送';
-  const statusTone = liveSession
-    ? 'text-[color:var(--primary)]'
-    : answerText
-      ? 'text-[color:var(--success)]'
-      : 'text-[color:var(--text-faint)]';
+  const running = liveSession || turn.pending;
+  const failed = Boolean(current.terminalError || turn.error);
+  const empty = !answerText && !items.length && !lastPrompt && !running && !failed;
+  const statusLabel = failed ? '失败' : running ? '运行中' : answerText ? '已完成' : current.session ? '已结束' : '待发送';
+  const statusTone = failed ? 'text-destructive' : running ? 'text-warning' : answerText ? 'text-success' : 'text-studio-legend';
+
+  function openSettings(button: HTMLButtonElement) {
+    if (!visible) return;
+    settingsOrigin.current = button;
+    setSettingsOpen(true);
+  }
+
+  function resume() {
+    void action.run((signal) => stream.resume(
+      resumeId, { project_id: project, ...(thread ? { thread_id: thread } : {}) }, signal,
+    ));
+  }
 
   async function refresh(signal: AbortSignal) {
     await services.operations.list(signal);
-    if (provider === 'sdk') await services.sdk.refreshOperations(signal);
     await stream.refreshDefinitions(signal);
+    if (provider === 'sdk' && services.operations.snapshot().result?.data.some((item) => item.id.startsWith('plugin.ai-sdk.')))
+      await services.sdk.refreshOperations(signal);
     return stream.refreshRecords(signal);
   }
   async function submit(signal: AbortSignal) {
@@ -163,130 +164,66 @@ export function AiProviderPanel({
         : mode === 'assistant'
           ? '运行编排助手'
           : '发起线程续聊';
-  const canSubmit =
-    Boolean(project) &&
-    Boolean(prompt.trim()) &&
-    !busy &&
-    (mode === 'stream' ? streamAvailable && !liveSession : canSubmitJob);
+  const available = mode === 'stream' ? modes[provider].canStream && streamAvailable : modes[provider].canRun && canSubmitJob;
+  const canSubmit = Boolean(project && prompt.trim()) && !busy && available && !(mode === 'stream' && liveSession);
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden @min-[800px]/ai:flex-row">
       <SessionList
         items={current.records}
         selectedId={resumeId}
         onSelect={setResumeId}
         onCreate={resetConversation}
+        onResume={resume}
+        canResume={Boolean(project) && !busy}
       />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-[color:var(--card)]">
-        <header className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-3 px-4 pb-3.5 pt-4 @lg/ai:px-7">
-          <h1 className="min-w-0 truncate text-[17px] font-semibold text-[color:var(--text-strong)]">
-            {threadLabel}
-          </h1>
+      <div className="@container/chat flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+        <header className="flex h-16 min-w-0 shrink-0 items-center gap-3 border-b border-hairline px-studio-compact @min-[640px]/chat:px-studio-gutter">
+          <div className="min-w-0 flex-1">
+            <h1 title={threadLabel} className="truncate text-studio-section font-semibold">{threadLabel}</h1>
+            <div className="truncate text-studio-meta text-studio-legend">
+              Codex {provider.toUpperCase()} · {modeLabels[mode]}
+            </div>
+          </div>
           <div className="flex shrink-0 items-center gap-2">
-            <span
-              className={cn(
-                'flex h-6 items-center gap-1.5 rounded-[5px] bg-[color:var(--accent)] px-2 text-[11px] font-medium',
-                statusTone,
-              )}
-            >
-              <span
-                className={cn(
-                  'size-1.5 rounded-full',
-                  liveSession
-                    ? 'bg-[color:var(--primary)]'
-                    : answerText
-                      ? 'bg-[color:var(--success)]'
-                      : 'bg-[color:var(--text-ghost)]',
-                )}
-                aria-hidden="true"
-              />
-              {statusLabel}
-            </span>
+            <span className={`text-studio-note ${statusTone}`} role="status">{statusLabel}</span>
             <button
               ref={settingsButton}
               type="button"
               disabled={!visible}
-              onClick={() => { if (visible) setSettingsOpen(true); }}
+              onClick={(event) => openSettings(event.currentTarget)}
               aria-label="打开对话设置"
-              className="flex size-7 items-center justify-center rounded-[5px] bg-[color:var(--surface-sunken)] text-[color:var(--text-body)] transition-colors hover:bg-[color:var(--surface-hover)]"
+              title="对话设置"
+              className="flex size-10 items-center justify-center rounded-lg hover:bg-studio-action-soft"
             >
-              <SlidersHorizontalIcon className="size-3.5" aria-hidden="true" />
+              <SlidersHorizontalIcon className="size-4" aria-hidden="true" />
             </button>
           </div>
         </header>
-        <div className="h-px shrink-0 bg-[color:var(--hairline)]" aria-hidden="true" />
 
         <div
-          className="flex min-h-[160px] min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 @lg/ai:px-7"
+          className="min-h-[160px] min-w-0 flex-1 overflow-y-auto px-studio-compact py-5 @min-[640px]/chat:px-studio-gutter"
           role="log"
           aria-label={`${provider} 助手回答`}
         >
-          {lastPrompt && (
-            <div className="flex min-w-0 justify-end">
-              <p className="min-w-0 max-w-[min(36rem,100%)] wrap-anywhere whitespace-pre-wrap rounded-[10px] bg-[color:var(--surface-sunken)] px-3.5 py-2.5 text-[14px] leading-[1.6] text-[color:var(--text-strong)]">
+          <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-5">
+            {lastPrompt && (
+              <p className="min-w-0 max-w-[90%] self-end rounded-studio wrap-anywhere whitespace-pre-wrap bg-studio-action-soft px-4 py-3 text-studio-label @min-[640px]/chat:max-w-[75%]">
                 {lastPrompt}
               </p>
-            </div>
-          )}
-          {answerText ? (
-            <div className="flex min-w-0 flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <span
-                  className={cn(
-                    'size-1.5 rounded-full',
-                    liveSession ? 'bg-[color:var(--primary)]' : 'bg-[color:var(--success)]',
-                  )}
-                  aria-hidden="true"
-                />
-                <span className="font-mono text-[11px] font-medium tracking-[0.06em] text-[color:var(--text-faint)]">
-                  {provider === 'sdk' ? 'CODEX SDK' : 'CODEX CLI'}
-                </span>
-                <span className="font-mono text-[11px] text-[color:var(--text-ghost)]">
-                  {statusLabel}
-                </span>
+            )}
+            {answerText || items.length ? (
+              <AssistantOutput text={answerText} items={items} />
+            ) : empty ? (
+              <div className="m-auto flex flex-col items-center gap-3">
+                <p className="text-studio-label text-studio-legend">还没有对话</p>
+                {!project && <button type="button" disabled={!visible} onClick={(event) => openSettings(event.currentTarget)}
+                  className="min-h-10 rounded-lg bg-primary px-4 text-studio-action font-medium text-primary-foreground hover:opacity-90">
+                  填写项目 ID
+                </button>}
               </div>
-              <p className="wrap-anywhere whitespace-pre-wrap text-[14px] leading-[1.75] text-[color:var(--text-body)]">
-                {answerText}
-              </p>
-              {items.length > 0 && (
-                <div className="flex flex-col gap-1 pt-1">
-                  {items.map((item) => (
-                    <div
-                      key={item.item.id}
-                      className="flex items-center justify-between gap-3 rounded-[6px] bg-[color:var(--accent)] px-2.5 py-2"
-                    >
-                      <span className="truncate font-mono text-[12px] text-[color:var(--primary)]">
-                        {itemNames[item.item.type] ?? item.item.type} · {item.item.text}
-                      </span>
-                      <span
-                        className={cn(
-                          'shrink-0 font-mono text-[11px]',
-                          item.item.status === 'failed'
-                            ? 'text-[color:var(--destructive)]'
-                            : item.item.status === 'completed'
-                              ? 'text-[color:var(--success)]'
-                              : 'text-[color:var(--warning)]',
-                        )}
-                      >
-                        {item.item.status === 'completed'
-                          ? '完成'
-                          : item.item.status === 'failed'
-                            ? '失败'
-                            : '进行中'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : items.length === 0 ? (
-            <div className="flex min-h-[12rem] flex-1 items-center justify-center">
-              <EmptyState
-                title="还没有对话"
-                description="在下面描述要完成的任务，或用右侧对话设置调整连接方式。"
-              />
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </div>
 
         <PromptComposer
@@ -294,10 +231,11 @@ export function AiProviderPanel({
           value={prompt}
           placeholder="描述要完成的任务…"
           submitLabel={submitLabel}
-          pending={busy}
+          pending={turn.pending}
           canSubmit={canSubmit}
           canCancel={liveSession && !action.pending}
-          sessionLabel={`${current.session?.id ?? '未建立会话'} · ${current.session?.status ?? '待发送'}`}
+          sessionLabel={current.session?.id ?? ''}
+          hint={!project ? (empty ? '' : '请在对话设置中填写项目 ID') : !available && !busy ? '当前执行方式不可用，请刷新目录或切换方式' : ''}
           actions={[
             {
               label: '检查配置',
@@ -330,26 +268,23 @@ export function AiProviderPanel({
               disabled: busy,
               onClick: () => void action.run(refresh),
             },
-            {
-              label: '新建会话',
-              disabled: busy,
-              onClick: resetConversation,
-            },
           ]}
           onChange={setPrompt}
           onSubmit={() => void turn.run(submit)}
           onCancel={() => void action.run((signal) => stream.cancel(signal))}
         />
 
-        <div className="min-w-0 shrink-0 px-4 pb-3 @lg/ai:px-7">
-          <ErrorNotice error={current.terminalError} />
-          <ActionFeedback {...turn} />
-          <ActionFeedback {...action} />
-          <details className="text-[12px] text-[color:var(--text-ghost)]">
-            <summary className="cursor-pointer">原始结果</summary>
-            <JsonResult value={turn.result} />
-            <JsonResult value={action.result} />
-          </details>
+        <div className="min-w-0 shrink-0 px-studio-compact pb-3 @min-[640px]/chat:px-studio-gutter">
+          <div className="mx-auto max-w-3xl">
+            <ErrorNotice error={current.terminalError} />
+            <ActionFeedback {...turn} />
+            <ActionFeedback {...action} />
+            <details hidden={!turn.result && !action.result} className="max-h-60 overflow-auto text-studio-note text-studio-legend">
+              <summary className="cursor-pointer py-1.5">原始结果</summary>
+              <JsonResult value={turn.result} />
+              <JsonResult value={action.result} />
+            </details>
+          </div>
         </div>
       </div>
 
@@ -357,11 +292,13 @@ export function AiProviderPanel({
         open={visible && settingsOpen}
         onOpenChange={(open) => { if (!open || visible) setSettingsOpen(open); }}
         onReturnFocus={() => {
-          const button = settingsButton.current;
+          const button = settingsOrigin.current?.isConnected ? settingsOrigin.current : settingsButton.current;
+          settingsOrigin.current = null;
           // 隐藏或卸载的旧入口不能夺走其他页面、实例的焦点。
           if (visibleRef.current && button?.isConnected && !button.closest('[hidden], [inert]')) button.focus();
         }}
         provider={provider}
+        modes={modes}
         onProviderChange={(next) => {
           setSettingsOpen(false);
           onProviderChange(next);
@@ -459,15 +396,7 @@ export function AiProviderPanel({
             return result;
           })
         }
-        onResume={() =>
-          void action.run((signal) =>
-            stream.resume(
-              resumeId,
-              { project_id: project, ...(thread ? { thread_id: thread } : {}) },
-              signal,
-            ),
-          )
-        }
+        onResume={resume}
         onQuerySession={() => void action.run((signal) => stream.query(signal))}
         hasSession={Boolean(current.session)}
       />

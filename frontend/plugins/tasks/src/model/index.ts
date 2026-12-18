@@ -110,7 +110,7 @@ export function createTasksModel(context: HostContext) {
       active(signal);
       return { data: decodeEvents(response.data, id, response.logId), logId: response.logId };
     },
-    async search(query: string, order: LogOrder, caller: AbortSignal): Promise<HostResult<TaskLookup>> {
+    async search(query: string, order: LogOrder, caller: AbortSignal, onLogs?: (records: TaskLookup) => void): Promise<HostResult<TaskLookup>> {
       const text = query.trim();
       if (!text || new TextEncoder().encode(text).length > 128 || /\p{Cc}/u.test(text))
         throw new HostError('protocol', 'invalid_input', '请填写 1 至 128 字节的搜索词或完整编号');
@@ -133,6 +133,7 @@ export function createTasksModel(context: HostContext) {
       const logs = decodeLogs(response.data, response.logId);
       if (byId ? logs.log_id?.toLowerCase() !== text.toLowerCase() : logs.log_id !== null)
         invalid('服务返回的日志编号与查询不一致', response.logId);
+      if (logs.job_ids.length) onLogs?.({ query: text, logs, jobs: [], missingJobIds: [] });
       const jobs: HistoricalJob[] = [];
       const missingJobIds: string[] = [];
       for (let offset = 0; offset < logs.job_ids.length; offset += 4) {

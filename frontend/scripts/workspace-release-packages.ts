@@ -6,10 +6,11 @@ import {
   hash, inside, object, readObject, unpackPublicPackage,
 } from './workspace-release-inputs.ts';
 import type { PublicReleasePackage, ReleaseProject } from './workspace-release-inputs.ts';
-import { archiveInstalledSdkPackage } from './installed-sdk-package.ts';
+import { archiveWorkspaceSdkPackage } from './workspace-build-tool.ts';
 import type { InstalledSdkName } from './installed-sdk-package.ts';
 import { sdkBrowserPackage } from './sdk-repository.ts';
 import { packagePluginManifest } from './package-plugin-manifest.ts';
+import { installedReleaseImports } from './workspace-installed-imports.ts';
 
 export interface PreparedReleasePackages {
   readonly packages: readonly PublicReleasePackage[];
@@ -74,6 +75,7 @@ export async function prepareReleasePackages(
   const packages = new Map<string, PublicReleasePackage>();
   const sources = createReleasePackageSources();
   const building = new Set<string>();
+  const importProjects = new Map<string, { readonly root: string; readonly metadata: Readonly<Record<string, unknown>> }>(projects.map((project) => [project.root, project]));
   const archiveRoot = join(output, 'development-packages');
   const extractRoot = join(output, 'public-packages');
   await mkdir(archiveRoot, { recursive: true });
@@ -93,7 +95,7 @@ export async function prepareReleasePackages(
   }
   // 只有平台 SDK、生成契约和纯清单规则属于启动工具依赖；业务依赖从工程声明递归取得。
   for (const name of ['sdk', 'contracts'] as const) {
-    const installed = await archiveInstalledSdkPackage(installedFrontend, name, join(output, 'installed-package-archives'));
+    const installed = await archiveWorkspaceSdkPackage(installedFrontend, name);
     sources.register(installed.name, { kind: 'archive', path: await realpath(installed.archive), sha256: installed.sha256 });
     await addArchive(installed.archive, installed.name);
   }
@@ -119,7 +121,7 @@ export async function prepareReleasePackages(
           throw new Error(`公开依赖版本与已安装包不一致：${name}`);
         }
         if (!packages.has(name)) {
-          const issued = await archiveInstalledSdkPackage(installedFrontend, platform, join(output, 'installed-package-archives'));
+          const issued = await archiveWorkspaceSdkPackage(installedFrontend, platform);
           sources.register(name, { kind: 'archive', path: await realpath(issued.archive), sha256: issued.sha256 });
           await addArchive(issued.archive, name);
         }
@@ -153,6 +155,7 @@ export async function prepareReleasePackages(
         throw new Error('业务开发库必须是独立插件工程，不得从宿主私有目录发行');
       const dependency = await readObject(join(target, 'package.json'));
       if (dependency.name !== name) throw new Error('本地独立库身份与依赖不一致');
+      if (!importProjects.has(target)) importProjects.set(target, { root: target, metadata: dependency });
       sources.register(name, { kind: 'project', path, sha256: hash(await readFile(join(path, 'package.json'))) });
       if (packages.has(name)) continue;
       building.add(name);
@@ -176,5 +179,6 @@ export async function prepareReleasePackages(
       imports[name] = path;
     }
   }
+  Object.assign(imports, await installedReleaseImports(installedFrontend, [...importProjects.values()], imports));
   return { packages: [...packages.values()], imports };
 }

@@ -2,7 +2,7 @@ import type { HostContext, WebPlugin, WorkspaceMount } from '@deviceforge/plugin
 import {
   DEFAULT_DEVICE_LAYOUT, DEVICE_DIRECTORY_VIEW_ID, DEVICE_TARGET_EVENT, DEVICE_TARGET_SERVICE,
   DEVICE_TOOLS_POINT, DEVICE_WORKBENCH_VIEW_ID, DEVICES_PLUGIN_ID, DEVICES_WORKSPACE_ID,
-  deviceIdentity, deviceTarget,
+  DEVICE_SCREEN_ACTIONS, deviceIdentity, deviceTarget,
 } from './contracts.ts';
 import { migrateDeviceAppProvider, restoreDeviceInstances, synchronizeDeviceTargets } from './model.ts';
 import { clearRetainedDeviceTools, synchronizeDeviceTools } from './tools.ts';
@@ -10,6 +10,7 @@ import { migrateDeviceWorkbenchLayout } from './workbench-layout.ts';
 import { registerDevicePage } from './page-metadata.ts';
 import { registerDeviceHeader } from './header-registration.ts';
 import { startInitialDirectoryRead } from './initial-directory.ts';
+import { createWorkbenchControls } from './workbench-controls.ts';
 
 export * from './contracts.ts';
 
@@ -49,11 +50,12 @@ export default function createDevicesPlugin(
     async activate(context) {
       const ui = context.ui;
       if (!ui) throw new Error('设备插件需要公开工作区能力');
+      const controls = createWorkbenchControls(context);
       migrateDeviceAppProvider(ui);
       ui.register({
         workspaces: [{ id: DEVICES_WORKSPACE_ID, title: '设备工作区', defaultLayout: DEFAULT_DEVICE_LAYOUT }],
         views: [
-          { id: DEVICE_DIRECTORY_VIEW_ID, title: '设备目录', provides: ['device.directory'], mount: mountDirectory },
+          { id: DEVICE_DIRECTORY_VIEW_ID, title: '选择设备', provides: ['device.directory'], mount: mountDirectory },
           {
             id: DEVICE_WORKBENCH_VIEW_ID, title: '设备工作台', provides: ['device.workbench'],
             mount: async (target, mounted, instance) => {
@@ -66,12 +68,13 @@ export default function createDevicesPlugin(
                   if (ui.snapshot().instances.some((current) => current.instanceId === child.id &&
                       current.generation === child.generation)) ui.close(child.id);
                 }
-              });
+              }, controls);
             },
           },
         ],
       });
       context.onDispose(registerDevicePage(context));
+      context.extensions?.points?.define({ ...DEVICE_SCREEN_ACTIONS, title: '设备画面操作位置', modes: ['append'] });
       context.extensions?.points?.define({
         ...DEVICE_TOOLS_POINT, title: '设备工作区工具', modes: ['append'],
         inputSchema: {
@@ -89,7 +92,7 @@ export default function createDevicesPlugin(
       context.onDispose(synchronizeDeviceTargets(context, ui));
       context.onDispose(synchronizeDeviceTools(context));
       registerTarget(context);
-      context.onDispose(registerDeviceHeader(context));
+      context.onDispose(registerDeviceHeader(context, controls));
       context.onDispose(startInitialDirectoryRead(context));
     },
   };

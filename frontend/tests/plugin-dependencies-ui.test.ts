@@ -23,8 +23,8 @@ test('真实依赖面板：空态、必需/可选补装、日志复制、canonic
       await act(async () => { dom.root.render(createElement(PluginDependencies, { client, target: { kind: 'release', id: 'example' }, name: '无依赖插件', onClose() {},
         onUpdated: async (signal) => { assert.equal(signal.aborted, false); ++syncs; } })); });
       await settled(() => dom.document.body.textContent?.includes('此插件没有声明依赖') ?? false, '空态没有展示');
-      assert.match(dom.document.body.textContent ?? '', /无需另点依赖安装/);
-      assert.equal(dom.button('安装全部缺失必需').disabled, true);
+      assert.match(dom.document.body.textContent ?? '', /需要配置.*插件配置/);
+      assert.equal(dom.button('安装必需依赖（0）').disabled, true);
       await act(async () => { dom.button('重新检测').click(); });
       await settled(() => !dom.button('重新检测').disabled, '检测没有结束');
       assert.deepEqual(posts, [{ expected_revision: 'revision-1' }]);
@@ -74,23 +74,34 @@ test('真实依赖面板：空态、必需/可选补装、日志复制、canonic
         if (init?.method === 'POST') { posts.push(JSON.parse(String(init.body))); return failed ? failure('install_failed') : success(dependencyJob()); }
         if (requestUrl(input).pathname.endsWith('/events')) return success([]);
         if (requestUrl(input).pathname.includes('/jobs/')) return success(dependencyJob());
-        return success(dependenciesView({ revision: `r${++reads}`, dependencies: [dependency(), dependency({ id: 'extra', name: '可选工具', required: false,
+        return success(dependenciesView({ revision: `r${++reads}`, dependencies: [dependency(),
+          dependency({ id: 'wrong', name: '旧工具', status: 'incompatible' }),
+          dependency({ id: 'manual', name: '指定工具', status: 'incompatible', installable: false, message: '请检查 tool_path' }),
+          dependency({ id: 'unknown', name: '外部工具', installable: false }),
+          dependency({ id: 'failed', name: '失败工具', status: 'failed' }),
+          dependency({ id: 'extra', name: '可选工具', required: false,
           status: 'incompatible', source: 'shared', version: '0.9.0', message: '版本过旧' })] }));
       } });
       let copied = '';
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(value: string) { copied = value; } } });
       await act(async () => { dom.root.render(createElement(PluginDependencies, { client, target: { kind: 'release', id: 'example' }, name: '依赖示例', onClose() {} })); });
-      await settled(() => !dom.button('安装全部缺失必需（1）').disabled, '依赖清单未载入');
+      await settled(() => !dom.button('安装必需依赖（2）').disabled, '依赖清单未载入');
+      const manual = dom.button('安装兼容版本 指定工具');
+      assert.equal(manual.disabled, true);
+      assert.match(manual.closest('li')?.textContent ?? '', /未通过校验.*未确认.*请检查 tool_path/);
+      assert.doesNotMatch(manual.closest('li')?.textContent ?? '', /无法自动安装|未发现|仅支持发现/);
+      assert.match(dom.button('安装此依赖 外部工具').closest('li')?.textContent ?? '', /无法自动安装/);
+      assert.equal(dom.button('重试安装 失败工具').disabled, false);
       assert.match(dom.document.body.textContent ?? '', /共享工具/);
       assert.match(dom.document.body.textContent ?? '', /0.9.0/);
-      await act(async () => { dom.button('安装可选依赖 可选工具').click(); });
+      await act(async () => { dom.button('安装兼容版本 可选工具').click(); });
       await settled(() => dom.document.body.textContent?.includes('日志 ID：log-error') ?? false, '缺少失败日志 ID');
       await act(async () => { dom.button('复制日志 ID').click(); });
       assert.equal(copied, 'log-error');
       failed = false;
-      await act(async () => { dom.button('安装全部缺失必需（1）').click(); });
+      await act(async () => { dom.button('安装必需依赖（2）').click(); });
       await settled(() => !dom.button('重新检测').disabled, '补救安装没有结束');
-      assert.deepEqual(posts, [{ expected_revision: 'r1', dependency_ids: ['extra'] }, { expected_revision: 'r2', dependency_ids: ['adb'] }]);
+      assert.deepEqual(posts, [{ expected_revision: 'r1', dependency_ids: ['extra'] }, { expected_revision: 'r2', dependency_ids: ['adb', 'wrong'] }]);
       assert.match(dom.document.body.textContent ?? '', /log-error/);
       await act(async () => { dom.root.render(null); });
     });
@@ -113,6 +124,84 @@ test('真实依赖面板：空态、必需/可选补装、日志复制、canonic
       await act(async () => { dom.root.render(null); });
     });
 
+    await t.test('修复计划展示冲突详情、策略标签并在二次确认后提交 repair', async () => {
+      const repairBodies: unknown[] = [];
+      let repaired = false;
+      const client = createApiClient({ baseUrl: 'http://localhost', transport: async (input, init) => {
+        const path = requestUrl(input).pathname;
+        if (init?.method === 'POST') {
+          repairBodies.push({ path, body: JSON.parse(String(init.body)) });
+          repaired = true;
+          return success(dependencyJob({ operation: 'dependency.repair' }));
+        }
+        if (path.endsWith('/events')) return success([]);
+        if (path.includes('/jobs/')) return success(dependencyJob({ operation: 'dependency.repair' }));
+        if (repaired) {
+          return success(dependenciesView({
+            revision: 'r2',
+            ready: true,
+            dependencies: [dependency({
+              id: 'scrcpy',
+              name: 'scrcpy 客户端',
+              version_requirement: '=3.3.4',
+              status: 'ready',
+              source: 'shared',
+              version: '3.3.4',
+              policy: 'auto',
+              has_user_override: true,
+              using_user_override: false,
+            })],
+            repair_plan: { issues: [], actions: [] },
+          }));
+        }
+        return success(dependenciesView({
+          revision: 'r1',
+          ready: false,
+          dependencies: [dependency({
+            id: 'scrcpy',
+            name: 'scrcpy 客户端',
+            version_requirement: '=3.3.4',
+            status: 'incompatible',
+            version: '3.3.1',
+            policy: 'pinned',
+            has_user_override: true,
+            using_user_override: false,
+            installable: false,
+            message: '版本不兼容',
+          })],
+          repair_plan: {
+            issues: [{
+              code: 'configured_version_incompatible',
+              dependency_id: 'scrcpy',
+              current_version: '3.3.1',
+              required_version: '=3.3.4',
+              message: '当前手动版本 3.3.1，要求 =3.3.4',
+            }],
+            actions: [{
+              kind: 'switch_to_managed',
+              label: '切换到托管版本（保留原配置）',
+              dependency_ids: ['scrcpy'],
+              preserve_user_config: true,
+              requires_confirmation: true,
+            }],
+          },
+        }));
+      } });
+      await act(async () => { dom.root.render(createElement(PluginDependencies, { client, target: { kind: 'release', id: 'example' }, name: '投屏修复', onClose() {} })); });
+      await settled(() => dom.document.body.textContent?.includes('切换到托管版本（保留原配置）') ?? false, '修复计划未渲染');
+      assert.match(dom.document.body.textContent ?? '', /强制指定/);
+      await act(async () => { dom.button('切换到托管版本（保留原配置）').click(); });
+      assert.equal(repairBodies.length, 0);
+      await settled(() => dom.document.body.textContent?.includes('确认执行') ?? false, '二次确认未展示');
+      await act(async () => { dom.button('确认执行').click(); });
+      await settled(() => dom.document.body.textContent?.includes('已保留原手动配置，当前运行使用托管版本') ?? false, '修复后状态未刷新');
+      assert.deepEqual(repairBodies, [{
+        path: '/api/v2/plugin-dependencies/release/example/repair',
+        body: { expected_revision: 'r1', action: 'switch_to_managed', dependency_ids: ['scrcpy'] },
+      }]);
+      await act(async () => { dom.root.render(null); });
+    });
+
     await t.test('公开任务事件展示真实阶段和字节进度，任务标识不代替可复制的当前日志 ID', async () => {
       const late = deferred<Response>();
       let polls = 0;
@@ -128,8 +217,8 @@ test('真实依赖面板：空态、必需/可选补装、日志复制、canonic
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { async writeText(value: string) { copied = value; } } });
       await act(async () => { dom.root.render(createElement(PluginDependencies, { client,
         target: { kind: 'release', id: 'example' }, name: '真实依赖进度', onClose() {} })); });
-      await settled(() => !dom.button('安装全部缺失必需（1）').disabled, '依赖清单未载入');
-      await act(async () => { dom.button('安装全部缺失必需（1）').click(); });
+      await settled(() => !dom.button('安装必需依赖（1）').disabled, '依赖清单未载入');
+      await act(async () => { dom.button('安装必需依赖（1）').click(); });
       await settled(() => dom.document.body.textContent?.includes('下载依赖 · adb') ?? false, '缺少真实任务阶段');
       const progress = dom.document.querySelector('progress');
       assert.equal(progress?.getAttribute('value'), '25');

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-export const DEFAULT_MARKETPLACE_URL = 'http://127.0.0.1:7040';
+export const DEFAULT_MARKETPLACE_URL = 'http://192.168.50.41:7040';
 
 export function validateMarketplaceUrl(value) {
   if (typeof value !== 'string' || !value.trim()) throw new Error('市场地址不能为空');

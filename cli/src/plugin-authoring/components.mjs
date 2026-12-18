@@ -4,7 +4,7 @@ import { join, relative } from 'node:path';
 import { inside, packagePath } from '../paths.mjs';
 import { componentMetadata } from './core/component.mjs';
 
-const reserved = new Set(['package.json', 'plugin.json', 'manifest.json', 'market.json', 'dependencies.json', '.deviceforge-entry.js']);
+const reserved = new Set(['package.json', 'plugin.json', 'manifest.json', 'market.json', 'dependencies.json', '.deviceforge-entry.js', '.deviceforge-contributions.json']);
 
 export async function componentMembers(base, declaration, component, dependencies, signal) {
   const directory = component.root === '.' ? base : packagePath(base, component.root);

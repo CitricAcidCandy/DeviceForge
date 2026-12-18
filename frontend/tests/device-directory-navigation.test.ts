@@ -7,16 +7,17 @@ import type {
 } from '../src/plugin-sdk/index.ts';
 import { createWorkspaceRegistry } from '../src/plugins/workspace/index.ts';
 import {
-  DEVICE_APPS_VIEW, DEVICE_DIRECTORY_VIEW_ID, DEVICE_SCREEN_VIEW, DEVICE_WORKBENCH_INSTANCE_ID,
+  DEVICE_APPS_VIEW, DEVICE_DIRECTORY_INSTANCE_ID, DEVICE_SCREEN_VIEW, DEVICE_WORKBENCH_INSTANCE_ID,
   DEVICE_WORKBENCH_VIEW_ID, DEVICES_PLUGIN_ID, DEVICES_WORKSPACE_ID, deviceTarget,
 } from '../plugins/devices/src/contracts.ts';
 import { registerCompositionStartupImports } from './composition-startup-imports.ts';
+import { createWorkbenchControls } from '../plugins/devices/src/workbench-controls.ts';
 
 const reference: DeviceRef = { providerId: 'directory_provider', generation: 'provider-1', localId: 'device-1' };
 const provider: DeviceProviderInfo = { id: reference.providerId, generation: reference.generation, version: '1.0.0',
   definition: { apiVersion: 3, platform: '测试平台', discoverOperation: 'directory_provider.discover', capabilities: [] } };
 
-async function fixture() {
+async function fixture(withSwitcher = false, initial = false, refreshProviders?: () => Promise<never>) {
   const imports = registerCompositionStartupImports();
   const browser = new JSDOM('<!doctype html><html><body><main id="root"></main></body></html>', {
     url: 'http://127.0.0.1:7031/#/devices', pretendToBeVisual: true,
@@ -45,19 +46,21 @@ async function fixture() {
   const { createRoot } = await import('react-dom/client');
   const { DeviceWorkbench } = await import('../plugins/devices/src/workbench.tsx');
   const { createWorkbenchChildren } = await import('../plugins/devices/src/workbench-children.ts');
-  const { mountDirectory } = await import('../plugins/devices/src/view.tsx');
-  const { DIRECTORY_NAVIGATION_EVENT } = await import('../plugins/devices/src/directory-navigation.ts');
   const lifetime = new AbortController(), registry = createWorkspaceRegistry();
   const access = registry.access({ pluginId: DEVICES_PLUGIN_ID, generation: 1, signal: lifetime.signal });
-  const events: HostEvent[] = [], states = new Map<string, JsonValue>();
+  const states = new Map<string, JsonValue>();
   const listeners = new Map<string, Set<(event: HostEvent) => void>>();
   const deviceListeners = new Set<(snapshot: DeviceSnapshot) => void>();
   const operationListeners = new Set<() => void>(), requests: string[] = [];
   const cleanup = new Set<Dispose>(), pendingCleanup = new Set<Promise<void>>();
   const unavailable = async (): Promise<never> => { requests.push('forbidden'); throw new Error('目录导航单元不能执行真实业务'); };
   const device = { reference, state: 'online' as const, model: '导航测试设备', capabilities: [] };
-  const snapshot: DeviceSnapshot = { providers: [provider], directories: [{ provider, devices: [device],
-    observedAt: 1000, discoveryJobId: 'fixture-history' }], selected: device, selection: reference };
+  const other = { ...device, reference: { ...reference, localId: 'device-2' }, model: '备用设备' };
+  const offline = { ...device, reference: { ...reference, localId: 'device-3' }, model: '离线设备', state: 'offline' as const };
+  let snapshot: DeviceSnapshot = { providers: [provider], directories: [{ provider, devices: withSwitcher ? [device, other, offline] : [device],
+    observedAt: 1000, discoveryJobId: 'fixture-history' }], selected: initial ? null : device, selection: initial ? null : reference };
+  const selections: (DeviceRef | null)[] = [], messages: JsonValue[] = [];
+  let failSelection = false;
   const ui: UiAccess = {
     ...access,
     async mount(instanceId, target, signal) {
@@ -91,8 +94,21 @@ async function fixture() {
     submit: unavailable, getJob: unavailable, cancelJob: unavailable, onDispose: (release) => release,
     devices: { snapshot: () => snapshot,
       subscribe(listener) { deviceListeners.add(listener); return () => { deviceListeners.delete(listener); }; },
-      select() { requests.push('select'); }, refreshProviders: unavailable, refreshDirectories: unavailable,
+      select(target) {
+        if (!withSwitcher) { requests.push('select'); return; }
+        selections.push(target);
+        if (failSelection) throw new Error('切换失败');
+        if (target) assert.deepEqual(target, other.reference);
+        snapshot = { ...snapshot, selection: target, selected: target ? other : null };
+        for (const notify of deviceListeners) notify(snapshot);
+      }, refreshProviders: refreshProviders ?? unavailable, refreshDirectories: unavailable,
       refreshProvider: unavailable, invoke: unavailable },
+    services: { catalog: () => [], diagnostics: () => [], whenAvailable: () => () => {}, callTyped: unavailable,
+      async call(ref, data) {
+        assert.deepEqual(ref, { id: 'host.message', version: '1' });
+        messages.push(data);
+        return { data: { id: 'test' }, logId: null };
+      } },
     extensions: { catalog: () => ({ components: [], modules: [], commands: [], services: [] }),
       executeCommand: unavailable, callService: unavailable,
       subscribeEvent(name, listener) {
@@ -101,7 +117,7 @@ async function fixture() {
       },
       emitEvent(name, data) {
         const event: HostEvent = { name, data, pluginId: DEVICES_PLUGIN_ID, generation: 1 };
-        events.push(event); for (const listener of [...listeners.get(name) ?? []]) listener(event);
+        for (const listener of [...listeners.get(name) ?? []]) listener(event);
       },
       getState: (key) => states.get(key), setState: (key, value) => { states.set(key, structuredClone(value)); },
       subscribeState: () => () => {},
@@ -109,7 +125,6 @@ async function fixture() {
   };
   access.register({ workspaces: [{ id: DEVICES_WORKSPACE_ID, title: '设备' }], views: [
     { id: DEVICE_WORKBENCH_VIEW_ID, title: '设备工作台', mount: unavailable },
-    { id: DEVICE_DIRECTORY_VIEW_ID, title: '设备目录', mount: async (target, mounted, instance) => mountDirectory(target, mounted, instance) },
   ] });
   for (const view of [DEVICE_SCREEN_VIEW, DEVICE_APPS_VIEW]) registry.access({
     pluginId: view.pluginId, generation: 1, signal: lifetime.signal,
@@ -118,15 +133,30 @@ async function fixture() {
     target.append(label); return () => { label.remove(); };
   } }] });
   ui.open({ instanceId: DEVICE_WORKBENCH_INSTANCE_ID, workspaceId: DEVICES_WORKSPACE_ID,
-    provider: { pluginId: DEVICES_PLUGIN_ID, viewId: DEVICE_WORKBENCH_VIEW_ID }, target: deviceTarget(reference), visible: true });
+    provider: { pluginId: DEVICES_PLUGIN_ID, viewId: DEVICE_WORKBENCH_VIEW_ID }, target: deviceTarget(snapshot.selection), visible: true });
   const resolved = registry.resolveView(DEVICE_WORKBENCH_INSTANCE_ID); assert.ok(resolved);
   let parent = resolved.instance, children = createWorkbenchChildren(context, parent);
   const element = browser.window.document.getElementById('root'); assert.ok(element);
   const root = createRoot(element);
+  const controls = createWorkbenchControls(context);
   const render = async () => { await act(async () => { root.render(createElement(DeviceWorkbench, {
-    key: parent.snapshot().generation, context, instance: parent, children,
+    key: parent.snapshot().generation, context, instance: parent, children, controls,
   })); }); };
   await render();
+  const header = browser.window.document.createElement('header');
+  let releaseHeader: Dispose = () => {};
+  if (withSwitcher) {
+    const { mountDeviceHeader } = await import('../plugins/devices/src/header.tsx');
+    browser.window.document.body.prepend(header);
+    await act(async () => {
+      const releases = (['context', 'tools', 'primary'] as const).map((placement) => {
+        const slot = header.ownerDocument.createElement('div');
+        header.append(slot);
+        return mountDeviceHeader(slot, context, controls, placement);
+      });
+      releaseHeader = async () => { for (const release of releases) await release(); };
+    });
+  }
   const button = (name: string | RegExp, within: ParentNode = element) => {
     const found = [...within.querySelectorAll<HTMLButtonElement>('button')].find((item) => {
       const label = item.getAttribute('aria-label') ?? item.textContent?.trim() ?? '';
@@ -135,16 +165,22 @@ async function fixture() {
     assert.ok(found, `缺少导航按钮：${name}`); return found;
   };
   return {
-    element, ui, states, events, requests, directoryId: () => children.directoryInstanceId,
-    screenId: () => children.screenInstanceId,
-    directory: () => element.querySelector('section[aria-label="选择设备"]'),
-    generation: () => {
-      const current = ui.snapshot().instances.find((entry) => entry.instanceId === children.directoryInstanceId);
-      assert.ok(current); return current.generation;
+    element, ui, states, requests, header, button, selections, messages,
+    fail() { failSelection = true; },
+    replaceGeneration() { snapshot = { ...snapshot, providers: [{ ...provider, generation: 'provider-2' }] }; },
+    async disconnectOther() {
+      await act(async () => {
+        snapshot = { ...snapshot, directories: snapshot.directories.map((entry) => ({ ...entry, devices: [device, offline] })) };
+        for (const notify of deviceListeners) notify(snapshot);
+      });
     },
+    async key(key: string) {
+      await act(async () => { browser.window.document.activeElement?.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+    },
+    screenId: () => children.screenInstanceId,
     async click(name: string | RegExp, within?: ParentNode) { await act(async () => { button(name, within).click(); }); },
-    async query(value: string) {
-      const input = element.querySelector<HTMLInputElement>('input[aria-label="搜索设备"]'); assert.ok(input);
+    async query(value: string, label = '搜索设备') {
+      const input = element.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`); assert.ok(input);
       await act(async () => {
         const setter = Object.getOwnPropertyDescriptor(browser.window.HTMLInputElement.prototype, 'value')?.set;
         assert.ok(setter); setter.call(input, value); input.dispatchEvent(new browser.window.Event('input', { bubbles: true }));
@@ -156,12 +192,8 @@ async function fixture() {
         ui.setTarget(DEVICE_WORKBENCH_INSTANCE_ID, deviceTarget({ ...reference, localId: 'device-2' }));
         const changed = registry.resolveView(DEVICE_WORKBENCH_INSTANCE_ID); assert.ok(changed);
         parent = changed.instance; children = createWorkbenchChildren(context, parent);
-        root.render(createElement(DeviceWorkbench, { key: parent.snapshot().generation, context, instance: parent, children }));
+        root.render(createElement(DeviceWorkbench, { key: parent.snapshot().generation, context, instance: parent, children, controls }));
       });
-    },
-    async emitClose(generation: number) {
-      await act(async () => { context.extensions?.emitEvent(DIRECTORY_NAVIGATION_EVENT,
-        { instanceId: children.directoryInstanceId, generation, action: 'close' }); });
     },
     async hideBeforeSubscription() {
       const previous = parent;
@@ -181,7 +213,7 @@ async function fixture() {
     async dispose() {
       try {
         await act(async () => {
-          children.dispose(); root.unmount(); lifetime.abort();
+          await releaseHeader(); children.dispose(); root.unmount(); lifetime.abort();
           await Promise.all([...cleanup].map((release) => release()));
           await Promise.all([...pendingCleanup]);
         });
@@ -198,87 +230,262 @@ async function fixture() {
   };
 }
 
-test('工作台以公开挂载打开完整设备选择页，返回恢复画面且连接弹层不关闭目录', async () => {
-  const f = await fixture();
+test('Studio 单条采样保留时间，切换指标仅更新趋势，换机时可核对当前机的三项读数', async () => {
+  const sample = await fixture();
+  const { DeviceReadings, CurrentReadings } = await import('../plugins/devices/src/device-readings.tsx');
+  const { createRoot } = await import('react-dom/client');
+  const surface = sample.element.ownerDocument.createElement('div');
+  const root = createRoot(surface);
+  const latest = { time: 2000, fps: 60, cpu: 23, memory: 864 };
   try {
-    assert.ok(f.element.querySelector('[aria-label="画面子视图"]'));
-    await f.click('设备目录');
-    const directory = f.directory(); assert.ok(directory);
-    assert.equal(directory.closest('dialog'), null, '目录应覆盖工作台内容，不再放入模态弹层');
-    assert.equal(directory.querySelector('h1')?.textContent, '选择设备');
-    assert.equal(f.ui.snapshot().instances.find((entry) => entry.instanceId === f.screenId())?.visible, false);
-    assert.equal(f.ui.snapshot().instances.find((entry) => entry.instanceId === f.directoryId())?.visible, true);
+    await act(async () => root.render(createElement(DeviceReadings, { samples: [latest] })));
+    assert.equal(surface.querySelector('time')?.dateTime, new Date(latest.time).toISOString());
+    assert.equal(surface.querySelector('svg'), null);
+    const samples = [{ ...latest, time: 1000, fps: 0 }, latest];
+    await act(async () => root.render(createElement(DeviceReadings, { samples })));
+    assert.match(surface.querySelector('svg')?.getAttribute('aria-label') ?? '', /帧率趋势/);
+    await sample.click(/^CPU/, surface);
+    assert.match(surface.querySelector('svg')?.getAttribute('aria-label') ?? '', /CPU趋势/);
+    assert.equal(surface.querySelectorAll('svg').length, 1);
+    await act(async () => root.render(createElement(CurrentReadings, { samples })));
+    assert.match(surface.textContent ?? '', /当前设备.*60\.0 fps.*23\.0 %.*864 MiB/);
+    await act(async () => root.render(createElement(CurrentReadings, { samples: [] })));
+    assert.equal(surface.childElementCount, 0);
+  } finally {
+    await act(async () => root.unmount());
+    await sample.dispose();
+  }
+});
 
-    const generation = f.generation();
-    await f.click('退出设备选择', directory);
-    assert.equal(f.directory(), null);
-    assert.equal(f.ui.snapshot().instances.find((entry) => entry.instanceId === f.screenId())?.visible, true);
-    const close = f.events.at(-1); assert.ok(close);
-    assert.equal(close.name, 'deviceforge_devices.directory.navigation');
-    assert.equal(close.pluginId, DEVICES_PLUGIN_ID);
-    assert.equal(close.generation, 1);
-    assert.deepEqual(close.data, { instanceId: f.directoryId(), generation, action: 'close' });
+test('Studio 首次选机在设备索引完成，确认前不挂载画面，不提交动作，取消归焦候选', async () => {
+  const sample = await fixture(true, true);
+  try {
+    const { element, header, click, button, selections, messages } = sample;
+    assert.equal(element.querySelector('aside h2')?.textContent, '选择设备');
+    assert.match(element.querySelector('[aria-label="设备画布"]')?.textContent ?? '', /等待选择设备/);
+    assert.equal(element.querySelector('[aria-label="画面子视图"]'), null);
+    assert.equal(button(/^离线设备/).disabled, true);
+    await click('选择设备', header);
+    assert.equal(element.ownerDocument.activeElement, element.querySelector('input[aria-label="筛选设备"]'));
+    await click(/^备用设备/);
+    assert.ok(button(/^备用设备/).classList.contains('bg-studio-selected'));
+    assert.ok(button('使用 备用设备').classList.contains('bg-studio-lime'));
+    assert.match(element.querySelector('[aria-label="设备画布"]')?.textContent ?? '', /device-2/);
+    assert.doesNotMatch(element.textContent ?? '', /中断当前会话|清除选择/);
+    await click('取消');
+    assert.equal(element.ownerDocument.activeElement, button(/^备用设备/));
+    await click(/^备用设备/);
+    await sample.key('Escape');
+    assert.doesNotMatch(element.textContent ?? '', /使用 备用设备/);
+    assert.deepEqual(selections, []);
+    await click(/^备用设备/);
+    await click('使用 备用设备');
+    assert.deepEqual(selections, [{ ...reference, localId: 'device-2' }]);
+    assert.deepEqual(messages, [{ action: 'publish', level: 'success', title: '已选择设备' }]);
+    await sample.nextTarget();
+    assert.equal(element.querySelector('aside h2')?.textContent, '备用设备');
+    assert.ok(element.querySelector('[aria-label="画面子视图"]'));
+    assert.equal(element.querySelector('[aria-label="性能趋势"]'), null);
+  } finally { await sample.dispose(); }
+});
 
-    await f.click('设备目录');
-    await f.click('连接地址', f.directory() ?? undefined);
+test('Studio 首选候选掉线及离开工作台时撤销，目录换代后确认不会切入旧设备', async () => {
+  const sample = await fixture(true, true);
+  try {
+    await sample.click(/^备用设备/);
+    await sample.disconnectOther();
+    assert.match(sample.element.textContent ?? '', /设备状态已变化/);
+    await sample.click(/^导航测试设备/);
+    await sample.setVisible(false);
+    await sample.setVisible(true);
+    assert.doesNotMatch(sample.element.textContent ?? '', /使用 导航测试设备/);
+    await sample.click(/^导航测试设备/);
+    sample.replaceGeneration();
+    await sample.click('使用 导航测试设备');
+    assert.deepEqual(sample.selections, []);
+    assert.deepEqual(sample.messages, [{ action: 'publish', level: 'error', title: '未能选择设备，请重新发现后重试' }]);
+  } finally { await sample.dispose(); }
+});
+
+test('Studio 顶栏重新发现失败只反馈一次，加号仅打开连接表单', async () => {
+  let discoveries = 0;
+  const sample = await fixture(true, false, async () => { discoveries++; throw new Error('提供者暂不可用'); });
+  try {
+    await sample.click('重新发现设备', sample.header);
+    assert.equal(discoveries, 1);
+    assert.deepEqual(sample.messages, [{ action: 'publish', level: 'error', title: '提供者暂不可用' }]);
+    await sample.click('连接设备', sample.header);
+    assert.equal(sample.element.querySelector('dialog[open] h2')?.textContent, '连接与断开设备');
+    assert.equal(discoveries, 1);
+    assert.deepEqual(sample.selections, []);
+  } finally { await sample.dispose(); }
+});
+
+test('Studio 顶栏切换只预选在线设备，取消归焦和隐藏清除候选，确认前不改画面', async () => {
+  const sample = await fixture(true);
+  try {
+    const { element, button, header, click, selections, messages, ui } = sample;
+    const screen = element.querySelector('[aria-label="画面子视图"]'); assert.ok(screen);
+    const trigger = button('切换设备', header);
+    await click('切换设备', header);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+    assert.equal(button(/^离线设备/).disabled, true);
+    await sample.key('ArrowDown');
+    assert.equal(element.ownerDocument.activeElement, button(/^备用设备/));
+    await click(/^备用设备/);
+    assert.equal(element.ownerDocument.activeElement, button('取消'));
+    assert.ok(button(/^备用设备/).classList.contains('bg-studio-selected'));
+    assert.ok(button('切换到 备用设备').classList.contains('bg-studio-lime'));
+    assert.equal(element.querySelector('button[aria-label^="导航测试设备，"]'), null);
+    const identity = element.querySelector('summary[aria-label="目标设备完整名称与标识"]');
+    assert.ok(identity);
+    assert.match(identity.textContent ?? '', /directory_provider · device-2/);
+    const ownIdentity = element.querySelector('summary[aria-label="当前设备完整名称与标识"]');
+    assert.match(ownIdentity?.textContent ?? '', /directory_provider · device-1/);
+    assert.equal(ownIdentity?.closest('[class*="@max-[840px]/device:hidden"]'), null);
+    const injected = element.ownerDocument.createElement('input'); header.append(injected);
+    injected.focus();
+    await sample.key('Escape');
+    assert.equal(element.ownerDocument.activeElement, injected);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+    button('取消').focus();
+    assert.equal(ui.snapshot().instances.find((item) => item.instanceId === sample.screenId())?.visible, true);
+    assert.equal(element.querySelector('[aria-label="画面子视图"]'), screen);
+    assert.equal(element.querySelector('aside h2')?.textContent, '导航测试设备');
+    await sample.key('Escape');
+    assert.equal(element.ownerDocument.activeElement, trigger);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+    assert.equal(element.textContent?.includes('切换到 备用设备'), false);
+    await click('切换设备', header); await click(/^备用设备/);
+    await sample.setVisible(false);
+    assert.ok(header.querySelector('[aria-label="选择当前设备"]'));
+    await sample.setVisible(true);
+    assert.equal(button('切换设备', header).getAttribute('aria-expanded'), 'false');
+    await click('切换设备'); await click(/^备用设备/);
+    assert.deepEqual(selections, []); assert.deepEqual(messages, []);
+    await click('切换到 备用设备');
+    assert.deepEqual(selections, [{ ...reference, localId: 'device-2' }]);
+    assert.deepEqual(messages, [{ action: 'publish', level: 'success', title: '已切换设备' }]);
+    assert.doesNotMatch(element.textContent ?? '', /已切换设备/);
+  } finally { await sample.dispose(); }
+});
+
+test('Studio 候选设备失效时只更新选择区，不抢回其他插件的输入焦点', async () => {
+  const sample = await fixture(true);
+  try {
+    await sample.click('切换设备'); await sample.click(/^备用设备/);
+    const document = sample.element.ownerDocument;
+    const field = document.createElement('input');
+    sample.header.append(field);
+    field.focus();
+    await sample.disconnectOther();
+    assert.equal(document.activeElement, field);
+    assert.match(sample.element.textContent ?? '', /设备状态已变化/);
+    assert.doesNotMatch(sample.element.textContent ?? '', /切换到 备用设备/);
+    assert.deepEqual(sample.selections, []);
+    assert.deepEqual(sample.messages, []);
+  } finally { await sample.dispose(); }
+});
+
+test('Studio 本地搜索不读取目录，筛选清空候选且清除选择需二次确认', async () => {
+  const sample = await fixture(true);
+  try {
+    await sample.click('切换设备');
+    await sample.click(/^备用设备/);
+    await sample.query('device-3', '筛选切换设备');
+    assert.equal(sample.element.querySelectorAll('section[aria-label="切换设备"] button[aria-current]').length, 1);
+    assert.equal(sample.button(/^离线设备/).disabled, true);
+    assert.doesNotMatch(sample.element.textContent ?? '', /切换到 备用设备/);
+    await sample.click('清除选择');
+    assert.deepEqual(sample.selections, []);
+    await sample.click('取消');
+    assert.deepEqual(sample.selections, []);
+    await sample.click('切换设备');
+    await sample.click('清除选择');
+    await sample.click('确认清除');
+    assert.deepEqual(sample.selections, [null]);
+    assert.deepEqual(sample.messages, [{ action: 'publish', level: 'success', title: '已清除设备选择' }]);
+  } finally { await sample.dispose(); }
+});
+
+test('Studio 确认时重新核对设备代次，选择失败只发一次全局消息，不切换或重复派发', async () => {
+  const sample = await fixture(true);
+  try {
+    await sample.click('切换设备'); await sample.click(/^备用设备/);
+    sample.fail();
+    await sample.click('切换到 备用设备');
+    assert.equal(sample.selections.length, 1);
+    assert.equal(sample.messages.length, 1);
+    assert.doesNotMatch(sample.element.textContent ?? '', /设备未切换/);
+    await sample.click(/^备用设备/);
+    sample.replaceGeneration();
+    await sample.click('切换到 备用设备');
+    assert.equal(sample.selections.length, 1);
+    assert.equal(sample.messages.length, 2);
+    assert.equal(sample.element.querySelector('aside h2')?.textContent, '导航测试设备');
+    await sample.click('取消');
+    assert.equal(sample.element.ownerDocument.activeElement, sample.button('切换设备'));
+  } finally { await sample.dispose(); }
+});
+
+for (const initial of [true, false]) {
+  test(`Studio ${initial ? '初选' : '切换'}只保留一个选机界面，可直接重新发现`, async () => {
+    let discoveries = 0;
+    const sample = await fixture(true, initial, async () => { discoveries++; throw new Error('发现失败'); });
+    try {
+      const { element, header, click } = sample;
+      const trigger = initial ? '选择设备' : '切换设备';
+      assert.doesNotMatch(element.textContent ?? '', /设备目录/);
+      await click(trigger, header);
+      await click('重新发现');
+      assert.equal(discoveries, 1);
+      assert.equal(element.querySelectorAll('section[aria-hidden="false"] input[type="search"]').length, 1);
+      assert.equal(element.querySelector('[aria-label*="设备目录"], section[aria-label="选择设备"]'), null);
+      assert.equal(header.querySelector('[aria-label="选择当前设备"]'), null);
+      assert.deepEqual(sample.messages, [{ action: 'publish', level: 'error', title: '发现失败' }]);
+      assert.deepEqual(sample.selections, []);
+    } finally { await sample.dispose(); }
+  });
+}
+
+test('切换面板可直接连接设备，关闭弹层后仍显示当前画面', async () => {
+  const f = await fixture(true);
+  try {
+    const screen = f.element.querySelector('[aria-label="画面子视图"]'); assert.ok(screen);
+    await f.click('切换设备');
+    await f.click('＋ 连接设备');
     const dialog = f.element.querySelector<HTMLDialogElement>('dialog[open]'); assert.ok(dialog);
     assert.equal(dialog.querySelector('h2')?.textContent, '连接与断开设备');
-    assert.ok(f.directory(), '连接表单应位于完整选择页之上');
     await f.click('关闭连接与断开设备', dialog);
     assert.equal(f.element.querySelector('dialog[open]'), null);
-    assert.ok(f.directory(), '关闭连接弹层后继续留在目录');
-    assert.equal(f.ui.snapshot().instances.find((entry) => entry.instanceId === f.screenId())?.visible, false);
-  } finally { await f.dispose(); }
-});
-
-test('目标换代后目录保持打开及搜索来源草稿，旧目录代次事件不能关闭新目录', async () => {
-  const f = await fixture();
-  try {
-    await f.click('设备目录');
-    const directory = f.directory(); assert.ok(directory);
-    await f.query('导航测试');
-    const sources = directory.querySelector('[role="group"][aria-label="设备来源"]'); assert.ok(sources);
-    await f.click(/^测试平台/, sources);
-    const retained = [...f.states.values()].find((value) => value !== null && typeof value === 'object'
-      && !Array.isArray(value) && value.query === '导航测试');
-    assert.deepEqual(retained, { open: true, query: '导航测试', source: '测试平台' });
-
-    const id = f.directoryId(), previousGeneration = f.generation();
-    await f.nextTarget();
-    assert.equal(f.directoryId(), id);
-    assert.notEqual(f.generation(), previousGeneration);
-    const restored = f.directory(); assert.ok(restored, '新工作台应从本插件公开状态恢复目录打开状态');
-    assert.equal(restored.querySelector<HTMLInputElement>('input[aria-label="搜索设备"]')?.value, '导航测试');
-    const selectedSource = restored.querySelector('[aria-label="设备来源"] button[aria-pressed="true"]');
-    assert.match(selectedSource?.textContent ?? '', /测试平台/);
-
-    await f.emitClose(previousGeneration);
-    assert.ok(f.directory(), '同实例旧代次的返回事件必须忽略');
-    await f.emitClose(f.generation());
-    assert.equal(f.directory(), null);
+    assert.equal(f.element.querySelector('[aria-label="画面子视图"]'), screen);
     assert.equal(f.ui.snapshot().instances.find((entry) => entry.instanceId === f.screenId())?.visible, true);
   } finally { await f.dispose(); }
 });
 
-test('工作台订阅前已隐藏时关闭旧弹层，恢复不重开且保留设备目录草稿', async () => {
+test('目标换代时忽略旧版目录的打开状态', async () => {
   const f = await fixture();
   try {
-    await f.click('设备目录');
-    await f.query('导航草稿');
-    await f.click('连接地址', f.directory() ?? undefined);
+    f.states.set(`deviceforge_devices.directory-ui.${DEVICE_DIRECTORY_INSTANCE_ID}`,
+      { open: true, query: '导航测试', source: '测试平台' });
+    await f.nextTarget();
+    assert.equal(f.ui.snapshot().instances.some((entry) => entry.instanceId === DEVICE_DIRECTORY_INSTANCE_ID), false);
+    assert.equal(f.element.querySelector('section[aria-label="选择设备"]'), null);
+    assert.equal(f.ui.snapshot().instances.find((entry) => entry.instanceId === f.screenId())?.visible, true);
+  } finally { await f.dispose(); }
+});
+
+test('工作台订阅前已隐藏时关闭旧弹层，恢复不重开', async () => {
+  const f = await fixture(true);
+  try {
+    await f.click('连接设备', f.header);
     assert.ok(f.element.querySelector('dialog[open]'));
     await f.hideBeforeSubscription();
     assert.ok(f.element.querySelector('dialog[open]') === null, '订阅前遗漏隐藏通知也必须关闭旧连接弹层');
-    assert.ok(f.directory() === null, '隐藏后完整目录不应继续占据工作台');
-    for (const id of [f.screenId(), f.directoryId()]) {
-      assert.equal(f.ui.snapshot().instances.find((entry) => entry.instanceId === id)?.visible, false);
-    }
+    assert.equal(f.ui.snapshot().instances.find((entry) => entry.instanceId === f.screenId())?.visible, false);
     await f.setVisible(true);
     assert.ok(f.element.querySelector('dialog[open]') === null, '重新显示不自动打开旧连接弹层');
-    assert.ok(f.directory() === null);
     assert.equal(f.ui.snapshot().instances.find((entry) => entry.instanceId === f.screenId())?.visible, true);
-    await f.click('设备目录');
-    assert.equal(f.directory()?.querySelector<HTMLInputElement>('input[aria-label="搜索设备"]')?.value, '导航草稿');
-    assert.deepEqual(f.requests, [], '恢复和草稿不得自动发现、连接、选择或执行设备动作');
+    assert.deepEqual(f.requests, [], '恢复不得自动发现、连接、选择或执行设备动作');
   } finally { await f.dispose(); }
 });

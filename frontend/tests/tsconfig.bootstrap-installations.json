@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "../src/app/composition/bootstrap-installations.ts",
+    "../src/services/bootstrap-status.ts",
+    "./bootstrap-installations.test.ts"
+  ]
+}

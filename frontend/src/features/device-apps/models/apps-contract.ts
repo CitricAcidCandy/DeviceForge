@@ -23,6 +23,9 @@ export interface DeviceTaskServices {
 
 export type AppCapability =
   | 'packages'
+  | 'app.recents'
+  | 'wifi'
+  | 'logcat'
   | 'app.start'
   | 'app.stop'
   | 'app.uninstall'
@@ -79,7 +82,7 @@ export function capabilityGate(
   );
   if (!declaration)
     return denied(`提供者未声明 ${id}@1 ${scope === 'device' ? '设备' : '提供者'}能力`);
-  const expectedAccess = id === 'packages' || id === 'app.detail' ? 'read' : 'write';
+  const expectedAccess = id === 'packages' || id === 'app.recents' || id === 'app.detail' || id === 'logcat' ? 'read' : 'write';
   if (declaration.access !== expectedAccess) return denied('能力访问声明与当前动作不兼容');
   if (scope === 'device') {
     if (
@@ -112,8 +115,21 @@ export function capabilityGate(
   let allowed: readonly string[];
   let necessary: readonly string[];
   if (id === 'packages') {
+    if ('launcher' in fields && (required.includes('launcher') || !record(fields['launcher']) ||
+      fields['launcher']['type'] !== 'boolean')) return denied('应用启动器参数必须是可选布尔值');
+    allowed = ['launcher'];
+    necessary = [];
+  } else if (id === 'app.recents') {
+    if (required.length || !record(fields['known']) || fields['known']['type'] !== 'string')
+      return denied('最近任务版本参数无效');
+    allowed = ['known'];
+    necessary = [];
+  } else if (id === 'logcat') {
     allowed = [];
     necessary = [];
+  } else if (id === 'wifi') {
+    allowed = ['enabled'];
+    necessary = ['enabled'];
   } else if (scope === 'provider') {
     allowed = ['address'];
     necessary = ['address'];
@@ -136,8 +152,8 @@ export function capabilityGate(
     return denied('业务输入包含当前表单未支持的字段或必填约束');
   for (const key of necessary) {
     const field = fields[key];
-    if (!record(field) || field['type'] !== 'string')
-      return denied(`字段 ${key} 没有兼容的字符串约束`);
+    if (!record(field) || field['type'] !== (key === 'enabled' ? 'boolean' : 'string'))
+      return denied(`字段 ${key} 的类型与当前动作不兼容`);
   }
   if (
     'ability' in fields &&
@@ -182,6 +198,7 @@ export interface AppList {
   readonly identifiers: readonly string[];
   readonly output: string;
   readonly unrecognized: readonly string[];
+  readonly applications?: readonly { identifier: string; label: string; icon: string | undefined }[];
 }
 export interface DeviceBusinessResult {
   readonly result: JsonData;
@@ -235,11 +252,21 @@ export function decodeAppList(value: unknown, logId: string | null): AppList {
     else unrecognized.push(line);
   }
   // 混入诊断或未知行时不提供可操作的部分清单，避免将诊断词当成应用。
-  return {
-    identifiers: unrecognized.length ? [] : [...new Set(identifiers)],
-    output,
-    unrecognized,
-  };
+  const unique = new Set(unrecognized.length ? [] : identifiers);
+  const list = { identifiers: [...unique], output, unrecognized };
+  if (!Array.isArray(business['applications'])) return list;
+  const applications = business['applications'].flatMap((item) => {
+    if (!record(item) || typeof item['identifier'] !== 'string' || !unique.delete(item['identifier'])) return [];
+    const label = typeof item['label'] === 'string' ? item['label'].trim() : '';
+    const icon = item['icon'];
+    return [{
+      identifier: item['identifier'],
+      label: label || item['identifier'],
+      icon: typeof icon === 'string' && icon.length <= 32768 && /^[A-Za-z0-9+/]+={0,2}$/.test(icon)
+        ? `data:image/webp;base64,${icon}` : undefined,
+    }];
+  });
+  return { ...list, applications };
 }
 
 // 设备提交与后续任务等待共用同一撤销边界，目录换代或切换选择立即结束旧等待。

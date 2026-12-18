@@ -75,6 +75,8 @@ async function releaseFixture(name: string, deliveredCode?: string) {
   const bytes = zipSync({ 'release.json': Buffer.from(JSON.stringify(release)),
     'market.json': Buffer.from('{}'), [path]: delivered });
   await mkdir(join(directory, 'components'), { recursive: true });
+  await mkdir(join(directory, 'blobs'));
+  await writeFile(join(directory, path), delivered);
   await writeFile(join(directory, 'components', `${current.project.id}.tgz`), component);
   await writeFile(join(directory, 'release.json'), JSON.stringify(release));
   const archive = join(directory, 'resume_fixture-0.1.0-any.zip');
@@ -108,8 +110,15 @@ test('显式接续认可最终归档、旁路组件和dist一致的发布，不�
   const current = await releaseFixture('completed');
   const before = await readFile(join(current.directory, 'pack-report.json'));
   const result = await completedPluginRelease(current.directory, current.project, current.buildRoot);
+  const component = await readFile(join(current.directory, 'components', `${current.project.id}.tgz`));
   assert.deepEqual(result, { id: current.project.id, version: current.project.version, archive: current.archive,
-    bytes: current.report.size, sha256: current.report.sha256 });
+    bytes: current.report.size, sha256: current.report.sha256,
+    directory: current.directory, manifest: join(current.directory, 'release.json'), components: [{
+      id: current.project.id, version: current.project.version, kind: 'browser', platform: 'any',
+      archive: join(current.directory, 'components', `${current.project.id}.tgz`),
+      blob: join(current.directory, 'blobs', hash(component)), path: `blobs/${hash(component)}`,
+      bytes: component.length, sha256: hash(component),
+    }] });
   assert.deepEqual(await readFile(join(current.directory, 'pack-report.json')), before);
 });
 
@@ -126,6 +135,16 @@ test('显式接续必须核对最终ZIP内组件，不能只凭自洽回执和�
   const before = await readFile(current.archive);
   await assert.rejects(completedPluginRelease(current.directory, current.project, current.buildRoot));
   assert.deepEqual(await readFile(current.archive), before);
+});
+
+test('可发现组件blob或目录清单与ZIP不同时拒绝签发回执', async () => {
+  const current = await releaseFixture('changed-discoverable-blob');
+  const component = await readFile(join(current.directory, 'components', `${current.project.id}.tgz`));
+  await writeFile(join(current.directory, 'blobs', hash(component)), '已变化的组件');
+  await assert.rejects(completedPluginRelease(current.directory, current.project, current.buildRoot), /blob.*不一致/);
+  await writeFile(join(current.directory, 'blobs', hash(component)), component);
+  await writeFile(join(current.directory, 'release.json'), '{}');
+  await assert.rejects(completedPluginRelease(current.directory, current.project, current.buildRoot), /清单.*不一致/);
 });
 
 test('接续基线缺失时默认拒绝，不写新证据或覆盖原失败记录', async () => {

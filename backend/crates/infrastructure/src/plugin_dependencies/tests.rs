@@ -263,6 +263,10 @@ async fn invalid_manual_override_neither_downloads_nor_masquerades_as_ready() {
     let _writer = store.repository.write().unwrap();
     let result = install(&store, target.clone()).await.unwrap();
     assert!(!result.ready);
+    assert!(!result.dependencies[0].installable);
+    let reason = result.dependencies[0].message.as_deref().unwrap();
+    assert!(reason.contains("手动路径无效") && reason.contains("/program"));
+    assert!(!reason.contains("missing/relative/tool"));
     assert_eq!(
         result.dependencies[0].status,
         DependencyStatus::Incompatible
@@ -331,6 +335,7 @@ async fn version_probe_uses_current_test_executable_without_global_environment_c
     let candidate = discovery::Candidate {
         selection: state::Selection {
             origin: DependencyOrigin::Local,
+            from_user_config: false,
             version: String::new(),
             entries: BTreeMap::from([("program".into(), executable)]),
             key: None,
@@ -351,6 +356,19 @@ async fn version_probe_uses_current_test_executable_without_global_environment_c
         "1.2.3"
     );
     definition.version_requirement = "^2".into();
+    let target = deploy(&store, "probe-rejected", vec![definition.clone()]);
+    files::write(
+        &store.root.join("plugin-configurations/server/probe-rejected/state.json"),
+        &serde_json::json!({"source":"managed","values":{"program":std::env::current_exe().unwrap()}}),
+    ).unwrap();
+    let scanned = install(&store, target.clone()).await.unwrap();
+    assert!(!scanned.ready);
+    let saved = store.get(target).await.unwrap();
+    let item = &saved.dependencies[0];
+    assert_eq!(item.version.as_deref(), Some("1.2.3"));
+    assert_eq!(item.source, Some(DependencyOrigin::Local));
+    assert_eq!(item.status, DependencyStatus::Incompatible);
+    assert!(item.message.as_deref().unwrap().contains("版本不满足"));
     assert!(
         discovery::probe(
             &definition,
@@ -449,8 +467,216 @@ async fn prerequisite_order_and_group_installability_include_found_main_tool() {
     assert!(!scanned.ready);
     assert!(scanned.dependencies[0].installable);
     assert_eq!(
+        scanned.dependencies[0].message.as_deref(),
+        Some("配套依赖未就绪：java-runtime")
+    );
+    assert_eq!(
         scanned.dependencies[0].version.as_deref(),
         Some("unversioned")
     );
     assert!(scanned.dependencies[1].installable);
+}
+
+#[tokio::test]
+async fn historical_manual_override_defaults_to_pinned_and_repair_switches_to_managed_preserving_config() {
+    let (_temporary, store) = fixture().await;
+    publish(&store, "3.3.4", 'b');
+
+    let stale_dir = store.root.join("old-manual");
+    fs::create_dir_all(&stale_dir).unwrap();
+    let stale_tool = stale_dir.join("missing-program.exe");
+
+    let mut definition = dependency("=3.3.4");
+    definition.sources.push(DependencySource {
+        kind: SourceKind::Market,
+        url: "http://127.0.0.1:1/unused".into(),
+        platform: Repository::platform(),
+        version: "3.3.4".into(),
+        sha256: "b".repeat(64),
+        size: 1,
+        format: ArchiveFormat::File,
+        entries: BTreeMap::from([("program".into(), "program.exe".into())]),
+    });
+    definition.bindings = vec![DependencyBinding {
+        component_id: "pinned-demo".into(),
+        config_pointer: "/program".into(),
+        entry: "program".into(),
+    }];
+
+    let target = deploy(&store, "pinned-demo", vec![definition]);
+    let config_path = store
+        .root
+        .join("plugin-configurations/server/pinned-demo/state.json");
+    files::write(
+        &config_path,
+        &serde_json::json!({
+            "source": "managed",
+            "values": { "program": stale_tool }
+        }),
+    )
+    .unwrap();
+
+    let initial = store.get(target.clone()).await.unwrap();
+    assert_eq!(initial.dependencies[0].policy, DependencyPolicy::Pinned);
+    assert!(initial.dependencies[0].has_user_override);
+    assert!(!initial.dependencies[0].installable);
+
+    let scanned = store
+        .scan(
+            DependencyRequest {
+                target: target.clone(),
+                expected_revision: initial.revision,
+                dependency_ids: Vec::new(),
+            },
+            CancellationToken::new(),
+            ExecutionContext::default(),
+            Arc::new(NoProgress),
+        )
+        .await
+        .unwrap();
+    assert!(!scanned.ready);
+    assert_eq!(scanned.dependencies[0].status, DependencyStatus::Incompatible);
+    assert_eq!(scanned.dependencies[0].policy, DependencyPolicy::Pinned);
+    assert!(scanned.dependencies[0].has_user_override);
+    assert!(!scanned.dependencies[0].using_user_override);
+    assert_eq!(scanned.repair_plan.issues.len(), 1);
+    assert_eq!(
+        scanned.repair_plan.issues[0].code,
+        DependencyIssueCode::ConfiguredPathInvalid
+    );
+    assert!(scanned.repair_plan.actions.iter().any(|action| {
+        action.kind == DependencyRepairActionKind::SwitchToManaged
+            && action.preserve_user_config
+            && action.requires_confirmation
+    }));
+    assert!(scanned.repair_plan.actions.iter().any(|action| {
+        action.kind == DependencyRepairActionKind::SwitchToPrefer
+            && action.preserve_user_config
+            && action.requires_confirmation
+    }));
+
+    // Pinned 策略下直接 install 仍被阻断，不会静默覆盖。
+    let still_blocked = store
+        .install(
+            DependencyRequest {
+                target: target.clone(),
+                expected_revision: scanned.revision.clone(),
+                dependency_ids: Vec::new(),
+            },
+            CancellationToken::new(),
+            ExecutionContext::default(),
+            Arc::new(NoProgress),
+        )
+        .await
+        .unwrap();
+    assert!(!still_blocked.ready);
+
+    // 执行修复计划切换到托管版本，同时保留用户原配置。
+    let repaired = store
+        .repair(
+            DependencyRepairRequest {
+                target: target.clone(),
+                expected_revision: still_blocked.revision,
+                action: DependencyRepairActionKind::SwitchToManaged,
+                dependency_ids: Vec::new(),
+            },
+            CancellationToken::new(),
+            ExecutionContext::default(),
+            Arc::new(NoProgress),
+        )
+        .await
+        .unwrap();
+    assert!(repaired.ready);
+    assert_eq!(repaired.dependencies[0].policy, DependencyPolicy::Auto);
+    assert!(repaired.dependencies[0].has_user_override);
+    assert!(!repaired.dependencies[0].using_user_override);
+    assert_eq!(repaired.dependencies[0].source, Some(DependencyOrigin::Shared));
+    assert!(repaired.repair_plan.issues.is_empty());
+
+    // 用户原配置 state.json 保持原样未改写。
+    let saved: serde_json::Value = files::json(&config_path).unwrap();
+    assert_eq!(saved["values"]["program"], stale_tool.to_string_lossy().as_ref());
+
+    // binding_resolution_for 标记该工具需覆盖运行时路径。
+    let deployment = store.server_roots[0].join("pinned-demo");
+    let resolution = super::binding_resolution_for(
+        &store.root,
+        DependencyTargetKind::Server,
+        "pinned-demo",
+        &deployment,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(resolution.override_tools.contains("shared-runtime"));
+}
+
+#[tokio::test]
+async fn prefer_policy_uses_valid_manual_path_and_falls_back_when_invalid() {
+    let (_temporary, store) = fixture().await;
+    publish(&store, "3.3.4", 'c');
+
+    let manual_tool = store.root.join("manual/program.exe");
+    fs::create_dir_all(manual_tool.parent().unwrap()).unwrap();
+    fs::write(&manual_tool, b"manual").unwrap();
+
+    let mut definition = dependency("*");
+    definition.bindings = vec![DependencyBinding {
+        component_id: "prefer-demo".into(),
+        config_pointer: "/program".into(),
+        entry: "program".into(),
+    }];
+    let target = deploy(&store, "prefer-demo", vec![definition]);
+    let config_path = store
+        .root
+        .join("plugin-configurations/server/prefer-demo/state.json");
+    files::write(
+        &config_path,
+        &serde_json::json!({
+            "source": "managed",
+            "values": { "program": manual_tool }
+        }),
+    )
+    .unwrap();
+
+    // 先切换到 Prefer，此时手动路径有效，应优先使用手动路径。
+    let initial = store.get(target.clone()).await.unwrap();
+    let preferred = store
+        .repair(
+            DependencyRepairRequest {
+                target: target.clone(),
+                expected_revision: initial.revision,
+                action: DependencyRepairActionKind::SwitchToPrefer,
+                dependency_ids: vec!["shared-runtime".into()],
+            },
+            CancellationToken::new(),
+            ExecutionContext::default(),
+            Arc::new(NoProgress),
+        )
+        .await
+        .unwrap();
+    assert!(preferred.ready);
+    assert_eq!(preferred.dependencies[0].policy, DependencyPolicy::Prefer);
+    assert!(preferred.dependencies[0].using_user_override);
+    assert_eq!(preferred.dependencies[0].source, Some(DependencyOrigin::Local));
+
+    // 手动路径失效后重新检测，Prefer 策略自动回退到共享仓库版本。
+    fs::remove_file(&manual_tool).unwrap();
+    let fallback = store
+        .scan(
+            DependencyRequest {
+                target: target.clone(),
+                expected_revision: preferred.revision,
+                dependency_ids: Vec::new(),
+            },
+            CancellationToken::new(),
+            ExecutionContext::default(),
+            Arc::new(NoProgress),
+        )
+        .await
+        .unwrap();
+    assert!(fallback.ready);
+    assert_eq!(fallback.dependencies[0].policy, DependencyPolicy::Prefer);
+    assert!(fallback.dependencies[0].has_user_override);
+    assert!(!fallback.dependencies[0].using_user_override);
+    assert_eq!(fallback.dependencies[0].source, Some(DependencyOrigin::Shared));
 }

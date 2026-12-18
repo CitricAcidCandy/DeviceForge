@@ -227,7 +227,7 @@ JPEG 资格检查统一调用主代理新增的公开 `deviceforge_data_codec::j
 | 插件 `tests/`、真实宿主/假 HDC 服务驱动 | 测试助理独占；根据冻结生产输入实现独立协议及服务验证，后端开发不写其文件。 |
 | `backend/crates/data-codec/src/jpeg.rs`、`src/lib.rs`、中文 `README.md` | 主代理独占；新增上述纯增量 Validator、Info 与独立 jpeg::Error，lib.rs 仅增加 pub mod jpeg；不改原 JSON/MessagePack 错误与限额。 |
 | `backend/crates/infrastructure/src/artifacts/mod.rs`、`validation.rs`、`tests/artifacts_jpeg.rs` | 主代理独占；增加 jpg/jpeg→image/jpeg，已有受限文件 worker 分块调用公共 Validator，验证通用上传、内容资格与原字节下载，不增加平台分支。 |
-| 生成文件、根服务/构建调度、分发及根记录 | 主代理独占；没有 DTO 变更时不为了本批手改生成文件。根 `todo.md` 和交接记录由主代理集成更新。 |
+| 生成文件、根服务/构建调度、分发及根记录 | 主代理独占；没有 DTO 变更时不为了本批手改生成文件。 |
 
 本草案的当前独占写集只有 `backend/docs/implementation/Harmony截图插件实施裁定.md`。生产文件继续冻结；上述表格是下一批待批准所有权，不表示已经修改。网络、应用详情、公共 SDK、其他插件和旧 Electron 工程不在后端开发写集；主代理的通用 JPEG 接缝不由后端开发重复接手。
 

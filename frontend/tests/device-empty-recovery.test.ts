@@ -1,3 +1,4 @@
+import './official-plugin-imports.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -5,10 +6,11 @@ import test from 'node:test';
 import { act, createElement, StrictMode } from 'react';
 import { JSDOM } from 'jsdom';
 import ts from 'typescript';
-import { createProductServices } from '../src/app/product/services.ts';
 import type { DeviceDirectoryDto, DeviceProviderDto, PluginRecoveryView } from '../src/services/api/index.ts';
 import { directory, provider } from './device-fixtures.ts';
 import { deferred, requestUrl, signal, success } from './fixtures.ts';
+
+const { createProductServices } = await import('../src/app/product/services.ts');
 
 function recoveryView(recovered = false): PluginRecoveryView {
   return {
@@ -148,7 +150,7 @@ test('真实设备页父级在空态保留全插件恢复入口（无服务、�
         await context.render();
         await settled(() => !button('重试').disabled, '未选设备时恢复入口不可用');
         assert.match(target.textContent ?? '', /还没有发现设备/);
-        assert.ok(button('打开设备目录'));
+        assert.ok(button('选择设备'));
         assert.equal(context.requests.some((item) => item.path === '/api/v2/session-definitions'), false);
         assert.equal(context.requests.some((item) => item.method === 'POST'), false);
       } finally { await context.close(); }

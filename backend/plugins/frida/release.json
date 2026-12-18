@@ -2,14 +2,14 @@
   "format_version": 2,
   "host_api_version": 2,
   "id": "frida",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "Frida 动态调试",
   "description": "提供 Frida 服务部署与状态检查、进程枚举、脚本执行和权限分析。通过本机发现、共享复用或声明的官方来源自动准备和绑定 ADB、Frida 和 Frida 进程工具；用户准备匹配的设备端 frida-server 并确认设备权限。",
   "components": [
     {
       "id": "frida",
       "kind": "server",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "variants": []
     }
   ],

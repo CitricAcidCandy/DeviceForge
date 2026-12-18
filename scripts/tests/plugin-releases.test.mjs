@@ -483,7 +483,12 @@ test('离线包包含严格闭包，组件与工具字节均可重新核验', as
       ...result.manifest.tools[0].variants,
     ])
       assert.equal(digestBytes(members.get(descriptor.path)), descriptor.sha256);
-    await assert.rejects(packRelease(options), /EEXIST/);
+    const repeated = await packRelease(options);
+    assert.equal(repeated.archive, report.archive);
+    assert.equal(repeated.revision, report.revision);
+    assert.equal(repeated.sha256, report.sha256);
+    assert.equal(repeated.size, report.size);
+    assert.equal((await verifyReleaseDirectory(options.destination)).manifest.id, result.manifest.id);
   }));
 test('相同工具归档按摘要去重，保留每个工具的绑定', async () =>
   temporary(async (root) => {
@@ -719,11 +724,32 @@ test('官方冻结输入接受源码范围并锁定归档版本，拒绝工具�
     await assert.rejects(prepareOfficialInputs(rejected), /冻结组件版本或路径无效/);
   }));
 
+test('官方输入按选择排除插件，不要求被排除组件的冻结产物', async () =>
+  temporary(async (root) => {
+    const options = await officialInputFixture(root);
+    const selected = options.native
+      .filter((item) => !['ai-assistant', 'ai-sdk'].includes(item.id))
+      .map((item) => item.id);
+    await writeFile(
+      options.components,
+      jsonBytes(options.native.filter((item) => selected.includes(item.id))),
+    );
+    const result = await prepareOfficialInputs({ ...options, selected });
+    assert.equal(result.components, 16);
+    await assert.rejects(access(join(options.destination, 'ai-assistant.json')), {
+      code: 'ENOENT',
+    });
+    await assert.rejects(access(join(options.destination, 'ai-sdk.json')), {
+      code: 'ENOENT',
+    });
+    await access(join(options.destination, 'marketplace.json'));
+  }));
+
 test('输入生成拒绝少组件和必需工具缺失，失败前不产生输入目录', async () =>
   temporary(async (root) => {
     const options = await officialInputFixture(root);
     await writeFile(options.components, jsonBytes(options.native.slice(1)));
-    await assert.rejects(prepareOfficialInputs(options), /十八个/);
+    await assert.rejects(prepareOfficialInputs(options), /所选官方组件/);
     await assert.rejects(access(options.destination));
     await writeFile(options.components, jsonBytes(options.native));
     delete options.tools.adb;

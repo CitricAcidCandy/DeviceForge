@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPluginDependencies } from '../src/features/plugin-dependencies/index.ts';
+import { batchRequiredDependencies, canInstallDependency, syncableDependencies } from '../plugins/marketplace/src/workbench/dependencies/utils/rules.ts';
+import { installLabel, statusLabels } from '../plugins/marketplace/src/workbench/components/PluginDependencies/labels.ts';
 import { ApiError, createApiClient } from '../src/services/api/index.ts';
 import { dependenciesView, dependency, dependencyEvent, dependencyJob } from './plugin-dependencies-fixtures.ts';
 import { deferred, failure, requestUrl, signal, success } from './fixtures.ts';
@@ -11,7 +13,21 @@ function model(transport: typeof fetch, waitTimeoutMs = 2000) {
     { pollIntervalMs: 0, waitTimeoutMs });
 }
 
-test('安装全部只选择可安装的缺失必需项，轮询公开任务后 GET 新修订', async (t) => {
+test('市场工作台只批量处理可自动安装的缺失和未通过校验的必需项', () => {
+  const incompatible = dependency({ id: 'wrong', status: 'incompatible' });
+  const failed = dependency({ id: 'failed', status: 'failed' });
+  const manual = dependency({ ...incompatible, id: 'manual', installable: false });
+  assert.deepEqual(batchRequiredDependencies([dependency(), incompatible, manual, failed,
+    dependency({ id: 'ready', status: 'ready' }), dependency({ ...incompatible, id: 'extra', required: false }),
+  ]), ['adb', 'wrong']);
+  assert.equal(canInstallDependency(manual), false);
+  assert.equal(canInstallDependency(failed), true);
+  assert.equal(installLabel(failed), '重试安装');
+  assert.equal(installLabel(incompatible), '安装兼容版本');
+  assert.equal(statusLabels.incompatible, '未通过校验');
+});
+
+test('批量安装缺失和未通过校验的可安装必需项，轮询公开任务后 GET 新修订', async (t) => {
   let installed = false, polls = 0;
   const posts: unknown[] = [];
   const states: string[] = [];
@@ -32,7 +48,7 @@ test('安装全部只选择可安装的缺失必需项，轮询公开任务后 G
   t.after(unsubscribe);
   await instance.refresh(signal());
   await instance.installRequired(signal());
-  assert.deepEqual(posts, [{ expected_revision: 'revision-1', dependency_ids: ['adb'] }]);
+  assert.deepEqual(posts, [{ expected_revision: 'revision-1', dependency_ids: ['adb', 'wrong'] }]);
   assert.ok(states.includes('installing:running'));
   assert.equal(instance.snapshot().result?.data.revision, 'r2');
   assert.equal(instance.snapshot().ticket, null);
@@ -54,12 +70,14 @@ test('单项可选安装及重新检测沿最新修订，不调用通用 submit 
   });
   t.after(() => instance.dispose());
   await instance.refresh(signal());
-  await assert.rejects(instance.installRequired(signal()), /没有可安装/);
+  await assert.rejects(instance.installRequired(signal()), /没有可批量安装/);
   await instance.installDependency('adb', signal());
   await instance.scan(signal());
+  await instance.repair('switch_to_managed', ['adb'], signal());
   assert.deepEqual(writes, [
     { path: '/api/v2/plugin-dependencies/release/example/install', body: { expected_revision: 'r1', dependency_ids: ['adb'] } },
     { path: '/api/v2/plugin-dependencies/release/example/scan', body: { expected_revision: 'r2' } },
+    { path: '/api/v2/plugin-dependencies/release/example/repair', body: { expected_revision: 'r3', action: 'switch_to_managed', dependency_ids: ['adb'] } },
   ]);
 });
 
@@ -258,4 +276,14 @@ test('事件串任务、倒序或读取失败保持真实诊断，不抹旧错�
     assert.equal(instance.snapshot().issues.length, 1);
     assert.equal(instance.snapshot().issues[0]?.logId, events ? 'event-error-log' : 'log-error');
   }
+});
+
+test('一键同步包含可选缺项和可重试项，跳过已就绪和需自装的 Java', () => {
+  assert.deepEqual(syncableDependencies([
+    dependency(), dependency({ id: 'java', installable: false }),
+    dependency({ id: 'bundletool', required: false, installable: false }),
+    dependency({ id: 'ffmpeg', required: false }),
+    dependency({ id: 'ffprobe', required: false, status: 'failed' }),
+    dependency({ id: 'scrcpy', status: 'ready' }),
+  ]), ['adb', 'ffmpeg', 'ffprobe']);
 });

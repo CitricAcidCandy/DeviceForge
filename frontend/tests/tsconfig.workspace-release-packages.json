@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "../scripts/workspace-release-packages.ts",
+    "../scripts/workspace-installed-imports.ts",
+    "./workspace-installed-imports.test.ts",
+    "./workspace-release-packages.test.ts"
+  ]
+}

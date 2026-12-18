@@ -2,6 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { readTgz, readZip, writeArchive } from './archives.ts';
 import { checkIdentity, importedMetadata, pluginIdentity } from './metadata.ts';
 import { generateManifestFiles } from './manifest.ts';
+import { checkDistributionIdentity, distributionMetadata, requireDistributionKind } from './distribution.ts';
 import { excludedPath, MAX_FILE_COUNT, MAX_FOLDER_BYTES, MAX_PLUGIN_BYTES, MAX_RESOURCE_BYTES, safeRelativePath, validateFiles } from './rules.ts';
 import type { ArchiveFile, PreparationRequest, PreparedUpload, UploadInspection } from './types.ts';
 
@@ -23,11 +24,19 @@ export async function prepareUpload(request: PreparationRequest): Promise<Upload
   const plugin = kind === 'plugin';
   const single = selection.files[0];
   if (!single || !selection.files.length) throw new Error('请选择上传内容');
-  const archive = selection.mode === 'archive' || (plugin && /\.(zip|tgz|tar\.gz)$/i.test(single.file.name));
+  const archive = selection.mode === 'archive' || ((plugin || kind === 'distribution') && /\.(zip|tgz|tar\.gz)$/i.test(single.file.name));
   const directory = selection.mode === 'directory';
   if (!archive && !directory) {
     if (plugin) throw new Error('插件请选择已构建文件夹或 ZIP/TGZ 便携包');
     if (single.file.size > MAX_RESOURCE_BYTES) throw new Error('单文件超过资源服务 2 GiB 上限');
+    // 普通文件仍保留原字节；仅对限制内可解析的 TGZ 检查是否误选了发行类型。
+    if (/\.(tgz|tar\.gz)$/iu.test(single.file.name) && single.file.size <= MAX_FOLDER_BYTES) {
+      let contained: ArchiveFile[] = [];
+      try { contained = await readTgz(new Uint8Array(await single.file.arrayBuffer()), false); }
+      catch { /* 非 TGZ 或超过归档检查上限的普通资源继续按原始文件处理。 */ }
+      const prefix = contained.length && contained.every(file => file.path.startsWith('package/')) ? 'package/' : '';
+      requireDistributionKind(contained, prefix, kind);
+    }
     const inspection: UploadInspection = { files: [{ path: single.file.name, size: single.file.size }], excluded: [], totalSize: single.file.size, metadata: null, identity: null };
     return metadata ? { file: single.file, sha256: await digest(single.file), inspection } : inspection;
   }
@@ -51,15 +60,19 @@ export async function prepareUpload(request: PreparationRequest): Promise<Upload
     }
   }
   files = files.filter(file => {
+    if (kind === 'distribution' && archive) return true;
     if (excludedPath(file.path)) { excluded.push(file.path); return false; }
     return true;
   });
   validateFiles(files, plugin);
+  const originalPrefix = tgz && files.every(file => file.path.startsWith('package/')) ? 'package/' : '';
+  requireDistributionKind(files, originalPrefix, kind);
   const generated = plugin ? await generateManifestFiles(files, request.localImport === true) : null;
   if (generated) { files = generated.files; tgz = false; validateFiles(files, plugin); }
   const prefix = tgz && files.every(file => file.path.startsWith('package/')) ? 'package/' : '';
   const identity = plugin && !generated?.release ? pluginIdentity(files, prefix) : null;
-  const imported = importedMetadata(files.find(file => file.path === prefix + 'market.json'));
+  const imported = kind === 'distribution' ? distributionMetadata(files, prefix)
+    : importedMetadata(files.find(file => file.path === prefix + 'market.json'));
   if (imported && imported.kind !== kind) throw new Error('包内市场类型与所选类型不一致');
   if (imported) checkIdentity(identity, imported);
   const inspection: UploadInspection = {
@@ -69,6 +82,13 @@ export async function prepareUpload(request: PreparationRequest): Promise<Upload
   };
   if (!metadata && !generated && (!request.localImport || archive)) return inspection;
   const finalMetadata = metadata ?? imported;
+  if (kind === 'distribution' && finalMetadata) {
+    checkDistributionIdentity(files, prefix, finalMetadata);
+    if (imported && (finalMetadata.id !== imported.id || finalMetadata.version !== imported.version))
+      throw new Error('市场身份与包内发行清单不一致');
+    // 宿主发行包保持原字节，简介和更新说明只写入市场目录，避免改变 npm 内容身份。
+    if (archive) return { file: single.file, sha256: await digest(single.file), inspection: { ...inspection, metadata: finalMetadata } };
+  }
   if (finalMetadata) {
     checkIdentity(identity, finalMetadata);
     if (generated?.release && (finalMetadata.id !== generated.release.id || finalMetadata.version !== generated.release.version))

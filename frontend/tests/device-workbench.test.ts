@@ -36,6 +36,25 @@ test('撤销设备工具不留下单项原工作区包装，未改动的插件�
     '只能收拢本次撤销产生的空包装，不改插件原有组合数据');
 });
 
+test('多项设备工具共用一列，更新标题顺序保留当前页签，撤销不覆盖原业务布局', () => {
+  const original: WorkspaceLayout = { version: 1, root: { kind: 'custom', provider: { pluginId: 'custom', viewId: 'custom.layout' },
+    data: { custom: true }, children: [{ kind: 'view', instanceId: 'custom.document' }] }, floating: [], overlays: [] };
+  const tools = [{ instanceId: 'tool.a', title: '甲' }, { instanceId: 'tool.b', title: '乙' }, { instanceId: 'tool.c', title: '丙' }];
+  const owned = new Set(tools.map((item) => item.instanceId));
+  const { root } = deviceToolLayout(original, new Set(), tools);
+  assert.ok(root?.kind === 'split' && root.children[1]?.kind === 'tabs');
+  assert.deepEqual(root.weights, [0.7, 0.3]);
+  assert.ok(original.root);
+  assert.equal(root.children[0], original.root);
+  const current: WorkspaceLayout = { ...original, root: { ...root, weights: [0.6, 0.4], children: [original.root, { ...root.children[1], active: 'tool.b' }] } };
+  const updated = deviceToolLayout(current, owned, [{ instanceId: 'tool.b', title: '新标题' }, { instanceId: 'tool.a', title: '甲' }]);
+  assert.ok(updated.root?.kind === 'split' && updated.root.children[1]?.kind === 'tabs');
+  assert.deepEqual(updated.root.weights, [0.6, 0.4]);
+  assert.equal(updated.root.children[1].active, 'tool.b');
+  assert.equal(updated.root.children[1].items[0]?.title, '新标题');
+  assert.deepEqual(deviceToolLayout(updated, owned, []), original);
+});
+
 const first: DeviceRef = { providerId: 'provider', generation: 'one', localId: 'same' };
 const next: DeviceRef = { providerId: 'provider', generation: 'two', localId: 'same' };
 const oldLayout: WorkspaceLayout = {
@@ -131,8 +150,7 @@ test('工作台父视图拥有子实例可见性，切换设备撤销旧子项�
     assert.equal(screenApplicationsInstance(screen()?.target ?? null), DEVICE_APPS_INSTANCE_ID);
     f.ui.setVisible(DEVICE_WORKBENCH_INSTANCE_ID, true);
     assert.equal(screen()?.visible, true);
-    children.setDirectoryVisible(true);
-    assert.equal(f.ui.snapshot().instances.find((entry) => entry.instanceId === DEVICE_DIRECTORY_INSTANCE_ID)?.visible, true);
+    assert.equal(f.ui.snapshot().instances.some((entry) => entry.instanceId === DEVICE_DIRECTORY_INSTANCE_ID), false);
     f.ui.setVisible(DEVICE_WORKBENCH_INSTANCE_ID, false);
     assert.ok(f.ui.snapshot().instances.filter((entry) => entry.instanceId !== DEVICE_WORKBENCH_INSTANCE_ID).every((entry) => !entry.visible));
     f.context.devices?.select(next);
@@ -143,7 +161,7 @@ test('工作台父视图拥有子实例可见性，切换设备撤销旧子项�
     const replacement = createWorkbenchChildren(f.context, current.instance);
     assert.deepEqual(targetReference(screen()?.target ?? null), next);
     assert.equal(screenApplicationsInstance(screen()?.target ?? null), DEVICE_APPS_INSTANCE_ID);
-    assert.equal(f.ui.snapshot().instances.length, 4);
+    assert.equal(f.ui.snapshot().instances.length, 3);
     children.dispose(); replacement.dispose();
     assert.equal(screen()?.reason, null);
     const changed = updateDeviceReference(screenWorkbenchTarget(first), next);
@@ -159,12 +177,13 @@ test('设备组合层Tailwind规则生成实际容器查询，不退回浏览器
     '@max-[1024px]/device-screen:grid-cols-[minmax(0,1fr)]',
     '@max-[1180px]/device-screen:grid-cols-[minmax(0,1fr)_312px]',
     '@max-[1024px]/device-screen:row-start-2',
-    '@max-[1024px]/device:top-3',
+    '@min-[840px]/device:w-[364px]', '@min-[1100px]/device:w-[388px]',
   ]);
   assert.match(css, /container-name: device-screen/);
   assert.match(css, /@container device-screen \(width < 1024px\)/);
   assert.match(css, /@container device-screen \(width < 1180px\)/);
-  assert.match(css, /@container device \(width < 1024px\)/);
+  assert.match(css, /@container device \(width >= 840px\)/);
+  assert.match(css, /@container device \(width >= 1100px\)/);
   assert.doesNotMatch(css, /@media/);
 });
 
@@ -185,7 +204,7 @@ test('额外工作台使用独立子实例，不关闭主工作台或争用旧�
     const extra = createWorkbenchChildren(f.context, secondary.instance);
     assert.notEqual(extra.screenInstanceId, primary.screenInstanceId);
     assert.notEqual(extra.applicationsInstanceId, DEVICE_APPS_INSTANCE_ID);
-    assert.notEqual(extra.directoryInstanceId, primary.directoryInstanceId);
+    assert.deepEqual(extra.owned().map(({ id }) => id), [extra.screenInstanceId, extra.applicationsInstanceId]);
     assert.equal(screen.instance.signal.aborted, false);
     f.ui.close(id);
     assert.equal(screen.instance.signal.aborted, false);
@@ -211,7 +230,7 @@ test('主工作台换代保留显式提供者、空选择和插件自有目标�
     const provider = { pluginId: 'alternative', viewId: 'alternative.apps' };
     f.ui.selectProvider(children.applicationsInstanceId, provider);
     f.ui.setTarget(children.applicationsInstanceId, { documentId: '插件草稿目标' });
-    f.ui.selectProvider(children.directoryInstanceId, null);
+    f.ui.selectProvider(children.screenInstanceId, null);
     f.context.devices?.select(next);
     const current = f.registry.resolveView(DEVICE_WORKBENCH_INSTANCE_ID);
     assert.ok(current);
@@ -219,7 +238,7 @@ test('主工作台换代保留显式提供者、空选择和插件自有目标�
     const apps = f.ui.snapshot().instances.find((entry) => entry.instanceId === replacement.applicationsInstanceId);
     assert.deepEqual(apps?.provider, provider);
     assert.deepEqual(apps?.target, { documentId: '插件草稿目标' });
-    assert.equal(f.ui.snapshot().instances.find((entry) => entry.instanceId === replacement.directoryInstanceId)?.provider, null);
+    assert.equal(f.ui.snapshot().instances.find((entry) => entry.instanceId === replacement.screenInstanceId)?.provider, null);
     children.dispose(); replacement.dispose();
   } finally { await f.close(); }
 });

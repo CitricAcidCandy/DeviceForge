@@ -1,6 +1,6 @@
 {
   "id": "msgpack",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "protocol_version": 2,
   "executable": "请填写已构建插件的绝对路径",
   "args": [],

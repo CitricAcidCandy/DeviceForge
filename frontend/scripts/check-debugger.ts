@@ -7,7 +7,8 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const plugin = fileURLToPath(new URL('../../examples/browser-debugger/', import.meta.url));
 const read = ts.readConfigFile(join(root, 'tsconfig.json'), ts.sys.readFile);
 if (read.error) throw new Error('前端严格类型配置读取失败');
-const config = ts.parseJsonConfigFileContent(read.config, ts.sys, root);
+// 主工程跳过直接引用示例的测试，独立检查仍覆盖它们。
+const config = ts.parseJsonConfigFileContent({ ...read.config, exclude: [] }, ts.sys, root);
 if (config.errors.length) throw new Error('前端严格类型配置解析失败');
 const roots = config.fileNames.filter(path => /[\\/](?:tests[\\/](?:bundled-debugger|product-plugin-startup|debugger)[^\\/]*|scripts[\\/](?:check-debugger|build-debugger-plugin|freeze-debugger|debugger[^\\/]*))\.tsx?$/.test(path));
 roots.push(join(root, 'src/app/debugger-runtime.ts'), join(root, 'src/app/main.ts'));

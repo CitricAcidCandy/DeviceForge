@@ -15,6 +15,7 @@ import {
   createMarketplacePublishEntry,
   initialMarketplaceUploadDraft,
   draftFromMetadata,
+  emptyMarketplaceUploadDraft,
   type MarketplaceUploadDraft,
 } from '../../upload.ts';
 import { MarketplaceUploadForm } from '../MarketplaceUploadForm/index.tsx';
@@ -58,6 +59,7 @@ export function LegacyMarketplaceUploadDialog({
   const [uncertain, setUncertain] = useState(false);
   const request = useRef<AbortController | null>(null);
   const publishing = useRef(false);
+  const autofilledSelection = useRef<UploadSelection | null>(null);
 
   useEffect(() => () => {
     const controller = request.current;
@@ -79,6 +81,7 @@ export function LegacyMarketplaceUploadDialog({
     setStep(1);
     setDraft(initialMarketplaceUploadDraft);
     setSelection(null);
+    autofilledSelection.current = null;
     setInspection(null);
     setPrepared(null);
     setPending(false);
@@ -125,8 +128,11 @@ export function LegacyMarketplaceUploadDialog({
         if (controller.signal.aborted || request.current !== controller) return;
         const inspected = 'inspection' in result ? result.inspection : result;
         setInspection(inspected);
-        if (inspected.metadata) setDraft(draftFromMetadata(inspected.metadata));
-        else if (inspected.identity) setDraft(current => ({ ...current, id: inspected.identity?.id ?? current.id, version: inspected.identity?.version ?? current.version, details: JSON.stringify({ plugin_kind: inspected.identity?.kind }) }));
+        if (autofilledSelection.current !== selection) {
+          if (inspected.metadata) setDraft(draftFromMetadata(inspected.metadata));
+          else if (inspected.identity) setDraft(current => ({ ...current, id: inspected.identity?.id ?? current.id, version: inspected.identity?.version ?? current.version, details: JSON.stringify({ plugin_kind: inspected.identity?.kind }) }));
+          autofilledSelection.current = selection;
+        }
         setStep(2);
       } catch (reason) { if (!controller.signal.aborted) setError(publicationErrorMessage(reason, '无法准备上传内容')); }
       finally { if (request.current === controller) { request.current = null; if (!controller.signal.aborted) setPending(false); } }
@@ -250,7 +256,10 @@ export function LegacyMarketplaceUploadDialog({
               selection={selection}
               disabled={pending || completed}
               onSelectionChange={(nextSelection) => {
+                if (request.current || completed) return;
+                autofilledSelection.current = null;
                 setSelection(nextSelection);
+                setDraft(current => emptyMarketplaceUploadDraft(current.kind));
                 setInspection(null);
                 setPrepared(null);
                 setError(null);

@@ -31,9 +31,9 @@ export function CompositionRoot({ services }: { readonly services: ProductPlatfo
     const release = events?.subscribeEvent('host.platform.recovery.requested', () => services.runtime.recovery.open());
     return () => { void release?.(); };
   }, [services]);
-  return <MessageProvider controller={services.messages}><div className="relative h-dvh min-h-0 w-full overflow-hidden bg-[#F5F6FB]">
+  return <MessageProvider controller={services.messages}><div className="relative h-dvh min-h-0 w-full overflow-hidden bg-background">
     <div ref={target} className="relative h-full min-h-0 w-full" />
     {shell && <PlatformRecovery services={services} shell={shell} />}
-    {error && <p role="alert" className="fixed left-6 top-6 z-[700] rounded-xl border border-[#F1D8B5] bg-white p-5 text-sm text-[#A65D0D]">{error}</p>}
+    {error && <p role="alert" className="fixed left-6 top-6 z-[700] rounded-xl border border-warning/25 bg-card p-5 text-sm text-warning">{error}</p>}
   </div></MessageProvider>;
 }

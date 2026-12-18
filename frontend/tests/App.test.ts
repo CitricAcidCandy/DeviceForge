@@ -4,12 +4,16 @@ import { createServer } from 'vite';
 import { act, createElement } from 'react';
 import type { ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createProductServices } from '../src/app/product/services.ts';
 import type { ProductServices } from '../src/app/product/services.ts';
+import { registerCompositionStartupImports } from './composition-startup-imports.ts';
 import { dom } from './dom-fixtures.ts';
 import { JSDOM } from 'jsdom';
 import { requestUrl, success } from './fixtures.ts';
 import { directory, provider } from './device-fixtures.ts';
+
+const loader = registerCompositionStartupImports();
+const { createProductServices } = await import('../src/app/product/services.ts');
+loader.dispose();
 
 function componentModule(
   value: unknown,
@@ -42,13 +46,14 @@ async function verifyStaticRendering() {
       '自动化',
       '终端',
       'AI 助手',
-      '数据分析',
+      'DEX / MessagePack',
       '任务与日志',
       '市场',
       '设置',
       '工作台',
       '深度调试',
       '扩展创作',
+      '文件与分析',
       '工坊',
     ])
       assert.ok(result.includes(label), `缺少入口或页面：${label}`);
@@ -159,6 +164,10 @@ test('中后台分组导航、折叠与专注保留页面草稿，设备上下�
     },
   });
   const { createRoot } = await import('react-dom/client');
+  const uiLoader = registerCompositionStartupImports();
+  const { installPublicUi } = await import('../src/app/public-ui.ts');
+  uiLoader.dispose();
+  const releaseUi = installPublicUi();
   const root = createRoot(target);
   try {
     const loaded: unknown = await server.ssrLoadModule('/src/app/product/App.tsx');
@@ -200,7 +209,7 @@ test('中后台分组导航、折叠与专注保留页面草稿，设备上下�
       ['automation', '自动化'],
       ['terminal', '终端'],
       ['ai', 'AI 助手'],
-      ['analysis', '数据分析'],
+      ['analysis', 'DEX / MessagePack'],
       ['tasks', '任务与日志'],
       ['marketplace', '市场'],
       ['settings', '设置'],
@@ -226,7 +235,7 @@ test('中后台分组导航、折叠与专注保留页面草稿，设备上下�
     );
     assert.deepEqual(
       Array.from(navigation().querySelectorAll('h2')).map((heading) => heading.textContent),
-      ['工作台', '深度调试', '扩展创作', '工坊'],
+      ['工作台', '深度调试', '扩展创作', '文件与分析', '工坊'],
     );
     assertCurrent('devices', '设备');
     for (const [routeId, label] of routes) {
@@ -318,29 +327,25 @@ test('中后台分组导航、折叠与专注保留页面草稿，设备上下�
     assert.match(mobileDialog.textContent ?? '', /工坊导航/);
     assert.equal(mobileDialog.querySelectorAll('button[data-navigation-route]').length, routes.length);
     assert.ok(mobileDialog.contains(windowRef.document.activeElement), '抽屉打开后焦点应进入抽屉');
+    // 抽屉卸载后，焦点作用域才会安排返回触发器的计时器。
+    const waitForDrawerClose = async () => {
+      await act(async () => { await new Promise<void>((resolve) => setTimeout(resolve, 0)); });
+      assert.ok(!windowRef.document.querySelector('[role="dialog"]'), '导航抽屉应已关闭');
+      assert.ok(windowRef.document.activeElement === mobileTrigger, '关闭后焦点应返回导航触发器');
+    };
     await act(async () => {
       mobileDialog.dispatchEvent(
         new windowRef.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
       );
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
     });
-    assert.equal(windowRef.document.querySelector('[role="dialog"]'), null);
-    assert.equal(windowRef.document.activeElement, mobileTrigger, 'Escape关闭后焦点返回导航触发器');
+    await waitForDrawerClose();
     await act(async () => mobileTrigger.click());
     const routeDialog = windowRef.document.querySelector('[role="dialog"]');
     assert.ok(routeDialog);
     const mobileSettings = routeDialog.querySelector('button[data-navigation-route="settings"]');
     assert.ok(mobileSettings instanceof windowRef.HTMLButtonElement);
-    await act(async () => {
-      mobileSettings.click();
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    });
-    assert.equal(windowRef.document.querySelector('[role="dialog"]'), null);
-    assert.equal(
-      windowRef.document.activeElement,
-      mobileTrigger,
-      '抽屉导航后应释放焦点限制并返回触发器',
-    );
+    await act(async () => mobileSettings.click());
+    await waitForDrawerClose();
     assertCurrent('settings', '设置');
     assert.equal(target.querySelector('#settings-content'), configuration);
     assert.equal(configuration.value, '{"草稿":"保留"}');
@@ -383,6 +388,7 @@ test('中后台分组导航、折叠与专注保留页面草稿，设备上下�
     assert.equal(windowRef.document.querySelector('[role="dialog"]'), null);
   } finally {
     await act(async () => root.unmount());
+    releaseUi();
     await services.dispose();
     await server.close();
     browser.window.close();

@@ -9,6 +9,7 @@ export interface Component {
   id: string; version: string; kind: 'server' | 'browser'; root: string;
   package_name: string; files: string[]; entrypoints: Record<string, Entrypoint>;
   plugin: { [key: string]: Json };
+  contributions?: Partial<Record<'components' | 'modules' | 'commands' | 'services' | 'beforeTaskSubmit' | 'themes', string[]>>;
 }
 export interface DependencySource {
   kind: 'market' | 'official'; url: string; platform: string; version: string;

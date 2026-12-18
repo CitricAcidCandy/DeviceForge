@@ -58,19 +58,19 @@ export function createDeviceViewsBridge(services: ProductPlatformServices): WebP
         target.inert = !visible || !matches;
         let body: ReactNode;
         if (!reference) {
-          body = <p role="status" className="px-6 py-12 text-center text-xs leading-6 text-[#596479]">
-            请在设备目录选择设备。这里只展示当前工作区目标，不会自动补选或发起设备操作。
+          body = <p role="status" className="px-6 py-12 text-center text-xs leading-6 text-muted-foreground">
+            请先在设备工作台选择设备。
           </p>;
         } else if (!matches) {
           body = <div role="status" className="px-6 py-12 text-center">
-            <p className="text-sm font-semibold text-[#222631]">设备目标已变化</p>
-            <p className="mt-2 text-xs leading-6 text-[#596479]">
+            <p className="text-sm font-semibold text-ink">设备目标已变化</p>
+            <p className="mt-2 text-xs leading-6 text-muted-foreground">
               当前观测与此实例的完整设备引用不一致，已停止显示交互。请重新核对工作区目标，不会自动改选设备或重放操作。
             </p>
           </div>;
         } else {
           body = Composition && applicationInstance
-            ? <Composition services={screenServices} context={context} screenInstanceId={initial.instanceId} instanceId={applicationInstance} active={visible} />
+            ? <Composition services={screenServices} context={context} screenInstanceId={initial.instanceId} active={visible} />
             : <DeviceScreen services={screenServices} active={visible} applicationPane={false} />;
         }
         root.render(<section hidden={!visible} inert={!visible}

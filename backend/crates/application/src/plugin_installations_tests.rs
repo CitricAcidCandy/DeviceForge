@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use std::sync::Mutex;
 #[path = "plugin_installations_tests/actions.rs"]
 mod actions;
+#[path = "plugin_installations_tests/migration.rs"]
+mod migration;
 
 fn release(id: &str, revision: char) -> InstalledRelease {
     InstalledRelease {
@@ -45,6 +47,24 @@ struct Prepared {
 }
 #[async_trait]
 impl PreparedInstallation for Prepared {
+    async fn commit_migration(self: Box<Self>, plan: MigrationPlan) -> Result<InstalledRelease> {
+        let mut current = self.current.lock().unwrap();
+        let old = current
+            .as_ref()
+            .ok_or_else(|| Error::Conflict("旧安装不存在".into()))?;
+        if plan
+            .sources
+            .first()
+            .is_none_or(|source| source.revision != old.revision || source.enabled != old.enabled)
+        {
+            return Err(Error::Conflict("迁移修订已变化".into()));
+        }
+        *self.previous.lock().unwrap() = current.clone();
+        let mut info = self.info;
+        info.enabled = plan.enabled;
+        *current = Some(info.clone());
+        Ok(info)
+    }
     fn info(&self) -> &InstalledRelease {
         &self.info
     }
@@ -65,6 +85,44 @@ impl PreparedInstallation for Prepared {
 }
 #[async_trait]
 impl InstallationStore for Store {
+    async fn migration_plan(&self, source: InstallSource) -> Result<MigrationPlan> {
+        let old = self
+            .current
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| Error::Conflict("无旧安装".into()))?;
+        Ok(MigrationPlan {
+            source,
+            id: self.next.id.clone(),
+            version: self.next.version.clone(),
+            revision: self.next.revision.clone(),
+            sources: vec![MigrationSource {
+                kind: MigrationSourceKind::Installation,
+                id: old.id,
+                component_kind: None,
+                revision: old.revision,
+                enabled: old.enabled,
+            }],
+            configurations: self
+                .next
+                .components
+                .iter()
+                .map(|component| MigrationConfiguration {
+                    id: component.id.clone(),
+                    kind: component.kind,
+                    revision: None,
+                })
+                .collect(),
+            enabled: old.enabled,
+            plan_digest: String::new(),
+            issues: Vec::new(),
+        })
+    }
+    async fn rollback_migration(&self, _: &str, _: &str) -> Result<()> {
+        *self.current.lock().unwrap() = self.previous.lock().unwrap().clone();
+        Ok(())
+    }
     async fn plan(&self, _: InstallSource) -> Result<InstallationPlan> {
         Err(Error::Invalid("本用例不调用计划".into()))
     }
