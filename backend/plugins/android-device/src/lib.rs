@@ -37,6 +37,7 @@ pub async fn execute(request: Request, context: InvocationContext) -> Execution 
         operations::Input::Install { .. }
             | operations::Input::InstallApks { .. }
             | operations::Input::Screenshot { .. }
+            | operations::Input::Logcat { .. }
             | operations::Input::Performance { .. }
             | operations::Input::StackProbe { .. }
             | operations::Input::ProfileRecord { .. }

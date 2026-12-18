@@ -140,7 +140,7 @@ async function fixture(initialWidth = 1424, layout: WorkspaceLayout = split) {
   };
 }
 
-test('恢复原64/236导航且以实际容器1100断点响应，隐藏不翻转密度', async () => {
+test('Studio 使用 64/212 导航且以实际容器 1100 断点响应，隐藏不翻转密度', async () => {
   const f = await fixture(940);
   try {
     await f.render();
@@ -151,19 +151,19 @@ test('恢复原64/236导航且以实际容器1100断点响应，隐藏不翻转�
     classes(shell, ['grid-cols-[64px_minmax(0,1fr)]']);
     assert.equal([...shell.querySelectorAll('*'), shell].some((element) =>
       element.getAttribute('class')?.includes('max-[1100px]')), false);
-    assert.equal(shell.querySelector('aside')?.textContent?.includes('设备工坊 DeviceForge'), false);
+    assert.equal(shell.querySelector('aside')?.textContent?.includes('设备工坊'), false);
     await f.resize(1099);
     classes(shell, ['grid-cols-[64px_minmax(0,1fr)]']);
     await f.resize(0);
     assert.equal(f.controller.snapshot().compact, true);
     await f.resize(1100);
     assert.equal(f.controller.snapshot().compact, false);
-    classes(shell, ['grid-cols-[236px_minmax(0,1fr)]']);
-    assert.equal(shell.querySelector('aside')?.textContent?.includes('设备工坊 DeviceForge'), true);
+    classes(shell, ['grid-cols-[212px_minmax(0,1fr)]']);
+    assert.equal(shell.querySelector('aside')?.textContent?.includes('设备工坊'), true);
     Object.defineProperty(f.window, 'innerWidth', { configurable: true, value: 800 });
     await f.resize(1424);
     assert.equal(f.controller.snapshot().compact, false);
-    classes(shell, ['grid-cols-[236px_minmax(0,1fr)]']);
+    classes(shell, ['grid-cols-[212px_minmax(0,1fr)]']);
   } finally { await f.close(); }
 });
 
@@ -190,6 +190,28 @@ test('容器缩窄隐藏及切换视图保留原草稿DOM，不重挂业务且�
     assert.equal(f.released.size, 0);
     assert.equal(JSON.stringify(f.ui.readLayout('business.work')), before);
   } finally { await f.close(); }
+});
+
+test('Studio 窄栏采用注入方页签标题，动态改名时保留对应视图草稿', async () => {
+  const layout: WorkspaceLayout = { ...split, root: { kind: 'tabs', active: 'one', items: [
+    { id: 'one', title: '插件自定义标题', node: { kind: 'view', instanceId: 'deviceforge_shell.one' } },
+    { id: 'two', node: { kind: 'view', instanceId: 'deviceforge_shell.two' } },
+  ] } };
+  const sample = await fixture(940, layout);
+  try {
+    await sample.render();
+    const tabs = () => [...sample.target.querySelectorAll('[aria-label="当前页面功能"] button')].map((item) => item.textContent);
+    assert.deepEqual(tabs(), ['插件自定义标题', '第二个视图']);
+    const input = sample.target.querySelector<HTMLInputElement>('main input'); assert.ok(input);
+    input.value = '保留编辑内容';
+    const root = layout.root; assert.ok(root?.kind === 'tabs');
+    await act(async () => { sample.ui.writeLayout('business.work', { ...layout, root: { ...root,
+      items: root.items.map((item) => item.id === 'one' ? { ...item, title: '标题已更新' } : item),
+    } }); });
+    assert.deepEqual(tabs(), ['标题已更新', '第二个视图']);
+    assert.equal(sample.target.querySelector('main input'), input);
+    assert.equal(input.value, '保留编辑内容');
+  } finally { await sample.close(); }
 });
 
 test('底栏插件按内容流式展开而非固定八格高或六十四格宽，挂载仍由原池管理', async () => {
@@ -228,9 +250,12 @@ test('外壳头尾按内容换行，嵌套页签和分栏贯通可收缩高度�
     await f.render();
     const shell = f.target.firstElementChild;
     assert.ok(shell);
-    classes(shell, ['grid-rows-[auto_minmax(0,1fr)_auto_auto]', 'overflow-hidden']);
-    classes(shell.querySelector(':scope > header'), ['min-h-[54px]', 'min-w-0', 'flex-wrap']);
-    classes(shell.querySelector(':scope > footer'), ['min-h-[26px]', 'min-w-0', 'flex-wrap']);
+    classes(shell, ['grid-rows-[fit-content(28%)_minmax(0,1fr)_fit-content(20%)]', 'overflow-hidden']);
+    classes(shell.querySelector(':scope > header'), ['min-h-[58px]', '@min-[1100px]/default-shell:min-h-[72px]', 'min-w-0', 'flex-wrap', 'overflow-auto']);
+    classes(shell.querySelector(':scope > footer'), ['min-h-[30px]', 'min-w-0', 'flex-wrap', 'overflow-auto']);
+    assert.ok(shell.querySelector(':scope > footer [aria-label="任务与通知"]'));
+    assert.equal(shell.querySelector('header h1')?.textContent, '设备工作区与长标题');
+    assert.equal(shell.querySelector('[aria-label="页面扩展"]'), null);
     const main = shell.querySelector('main');
     classes(main, ['flex', 'flex-col', 'min-h-0', 'min-w-0', 'overflow-hidden']);
     assert.equal(main?.querySelector('[title="页面来自 business"]'), null);

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { isIP } from 'node:net';
 import { readRootConfiguration } from './root-config.mjs';
 import { parseAuthoringOptions } from './plugin-authoring/commands.mjs';
+import { parsePluginInstallSource } from './market-plugin-source.mjs';
 import {
   DEFAULT_MARKETPLACE_URL,
   readMarketplaceConfig,
@@ -15,13 +16,17 @@ export {
 } from './marketplace.mjs';
 
 export const help = `DeviceForge · 设备工坊
+不带参数时自动执行 start，默认监听局域网。仅限本机请用 start --ip 127.0.0.1。
 用法：deviceforge start [--ip 0.0.0.0] [--port 7030] [--mcp-port 7032] [--data-dir 目录] [--marketplace-url 地址 | --marketplace-config 文件]
       deviceforge plugin pack [manifest.json] [--out 新目录] [--platform win32-x64] [--prepare-only true]
       deviceforge plugin finalize <实际准备回执.json>
       deviceforge plugin plan <打包目录> --server 资源服务地址
       deviceforge plugin publish <打包目录> --server 资源服务地址
+      deviceforge plugin install <ID[@latest|@具体版本]> [--marketplace-url 市场地址] [--api-url 服务地址]
+      deviceforge plugin update <发布ID> <ID[@latest|@具体版本]> --expected-revision 旧修订 [--marketplace-url 市场地址] [--api-url 服务地址]
       deviceforge plugin install <release.json完整URL|离线ZIP> [--api-url 服务地址] [--release-id ID --release-version 版本 --manifest-sha256 摘要]
       deviceforge plugin update <发布ID> <release.json完整URL|离线ZIP> --expected-revision 旧修订 [--api-url 服务地址]
+      deviceforge plugin migrate <ID[@版本]|release.json完整URL|离线ZIP> [--confirm 计划摘要] [--marketplace-url 市场地址] [--api-url 服务地址]
       deviceforge plugin list [--api-url 服务地址]
       deviceforge plugin cleanup [--dry-run true|false] [--api-url 服务地址]
       deviceforge plugin dependencies [get] <release|server|browser> <ID> [--api-url 服务地址]
@@ -42,6 +47,11 @@ config import 校验后原子替换根配置；不会导入令牌或业务/插�
 资源服务独立启动；市场默认地址为 ${DEFAULT_MARKETPLACE_URL}。
 --marketplace-url 指定市场地址；--marketplace-config 指定包含 sources 的 JSON 来源清单，两者互斥。
 统一安装使用当前运行服务的用户目录；URL 安装须同时提供 ID、版本、SHA-256，必要输入不足时须先配置。
+插件ID安装/更新从公开市场目录选择完整发布；省略版本或 @latest 选择最高正式语义版本，指定版本精确匹配。
+插件ID来源的市场按 --marketplace-url、DEVICEFORGE_MARKETPLACE_URL、默认地址选择，不读取用户根配置。
+插件ID不能混用 URL 身份参数，URL/ZIP 不能混用 --marketplace-url；不会通过 npm 安装普通 TGZ。
+migrate 默认仅打印迁移计划；--confirm 要求64位小写计划摘要，本次重新预检后相同才提交，变化时拒绝。
+migrate 的 URL 来源同样要求 --release-id、--release-version、--manifest-sha256；ZIP 预检需要先上传产物。
 --api-url 默认 http://127.0.0.1:7030，或 DEVICEFORGE_API_URL；不会启动另一个后端。
 Ctrl+C 结束客户端等待，已提交的服务器任务可在任务页面继续查看。
 cleanup 默认只预览；--dry-run false 才由服务器清理未被引用的资源。
@@ -59,7 +69,8 @@ export function readApiToken(environment = process.env) {
 }
 
 export function parseOptions(args, environment = process.env) {
-  if (!args.length || ['--help', '-h', 'help'].includes(args[0])) return { command: 'help' };
+  if (!args.length) args = ['start'];
+  if (['--help', '-h', 'help'].includes(args[0])) return { command: 'help' };
   const authoring = parseAuthoringOptions(args);
   if (authoring) return authoring;
   const command =
@@ -70,6 +81,7 @@ export function parseOptions(args, environment = process.env) {
             'install',
             'list',
             'update',
+            'migrate',
             'cleanup',
             'dependencies',
             'install-legacy',
@@ -90,9 +102,10 @@ export function parseOptions(args, environment = process.env) {
     marketplaceSources: [{ name: '本地默认市场', url: DEFAULT_MARKETPLACE_URL }],
   };
   const dependencies = command === 'plugin.dependencies';
+  const migration = command === 'plugin.migrate';
   const unified =
     dependencies ||
-    ['plugin.install', 'plugin.update', 'plugin.list', 'plugin.cleanup'].includes(command);
+    ['plugin.install', 'plugin.update', 'plugin.migrate', 'plugin.list', 'plugin.cleanup'].includes(command);
   if (unified) options.apiUrl = environment.DEVICEFORGE_API_URL || 'http://127.0.0.1:7030';
   if (command === 'plugin.cleanup') options.dryRun = true;
   const rest = args.slice(command === 'start' ? 1 : 2);
@@ -115,7 +128,7 @@ export function parseOptions(args, environment = process.env) {
     options.updateId = rest.shift();
   }
   if (
-    ['plugin.install', 'plugin.update', 'plugin.install-legacy', 'config.import'].includes(command)
+    ['plugin.install', 'plugin.update', 'plugin.migrate', 'plugin.install-legacy', 'config.import'].includes(command)
   ) {
     if (!rest[0] || rest[0].startsWith('-'))
       throw new Error(
@@ -123,7 +136,7 @@ export function parseOptions(args, environment = process.env) {
           ? '配置导入要求本地 JSON 文件'
           : command === 'plugin.install-legacy'
             ? '兼容安装要求插件目录、npm 包名或 tgz'
-            : '统一安装要求清单 URL 或离线 ZIP',
+            : '统一安装要求插件 ID、清单 URL 或离线 ZIP',
       );
     options.source = rest.shift();
   }
@@ -158,6 +171,7 @@ export function parseOptions(args, environment = process.env) {
         '--expected-revision',
         '--dry-run',
         '--dependency-ids',
+        '--confirm',
       ].includes(key) ||
       seen.has(key) ||
       !value ||
@@ -173,10 +187,15 @@ export function parseOptions(args, environment = process.env) {
       if (command !== 'start') throw new Error('--ip 只用于启动命令');
       options.ip = value;
     } else if (key === '--data-dir') {
+      if (migration) throw new Error('迁移位置由服务器用户目录决定，不接受 --data-dir');
       if (dependencies) throw new Error('依赖位置由服务器决定，不接受 --data-dir');
       if (command === 'plugin.cleanup')
         throw new Error('清理位置由服务器用户目录决定，不接受 --data-dir');
       options.dataDirectory = resolve(value);
+    } else if (key === '--confirm') {
+      if (!migration || !/^[a-f0-9]{64}$/.test(value))
+        throw new Error('--confirm 只用于迁移，值必须为64位小写计划摘要 SHA-256');
+      options.confirm = value;
     } else if (key === '--dry-run') {
       if (command !== 'plugin.cleanup' || !['true', 'false'].includes(value))
         throw new Error('--dry-run 只用于资源清理，值必须为 true 或 false');
@@ -193,6 +212,11 @@ export function parseOptions(args, environment = process.env) {
         throw new Error('依赖 ID 须为最多128个不重复的有效标识，以逗号分隔');
       options.dependencyIds = ids;
     } else if (
+      key === '--marketplace-url' &&
+      ['plugin.install', 'plugin.update', 'plugin.migrate'].includes(command)
+    ) {
+      options.marketplaceUrl = validateMarketplaceUrl(value);
+    } else if (
       [
         '--api-url',
         '--release-id',
@@ -203,6 +227,8 @@ export function parseOptions(args, environment = process.env) {
     ) {
       if (!unified || (['plugin.list', 'plugin.cleanup'].includes(command) && key !== '--api-url'))
         throw new Error(`${key} 只用于统一安装命令`);
+      if (migration && key === '--expected-revision')
+        throw new Error('迁移使用 --confirm 计划摘要，不接受 --expected-revision');
       if (
         dependencies &&
         key !== '--api-url' &&
@@ -259,6 +285,27 @@ export function parseOptions(args, environment = process.env) {
       throw new Error('依赖 scan/install 要求 --expected-revision，避免使用过期依赖清单');
     if (options.updateId && options.releaseId && options.updateId !== options.releaseId)
       throw new Error('更新目标与发布 ID 不一致');
+  }
+  if (['plugin.install', 'plugin.update', 'plugin.migrate'].includes(command)) {
+    const source = parsePluginInstallSource(options.source);
+    const hasIdentity = [options.releaseId, options.releaseVersion, options.manifestSha256].some(
+      (value) => value !== undefined,
+    );
+    if (source.kind === 'id') {
+      if (hasIdentity)
+        throw new Error('插件ID来源不能混用 --release-id、--release-version 或 --manifest-sha256');
+      if (options.updateId && options.updateId !== source.id)
+        throw new Error('更新目标与市场插件ID不一致');
+      options.marketplaceUrl = validateMarketplaceUrl(
+        options.marketplaceUrl ??
+          environment.DEVICEFORGE_MARKETPLACE_URL ??
+          DEFAULT_MARKETPLACE_URL,
+      );
+    } else {
+      if (options.marketplaceUrl !== undefined)
+        throw new Error('清单URL或离线ZIP不能混用 --marketplace-url');
+      if (source.kind === 'zip' && hasIdentity) throw new Error('离线ZIP不能混用市场来源身份参数');
+    }
   }
   return options;
 }

@@ -1,13 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../../../../components/index.ts';
-import { missingRequiredDependencies } from '../../../../features/plugin-dependencies/index.ts';
-import type { DependencyTarget } from '../../../../features/plugin-dependencies/index.ts';
+import { batchRequiredDependencies } from '../../../../features/plugin-dependencies/index.ts';
+import type { DependencyRepairAction, DependencyTarget } from '../../../../features/plugin-dependencies/index.ts';
 import type { ApiClient } from '../../../../services/api/index.ts';
 import { DependencyList } from './DependencyList.tsx';
 import { useDependencies } from './use-dependencies.ts';
 
 const phaseLabels = { idle: '', loading: '正在读取依赖状态…', scanning: '正在重新检测依赖…',
-  installing: '正在安装依赖…', querying: '正在查询已提交的依赖任务…' };
+  installing: '正在安装依赖…', repairing: '正在执行依赖修复…', querying: '正在查询已提交的依赖任务…' };
 const jobLabels = { queued: '排队中', running: '运行中', succeeded: '已成功', failed: '已失败', cancelled: '已取消' };
 const stageLabels = { preparing: '准备依赖', downloading: '下载依赖', verifying: '校验依赖',
   deploying: '部署依赖', activating: '应用配置', complete: '处理完成' };
@@ -23,11 +23,17 @@ export interface PluginDependenciesProps {
 function DependenciesPanel({ client, target, name, onClose, onUpdated }: Omit<PluginDependenciesProps, 'target'> & { target: DependencyTarget }) {
   const { state, controller, invoke, syncIssue } = useDependencies(client, target);
   const [copyMessage, setCopyMessage] = useState('');
+  const [confirmingAction, setConfirmingAction] = useState<DependencyRepairAction | null>(null);
   const view = state?.result?.data;
   const busy = !state || state.phase !== 'idle';
   const disabled = busy || !view || !!state?.stale || !!state?.ticket;
-  const required = missingRequiredDependencies(view?.dependencies ?? []);
+  const required = batchRequiredDependencies(view?.dependencies ?? []);
   const progress = state?.progress;
+  const repairPlan = view?.repair_plan;
+  const hasRepairPlan = !!repairPlan && (repairPlan.issues.length > 0 || repairPlan.actions.length > 0);
+  useEffect(() => {
+    setConfirmingAction(null);
+  }, [view?.revision]);
   async function copy(logId: string) {
     try { await navigator.clipboard.writeText(logId); setCopyMessage('日志 ID 已复制'); }
     catch { setCopyMessage('复制失败，请选中日志 ID 手动复制'); }
@@ -37,11 +43,11 @@ function DependenciesPanel({ client, target, name, onClose, onUpdated }: Omit<Pl
       <SheetHeader className="border-b border-[color:var(--hairline)] p-5 pr-12">
         <SheetTitle className="break-words text-lg text-[color:var(--text-strong)]">插件依赖 · {name}</SheetTitle>
         <SheetDescription className="text-xs text-[color:var(--text-muted)]">
-          仅管理运行后端的电脑，不操作当前浏览器电脑或已连接设备。空配置由后端自动发现，无需先填写工具路径。
+          仅管理运行后端的电脑，不操作当前浏览器电脑或已连接设备。
         </SheetDescription>
       </SheetHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-5">
-        <p className="text-xs text-[color:var(--text-muted)]">正常安装插件会自动检测并复用本机及 .deviceforge 中的兼容依赖，缺失必需项会自动下载和配置；无需另点依赖安装。此面板用于失败补救、依赖失效后重检与可选工具补装。</p>
+        <p className="text-xs text-[color:var(--text-muted)]">安装插件时会自动检测依赖。批量安装只处理缺失或未通过校验且可自动安装的必需项。失败项请逐项重试，可选项按需安装。若提示「需要配置」，请另行补齐插件配置。</p>
         <p className="break-all font-mono text-xs text-[color:var(--text-faint)]">{target.kind} / {target.id}</p>
         {view && (view.target.kind !== target.kind || view.target.id !== target.id) &&
           <p role="status" className="break-all text-xs text-[color:var(--text-muted)]">此组件由完整发布统一管理：{view.target.kind} / {view.target.id}</p>}
@@ -49,7 +55,7 @@ function DependenciesPanel({ client, target, name, onClose, onUpdated }: Omit<Pl
           <Button variant="outline" size="sm" disabled={busy} onClick={() => invoke((model, signal) => model.refresh(signal))}>读取状态</Button>
           <Button variant="outline" size="sm" disabled={disabled} onClick={() => invoke((model, signal) => model.scan(signal), onUpdated)}>重新检测</Button>
           <Button size="sm" disabled={disabled || !required.length} onClick={() => invoke((model, signal) => model.installRequired(signal), onUpdated)}>
-            安装全部缺失必需{required.length ? `（${required.length}）` : ''}
+            安装必需依赖（{required.length}）
           </Button>
           {state?.ticket && <Button variant="outline" size="sm" disabled={busy} onClick={() => invoke((model, signal) => model.query(signal), onUpdated)}>查询任务状态</Button>}
           {busy && controller && <Button variant="ghost" size="sm" onClick={() => controller.cancel()}>停止等待</Button>}
@@ -86,6 +92,60 @@ function DependenciesPanel({ client, target, name, onClose, onUpdated }: Omit<Pl
           </div>)}
         </section>}
         {copyMessage && <p role="status" className="text-xs">{copyMessage}</p>}
+        {hasRepairPlan && repairPlan && (
+          <section aria-label="依赖修复计划" className="flex flex-col gap-2 rounded-lg border border-[color:var(--warning)]/40 bg-[color:var(--card)] p-3">
+            <h3 className="text-sm font-medium text-[color:var(--text-strong)]">修复建议</h3>
+            {!!repairPlan.issues.length && (
+              <ul className="flex flex-col gap-1 text-xs text-[color:var(--text-muted)]">
+                {repairPlan.issues.map((item) => (
+                  <li key={`${item.dependency_id}:${item.code}`} className="break-words">
+                    <span className="font-mono">{item.dependency_id}</span>
+                    {item.current_version ? `（当前 ${item.current_version}，要求 ${item.required_version}）` : `（要求 ${item.required_version}）`}
+                    ：{item.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!!repairPlan.actions.length && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {repairPlan.actions.map((action) => (
+                  <Button
+                    key={action.kind}
+                    variant={action.kind === 'switch_to_managed' || action.kind === 'install_required' ? 'default' : 'outline'}
+                    size="sm"
+                    disabled={disabled}
+                    onClick={() => {
+                      if (action.requires_confirmation) {
+                        setConfirmingAction(action);
+                      } else {
+                        invoke((model, signal) => model.repair(action.kind, action.dependency_ids, signal), onUpdated);
+                      }
+                    }}
+                  >
+                    {action.label}
+                  </Button>
+                ))}
+              </div>
+            )}
+            {confirmingAction && (
+              <div role="alert" className="mt-1 flex flex-wrap items-center gap-2 rounded border border-[color:var(--hairline)] p-2 text-xs text-[color:var(--text-body)]">
+                <span>{confirmingAction.preserve_user_config ? '将保留原手动配置并切换运行依赖，确认执行吗？' : '确认执行此修复操作吗？'}</span>
+                <Button
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => {
+                    const pending = confirmingAction;
+                    setConfirmingAction(null);
+                    invoke((model, signal) => model.repair(pending.kind, pending.dependency_ids, signal), onUpdated);
+                  }}
+                >
+                  确认执行
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setConfirmingAction(null)}>取消</Button>
+              </div>
+            )}
+          </section>
+        )}
         {view && <DependencyList dependencies={view.dependencies} disabled={disabled}
           onInstall={(id) => invoke((model, signal) => model.installDependency(id, signal), onUpdated)} />}
         {!view && state?.phase === 'idle' && <p className="text-sm text-[color:var(--text-muted)]">依赖状态尚未取得，请读取状态重试。</p>}

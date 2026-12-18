@@ -383,8 +383,8 @@ export function AnalysisPage({ services }: { services: ProductServices }) {
     <section className="product-page analysis-page">
       <PageTitle
         eyebrow="离线文件工具"
-        title="分析与数据"
-        description="DEX 与 MessagePack 使用服务器产物，本页面不使用所选设备。"
+        title="DEX / MessagePack"
+        description="上传文件或输入服务器文件的产物 ID，检查 Android DEX 中的类与 SDK，或转换和查询 MessagePack 数据。"
       />
       <div className="analysis-workspace">
       <aside className="analysis-source" aria-label="分析文件来源">

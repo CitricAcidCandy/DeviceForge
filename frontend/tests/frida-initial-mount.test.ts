@@ -127,6 +127,17 @@ test('Frida首次公开挂载不等待永不完成的操作目录，空设备界
     const script = browser.window.document.getElementById(scriptLabel.htmlFor);
     assert.ok(script instanceof browser.window.HTMLInputElement && script.type === 'file');
     assert.equal(script.closest('[hidden]'), null);
+    const toolbar = [...root.querySelectorAll('header button')];
+    assert.deepEqual(toolbar.map((button) => button.textContent), ['读取进程', '检查状态']);
+    assert.ok(toolbar.every((button) => button.hasAttribute('disabled')));
+    const configuration = script.closest('[aria-label="Frida 执行配置"]');
+    assert.ok(configuration);
+    assert.equal(configuration.nextElementSibling?.getAttribute('aria-label'), 'Frida 执行输出');
+    assert.equal(script.closest('details'), null);
+    assert.equal(script.accept, '.js,text/javascript');
+    assert.equal(configuration.querySelector('details')?.open, false);
+    assert.deepEqual([...configuration.querySelectorAll('button:not([role="combobox"])')]
+      .map((button) => button.textContent), ['运行脚本', '分析权限调用', '上传并部署', '限时运行服务器']);
     assert.match(root.textContent ?? '', /请选择支持 Frida 的在线设备/);
     assert.match(root.textContent ?? '', /尚无执行结果/);
     assert.deepEqual(requests, ['GET /api/v2/operations']);
@@ -251,6 +262,10 @@ test('Frida注入模式列表随公开实例隐藏撤销，恢复不重开且保
     assert.equal(one.contains(listbox), false, '必须实际打开挂到页面外的Radix列表');
     assert.match(listbox.textContent ?? '', /附加运行中的应用/);
     assert.match(listbox.textContent ?? '', /启动并注入应用/);
+    const checked = listbox.querySelector('[role="option"][data-state="checked"]');
+    assert.ok(checked);
+    assert.ok(checked.classList.contains('data-[state=checked]:bg-studio-selected'));
+    assert.ok(checked.classList.contains('data-[state=checked]:text-studio-black'));
     await act(async () => { ui.setVisible(firstId, false); });
     assert.equal(listbox.isConnected, false, '实例隐藏必须撤销所属注入模式Portal');
     assert.equal(browser.window.document.activeElement === trigger, false, '隐藏退出不能返焦不可见入口');

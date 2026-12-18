@@ -1,5 +1,24 @@
 # 根工程打包与交付工具
 
+- `pack-all.mjs`：按同一源码基线生成全部官方插件、完整宿主与独立市场程序，固定复用缓存，不发布或替换运行服务。
+- `plugin-releases/official-plugin-groups.mjs`：仅引用现有组件并确定八组发布归属，不复制组件版本与配置。
+- `plugin-releases/build-official-plugin-releases.mjs`：统一调用既有前后端组件构建，组合成根 `artifacts/plugins/<发布ID>/plugin.zip`，通过基线和真实归档闭包后签发报告。
+- `plugin-releases/compose-official-plugin.mjs`：合并现有 format 2 清单、市场资料与资源，不执行组件；`publish-build-directory.mjs`负责固定目录互斥、归属及失败保留旧交付。
+
+发行命令、目录和验证边界见[官方插件合包与统一构建](../docs/官方插件合包与统一构建.md)。本页历史运行目录只记录旧证据，不是新构建的输出模板。
+
+## 宿主发行市场清单
+
+根目录 `distribution.manifest.json` 是宿主发行展示资料的唯一维护入口。可配置名称、简介、描述、关键词、分类、适用项目、MCP／Agent 支持、重启策略、作者、许可、主页和可见性；固定 `metadata_version:1`、`id:device_forge`、`kind:distribution`。标识沿用既有远端发布，不随 npm 包名重命名。
+
+`distribution-metadata.mjs` 校验配置并生成完整市场发布对象。版本只取 `package.json.version`，`details.package_name` 必须为真实的 `@deviceforge/cli`，`details.entrypoint` 取 `bin.deviceforge` 并检查文件存在；平台和架构从 `runtime/manifest.json.platforms` 派生，`win32`、`darwin`、`linux` 分别转换为市场的 `windows`、`macos`、`linux`，架构去重后保留真实值。包与运行清单版本不一致即拒绝，不给旧程序改贴新版本。配置不接受 `version`、`details`、`platforms`、`architectures`、`source`、`sourceName`、`resource_id` 或未知字段。
+
+生成位置固定为 `runtime/market.json`，npm TGZ 成员为 `package/runtime/market.json`，内容符合现有 `MarketplacePublishEntry`，不含来源或上传资源身份。源码不维护第二份根 `market.json`。`prepare:runtime` 在运行包暂存完成后生成；`pack:cli` 沿用准备及 prepack 链；`pack:full` 复制固定配置和生成助手后，在运行包准备结束时无条件刷新，因此复用／恢复旧运行包的准备器也不能带入旧市场资料；`pack:all` 调用同一完整构包。npm prepack 在运行摘要及公开入口门禁通过后再次生成，覆盖旧清单。
+
+固定源码配置与构包助手仅用于发行准备，默认 `package.json.files` 不将它们加入最终 TGZ。前端读取包内市场资料回填已有表单，修改简介只影响提交的市场条目，上传仍保留所选 npm 原包字节；构包脚本不解析或重写已发布 TGZ。已经发布的版本不得因补清单而重发不同摘要，本轮仅实现脚本和夹具，不生成当前版本的新完整包。
+
+直接单元命令：`node --test --test-concurrency=1 scripts/tests/distribution-metadata.test.mjs scripts/tests/full-package.test.mjs`。夹具、暂存及 npm 下载缓存固定在工程 G 盘 `artifacts/test-temp/` 内，逐例复用、互斥并清理自有工作目录；npm 仅对轻量夹具构包，不编译真实宿主或插件。构包完整流程、真实上传、安装及运行分别验收。
+
 - dex-analysis-smoke.mjs：真实宿主、独立DEX插件及前端公开基础用例，验证上传/原字节、HTTP/MCP两贡献、完整校验失败、卸载与历史恢复、关联日志和输入身份；执行及证据边界见同名目录README。
 
 - terminal-interactive-smoke.mjs：消费已构建宿主和纯会话终端插件，验证动态HTTP/MCP、多次原字节输入/EOF、取消/卸载/换代、六会话日志关联与正常关闭；执行及边界见同名目录README。
@@ -14,8 +33,8 @@
 
 `cli-smoke-ordinary-feature.mjs` 为普通业务真实npx补充运行时功能验收，只消费本轮已安装包和合成来源。通过公开HTTP/MCP验证未知功能、同键工具排除、两个runtime模块的单快照准备、持久状态与原字节、重复准备无下载和显式移除；不代表真实SDK执行或外部发布来源通过。由 `npm run smoke:cli` 统一调用，需先重建当前运行包和插件包，旧包不包含新增贡献时明确失败。
 
-- prepare-runtime.mjs：编译当前平台 Rust 后端/离线插件校验器，构建前端，记录程序摘要并原子生成 runtime。默认 release，--debug 用于快速开发验收。
-- verify-package.mjs：npm prepack 门禁，检查版本、平台入口、摘要与静态首页。它不会下载依赖或自动编译。
+- prepare-runtime.mjs：编译当前平台 Rust 后端/离线插件校验器，构建前端，记录程序摘要和生成市场清单后原子提交 runtime。默认 release，--debug 用于快速开发验收。
+- verify-package.mjs：npm prepack 门禁，检查版本、平台入口、摘要与静态首页，并刷新 `runtime/market.json`。它不会下载依赖或自动编译。
 - cli-smoke.mjs 与 cli-smoke-fixture.mjs：真实 tgz/npx 安装与局域网运行验证；仅操作本次临时目录和进程，不写源项目。
 - native-plugin-plan.mjs：从 Cargo 与现有插件清单派生便携平台包、校对版本和选择；不复制宿主业务规则。
 - native-plugin-source.mjs：优先读取正式 manifest.json，仅在不存在时兼容 manifest.example.json；收集受限公开配置模板，不采集部署者配置。
@@ -27,7 +46,7 @@
 
 定点故障入口：`node scripts/cli-smoke-ordinary-failure.mjs <实际npx报告目录>`。默认使用系统临时短目录；追加 `--deep` 使用工作区深目录，专门复验Windows深层部署的真实配置写入。原包与当前release宿主的身份分别记录，不能将旧原包视作修后生产插件；修后深目录验收必须提供包含新插件的实际npx报告。
 
-正式打包：npm run pack:cli。基础门禁：npm test；完整分发验证：npm run smoke:cli。两端还须各自执行 AGENTS.md 指定的检查，不以根 CLI 测试替代后端与前端验收。
+`npm run pack:cli` 打包 CLI，`npm test` 覆盖 CLI 与脚本，`npm run smoke:cli` 验证分发包。
 
 原生插件包格式、版本和当前平台限制见 backend/docs/implementation/原生插件分发.md。插件编写只维护原有 Cargo 元数据及公开清单，便携 npm 描述由构建派生。
 
@@ -39,7 +58,7 @@ cli-smoke-devices.mjs 将公开 Node 设备示例打成 TGZ，并在同一 npx �
 
 合作插件由本次测试的管理员清单配置独立 marker 目录，业务请求不接受服务器路径。每个本机地址验证 HTTP/MCP 短任务成功、长任务显式取消后的 cleaned 标记和进程退出、卸载返回时的清理完成、操作撤销、历史 cancelled 及新代际重载；服务正常关闭后核对合作清理日志落盘且没有未确认资源告警。仍使用原生 synthetic_demo，不假装连接真实设备。
 
-根 smoke 需先由集成负责人重建当前 release runtime（宿主、插件校验器、静态前端）；运行中的原生打包步骤显式构建八个 release 插件并生成本次临时 tgz。脚本冻结后由主代理统一安排构建及 `npm run smoke:cli`。在线上传/安装服务器插件、浏览器插件及界面/逻辑扩展有独立验收记录，不借记本脚本覆盖。
+根目录的 smoke 使用当前 release runtime（宿主、插件校验器、静态前端）。原生打包步骤构建八个 release 插件并生成临时 tgz。在线上传、安装服务器插件及浏览器扩展有独立验收记录。
 
 当前合作 demo 与原生 npx 包都按可信扩展处理。最新部署目标为本地/LAN 默认免鉴权、令牌可选。`cli-smoke.mjs` 保留显式令牌阶段的授权与缺少令牌拒绝检查，正常关闭后复用同一 tgz、临时数据、插件和公开端口，通过真正 npx 启动默认免令牌阶段，不传 `--ip` 或 `APK_API_TOKEN`。两阶段都核对默认 `0.0.0.0`；第二阶段经回环与本机局域网地址验证无 Authorization 的 HTTP/MCP 200、日志 ID 与正常关闭，使用重新监听证明两个端口均已释放。脚本覆盖不等于已运行，实际分发结果以本轮命令退出码为准；在线包上传与安装仍需独立测试。
 
@@ -59,7 +78,7 @@ cli-smoke-devices.mjs 将公开 Node 设备示例打成 TGZ，并在同一 npx �
 
 `node scripts/operation-alias-smoke.mjs` 运行当前 debug 宿主；release 重建后追加 `--release`。部署静态 JSON，在线安装协议 3 模拟包，验证 HTTP/MCP 单 Job、旧输入与真实目标封套、预留入口无内置回退、普通目标不能绕发现、投影失败、旧/新入口共享锁、取消、卸载排队零执行、重载新代与历史保留。职责和边界见 [操作绑定验收](operation-alias/README.md)。
 
-cli-smoke-alias.mjs 为既有真实 npx 两阶段增加相对绑定配置路径和普通插件别名执行：同一测试 TGZ 的令牌阶段与默认免令牌阶段都经独立 MCP 端口提交，再经 HTTP 查询原名称、输入和结果。脚本新增覆盖不代表已运行，当前命令和分发摘要见根 todo。
+cli-smoke-alias.mjs 为既有真实 npx 两阶段增加相对绑定配置路径和普通插件别名执行：同一测试 TGZ 的令牌阶段与默认免令牌阶段都经独立 MCP 端口提交，再经 HTTP 查询原名称、输入和结果。脚本新增覆盖不代表已运行。
 
 ## 统一发现与执行身份
 

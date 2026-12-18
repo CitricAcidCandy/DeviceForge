@@ -1,8 +1,10 @@
-import { lstat, readFile } from 'node:fs/promises';
+import { lstat, readFile, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { sdkBrowserPackage } from './sdk-repository.ts';
 import { archiveInstalledSdkPackage } from './installed-sdk-package.ts';
+import type { InstalledSdkName } from './installed-sdk-package.ts';
+import { withWorkspaceBuildDirectory } from './workspace-release-directory.ts';
 
 const semver: unknown = createRequire(import.meta.url)('semver');
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -22,6 +24,16 @@ function validVersion(value: unknown): value is string {
   return typeof normalized === 'string';
 }
 
+export async function archiveWorkspaceSdkPackage(frontend: string, name: InstalledSdkName) {
+  const root = resolve(frontend, '..');
+  return withWorkspaceBuildDirectory(root, join(root, 'artifacts/build-cache/installed-sdk'), async (cache) => {
+    for (const entry of await readdir(cache, { withFileTypes: true })) {
+      if (!entry.isFile()) throw new Error('已安装 SDK 归档缓存只能包含普通文件');
+    }
+    return archiveInstalledSdkPackage(frontend, name, cache);
+  });
+}
+
 /** 默认重封已安装工具发行文件；显式目录仅用于校验测试归档，不寻找SDK源码。 */
 export async function readWorkspaceBuildTool(frontend: string, packageRoot?: string): Promise<WorkspaceBuildTool> {
   const root = packageRoot ? resolve(packageRoot) : sdkBrowserPackage(frontend, 'tools');
@@ -33,7 +45,7 @@ export async function readWorkspaceBuildTool(frontend: string, packageRoot?: str
   if (!validVersion(metadata.version))
     throw new Error('构建工具版本必须为完整有效的 semver，不接受前缀、范围或路径');
   const archive = packageRoot ? join(root, 'dist', `deviceforge-plugin-tools-${metadata.version}.tgz`)
-    : (await archiveInstalledSdkPackage(frontend, 'tools', join(frontend, 'artifacts/installed-sdk'))).archive;
+    : (await archiveWorkspaceSdkPackage(frontend, 'tools')).archive;
   try {
     if (!(await lstat(archive)).isFile()) throw new Error('构建工具归档必须是普通文件');
     return { name: metadata.name, version: metadata.version, archive, content: await readFile(archive) };

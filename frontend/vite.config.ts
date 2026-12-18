@@ -38,6 +38,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
   },
   ssr: { noExternal: ['@deviceforge/browser-debugger'] },
+  optimizeDeps: { include: ['antd', 'motion/react', 'gsap', 'fflate'] },
   worker: workspaceModules.worker,
   server: { watch: developmentWatch(frontendRoot) },
   define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify(process.env['VITE_API_BASE_URL'] ?? '') },

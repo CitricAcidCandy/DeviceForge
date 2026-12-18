@@ -90,23 +90,12 @@ impl Session {
                     .await
             }
             Input::Screenshot { device_id } => {
-                let source = root.join("screenshot.png");
-                let path = source.clone();
-                let file = self
-                    .work(move |check| {
-                        check()?;
-                        files::create(&path)
-                    })
-                    .await?;
-                let args = vec![
-                    "-s".into(),
-                    device_id,
-                    "exec-out".into(),
-                    "screencap".into(),
-                    "-p".into(),
-                ];
-                self.control.capture_file(args, file).await?;
-                self.publish(request, source).await
+                self.capture_output(request, &root, &device_id, output::Capture::Screenshot)
+                    .await
+            }
+            Input::Logcat { device_id } => {
+                self.capture_output(request, &root, &device_id, output::Capture::Logcat)
+                    .await
             }
             _ => Err(Error::Invalid("该设备动作不能进入资源流程")),
         }
@@ -215,14 +204,18 @@ pub(crate) fn validate_context(request: &Request, input: &Input) -> Result<()> {
     }
     if matches!(
         input,
-        Input::Screenshot { .. } | Input::ProfileRecord { .. }
+        Input::Screenshot { .. } | Input::Logcat { .. } | Input::ProfileRecord { .. }
     ) && request
         .artifacts
         .as_ref()
         .and_then(|artifacts| artifacts.output_directory.as_ref())
         .is_none()
     {
-        return Err(Error::Invalid("截图缺少宿主输出授权"));
+        return Err(Error::Invalid(if matches!(input, Input::Logcat { .. }) {
+            "日志缺少宿主输出授权"
+        } else {
+            "截图缺少宿主输出授权"
+        }));
     }
     if matches!(input, Input::Performance { .. })
         && request

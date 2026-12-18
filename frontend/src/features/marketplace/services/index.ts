@@ -12,7 +12,7 @@ import { decodeCatalog } from './catalog.ts';
 import { readReleaseCapabilities, probePublicationResource } from './publication.ts';
 import { marketplaceJson, marketplaceRequest, requireMarketplaceOk } from './transport.ts';
 
-export const DEFAULT_MARKETPLACE_URL = 'http://127.0.0.1:7040';
+export const DEFAULT_MARKETPLACE_URL = 'http://192.168.50.41:7040';
 const STORAGE_KEY = 'deviceforge.marketplace.url';
 
 function normalizeUrl(value: string): string {
@@ -92,7 +92,7 @@ export function createMarketplace(fetcher: typeof fetch = fetch) {
       const source = url();
       const response = await marketplaceRequest(
         fetcher,
-        `${source}/api/v1/catalog?${queryString(query)}`,
+        `${source}/api/v1/catalog?view=latest&${queryString(query)}`,
         {
           signal,
           headers: { accept: 'application/json' },

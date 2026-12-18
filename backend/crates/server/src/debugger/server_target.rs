@@ -1,11 +1,21 @@
 //! 服务器试调用保留原服务准入、精确提供者代际与 Job，不引入调试执行器。
 use crate::ApiError;
-use apk_application::{Application, debugger::DebugTarget};
+use apk_application::{
+    Application,
+    debugger::{
+        CommandState, DebugCommandReceipt, DebugSession, DebugTarget, DebuggerService,
+        invocation_activity_step,
+    },
+};
 use apk_domain::services::ServiceCallRequest;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
+
+mod naming;
+#[cfg(test)]
+mod naming_tests;
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -14,6 +24,10 @@ pub(super) struct InvokeInput {
     id: String,
     #[serde(default)]
     version: Option<String>,
+    /// 仅用于调试活动展示；省略时读取精确目标的原操作标题。
+    #[serde(default, deserialize_with = "naming::deserialize_label")]
+    #[schemars(with = "String", length(min = 1, max = 80), regex(pattern = r"\S"))]
+    label: Option<String>,
     input: Value,
     confirmed: bool,
     allow_unknown_side_effects: bool,
@@ -26,11 +40,8 @@ enum InvokeKind {
     Operation,
 }
 
-pub(super) async fn invoke(
-    app: &Arc<Application>,
-    target: &DebugTarget,
-    input: Value,
-) -> Result<Value, ApiError> {
+fn decode_input(input: Value) -> Result<InvokeInput, ApiError> {
+    naming::validate_request_label(&input)?;
     let input: InvokeInput = serde_json::from_value(input).map_err(|_| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -45,6 +56,131 @@ pub(super) async fn invoke(
             "试调用可能影响设备或外部资源，请显式确认本次调用及未知副作用；不会自动调用或重试",
         ));
     }
+    Ok(input)
+}
+
+#[cfg(test)]
+pub(super) async fn invoke(
+    app: &Arc<Application>,
+    target: &DebugTarget,
+    input: Value,
+) -> Result<Value, ApiError> {
+    invoke_input(app, target, decode_input(input)?).await
+}
+
+pub(super) async fn recorded_invoke(
+    app: &Arc<Application>,
+    debugger: &DebuggerService,
+    session: &DebugSession,
+    input: Value,
+) -> Result<Value, ApiError> {
+    let input = decode_input(input)?;
+    let step = naming::activity_step(app, &session.target, &input);
+    observe_invocation(
+        debugger,
+        session,
+        step,
+        invoke_input(app, &session.target, input),
+    )
+    .await
+}
+
+async fn observe_invocation<F>(
+    debugger: &DebuggerService,
+    session: &DebugSession,
+    step: apk_application::debugger::ActivityStep,
+    original: F,
+) -> Result<Value, ApiError>
+where
+    F: std::future::Future<Output = Result<Value, ApiError>>,
+{
+    let receipt = debugger
+        .begin_server_invocation(&session.session_id, &session.target, step)
+        .map_err(super::error)?;
+    let record = InvocationRecord {
+        debugger,
+        receipt,
+        finished: false,
+    };
+    let result = match tokio::time::timeout(
+        std::time::Duration::from_millis(record.receipt.timeout_ms),
+        original,
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => {
+            record.finish(CommandState::TimedOutUnconfirmed, None);
+            return Err(ApiError::new(
+                StatusCode::GATEWAY_TIMEOUT,
+                "debugger_invocation_unconfirmed",
+                "服务器调用等待到期，原任务是否已接受尚未确认；请先查询任务，不能直接重放",
+            ));
+        }
+    };
+    match &result {
+        Ok(response) => record.finish(CommandState::Succeeded, Some(response.clone())),
+        Err(error) => {
+            let message = if error.1.code.starts_with("debugger_") {
+                error.1.message.as_str()
+            } else {
+                "服务器原调用未完成，请结合错误代码和原请求日志核对；不会自动重试"
+            };
+            let terminal = if error.1.code == "cancelled" {
+                CommandState::CancelledUnconfirmed
+            } else if error.1.code == "timeout" {
+                CommandState::TimedOutUnconfirmed
+            } else {
+                CommandState::Failed
+            };
+            record.finish(
+                terminal,
+                Some(json!({"error":{"code":error.1.code,"message":message}})),
+            );
+        }
+    }
+    // 任务已经接受时，审计锁竞争或历史淘汰不能把原成功改成可重放的准入失败。
+    result
+}
+
+struct InvocationRecord<'a> {
+    debugger: &'a DebuggerService,
+    receipt: DebugCommandReceipt,
+    finished: bool,
+}
+impl InvocationRecord<'_> {
+    fn finish(mut self, state: CommandState, response: Option<Value>) {
+        self.finished = true;
+        if let Err(error) = self
+            .debugger
+            .finish_server_invocation(&self.receipt, state, response)
+        {
+            tracing::warn!(command_id = %self.receipt.command_id, code = ?error.code,
+                "服务器调试活动收尾未记录；原调用响应与任务状态保持不变");
+        }
+    }
+}
+impl Drop for InvocationRecord<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            // 只收敛本次调试等待，不把释放审计记录解释为取消原 Job。
+            if let Err(error) = self.debugger.finish_server_invocation(
+                &self.receipt,
+                CommandState::CancelledUnconfirmed,
+                None,
+            ) {
+                tracing::warn!(command_id = %self.receipt.command_id, code = ?error.code,
+                    "服务器调试等待释放未记录；原任务不因此取消或重试");
+            }
+        }
+    }
+}
+
+async fn invoke_input(
+    app: &Arc<Application>,
+    target: &DebugTarget,
+    input: InvokeInput,
+) -> Result<Value, ApiError> {
     if input.kind == InvokeKind::Operation {
         if input.version.is_some() {
             return Err(ApiError::new(
@@ -183,6 +319,287 @@ pub(super) mod tests {
     }
     fn input() -> Value {
         json!({"kind":"service","id":"plugin.example.echo","version":"1","input":{"sample":"sentinel"},"confirmed":true,"allow_unknown_side_effects":true})
+    }
+
+    #[tokio::test]
+    async fn debugger_invoke_activity_server_preserves_original_job_and_safe_cross_session_detail()
+    {
+        use apk_application::debugger::*;
+        let (app, plugins, target) = fixture().await;
+        let debugger = Arc::new(DebuggerService::new());
+        let agent = debugger
+            .open_session(SessionRequest {
+                target: target.clone(),
+            })
+            .unwrap();
+        let observer = debugger.open_session(SessionRequest { target }).unwrap();
+        let invoke_tool = |name, input| {
+            super::super::tools::invoke_with_ports(
+                &app,
+                Some(&plugins),
+                &debugger,
+                Default::default(),
+                name,
+                input,
+            )
+        };
+        let result = invoke_tool(
+            "deviceforge.debug_invoke",
+            json!({
+                "session_id": agent.session_id, "parameters": input()
+            }),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{}", error.1.code));
+        assert!(result["job_id"].is_string());
+        assert!(
+            result.get("command_id").is_none(),
+            "原调用响应不能被审计包装取代"
+        );
+        let page = invoke_tool(
+            "deviceforge.debug_activity",
+            json!({"session_id":observer.session_id}),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{}", error.1.code));
+        assert_eq!(
+            page["items"].as_array().unwrap().len(),
+            1,
+            "服务器试调用必须进入原命令历史"
+        );
+        let item = &page["items"][0];
+        assert_eq!(item["tool"], "invoke");
+        assert_eq!(item["state"], "succeeded");
+        assert_eq!(item["steps"][0]["id"], "plugin.example.echo");
+        assert_eq!(item["steps"][0]["label"], "回显");
+        assert!(item["response"].is_null());
+        assert!(!page.to_string().contains("sentinel"));
+        let detail = invoke_tool(
+            "deviceforge.debug_activity",
+            json!({
+                "session_id":observer.session_id, "command_id":item["command_id"]
+            }),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{}", error.1.code));
+        assert_eq!(detail["items"][0]["response"]["job_id"], result["job_id"]);
+        assert_eq!(
+            detail["items"][0]["response"]["job"]["id"],
+            result["job_id"]
+        );
+        let encoded = detail.to_string();
+        assert!(!encoded.contains("sentinel") && !encoded.contains("sample"));
+        assert!(
+            invoke_tool(
+                "deviceforge.debug_command",
+                json!({
+                    "session_id":observer.session_id,"command_id":item["command_id"]
+                })
+            )
+            .await
+            .is_err()
+        );
+        app.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn debugger_invoke_activity_server_confirmation_failure_operation_and_generation_are_real()
+     {
+        use apk_application::debugger::*;
+        let (app, plugins, target) = fixture().await;
+        let debugger = Arc::new(DebuggerService::new());
+        let session = debugger
+            .open_session(SessionRequest {
+                target: target.clone(),
+            })
+            .unwrap();
+        let call = |parameters| {
+            super::super::tools::invoke_with_ports(
+                &app,
+                Some(&plugins),
+                &debugger,
+                Default::default(),
+                "deviceforge.debug_invoke",
+                json!({"session_id":session.session_id,"parameters":parameters}),
+            )
+        };
+        let query = || {
+            debugger
+                .activity(ActivityQuery {
+                    session_id: session.session_id.clone(),
+                    limit: 20,
+                    before: None,
+                    command_id: None,
+                })
+                .unwrap()
+        };
+        let mut unconfirmed = input();
+        unconfirmed["confirmed"] = json!(false);
+        assert_eq!(
+            call(unconfirmed).await.err().unwrap().1.code,
+            "debugger_confirmation_required"
+        );
+        assert!(
+            query().items.is_empty(),
+            "未确认请求不得提交任务或伪造实际执行记录"
+        );
+        let mut wrong = input();
+        wrong["version"] = json!("latest");
+        assert_eq!(
+            call(wrong).await.err().unwrap().1.code,
+            "debugger_target_changed"
+        );
+        let history = query();
+        assert_eq!(history.items.len(), 1);
+        assert_eq!(history.items[0].state, CommandState::Failed);
+        let failed = debugger
+            .command_result(&history.items[0].command_id)
+            .unwrap();
+        assert_eq!(
+            failed.response.as_ref().unwrap()["error"]["code"],
+            "debugger_target_changed"
+        );
+        assert!(!serde_json::to_string(&failed).unwrap().contains("sentinel"));
+        let operation = call(json!({"kind":"operation","id":"plugin.example.echo","input":{"sample":"operation-input"},
+            "confirmed":true,"allow_unknown_side_effects":true})).await.unwrap_or_else(|error|panic!("{}",error.1.code));
+        assert!(operation["job_id"].is_string());
+        assert_eq!(query().items.len(), 2);
+        assert_eq!(query().items[0].steps[0].label.as_deref(), Some("回显"));
+        plugins.unload("example".into()).await.unwrap();
+        let next = plugins.load("example".into()).await.unwrap();
+        assert_eq!(
+            call(input()).await.err().unwrap().1.code,
+            "debugger_target_changed"
+        );
+        assert_eq!(query().items.len(), 2, "旧代失败不得自动提交到新代");
+        let next_session = debugger
+            .open_session(SessionRequest {
+                target: DebugTarget {
+                    generation: Some(next.generation),
+                    ..target
+                },
+            })
+            .unwrap();
+        assert!(
+            debugger
+                .activity(ActivityQuery {
+                    session_id: next_session.session_id,
+                    limit: 20,
+                    before: None,
+                    command_id: None
+                })
+                .unwrap()
+                .items
+                .is_empty()
+        );
+        app.shutdown().await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn debugger_invoke_activity_wait_drop_and_deadline_do_not_replay() {
+        use apk_application::debugger::*;
+        let debugger = DebuggerService::with_config(DebuggerConfig {
+            action_timeout: std::time::Duration::from_millis(10),
+            ..DebuggerConfig::default()
+        })
+        .unwrap();
+        let session = debugger
+            .open_session(SessionRequest {
+                target: DebugTarget {
+                    target_kind: TargetKind::Server,
+                    instance_id: None,
+                    plugin_id: "example".into(),
+                    generation: Some("g1".into()),
+                    version: None,
+                },
+            })
+            .unwrap();
+        let query = || {
+            debugger
+                .activity(ActivityQuery {
+                    session_id: session.session_id.clone(),
+                    limit: 20,
+                    before: None,
+                    command_id: None,
+                })
+                .unwrap()
+        };
+        let mut waiting = Box::pin(observe_invocation(
+            &debugger,
+            &session,
+            invocation_activity_step("operation", "example.wait", None),
+            std::future::pending(),
+        ));
+        assert!(futures_util::poll!(&mut waiting).is_pending());
+        assert_eq!(query().items[0].state, CommandState::Delivered);
+        drop(waiting);
+        assert_eq!(query().items[0].state, CommandState::CancelledUnconfirmed);
+        let result = observe_invocation(
+            &debugger,
+            &session,
+            invocation_activity_step("operation", "example.wait", None),
+            std::future::pending(),
+        )
+        .await;
+        assert_eq!(
+            result.err().unwrap().1.code,
+            "debugger_invocation_unconfirmed"
+        );
+        let history = query();
+        assert_eq!(history.items.len(), 2);
+        assert_eq!(history.items[0].state, CommandState::TimedOutUnconfirmed);
+        assert_eq!(history.items[1].state, CommandState::CancelledUnconfirmed);
+    }
+
+    #[tokio::test]
+    async fn debugger_invoke_activity_accepted_job_stays_successful_if_original_audit_is_evicted() {
+        use apk_application::debugger::*;
+        let (app, _, target) = fixture().await;
+        let debugger = DebuggerService::with_config(DebuggerConfig {
+            max_command_history: 1,
+            ..DebuggerConfig::default()
+        })
+        .unwrap();
+        let session = debugger
+            .open_session(SessionRequest {
+                target: target.clone(),
+            })
+            .unwrap();
+        let response = observe_invocation(
+            &debugger,
+            &session,
+            invocation_activity_step("service", "plugin.example.echo", Some("1")),
+            async {
+                let original = invoke(&app, &target, input()).await?;
+                debugger.close_session(&session.session_id).unwrap();
+                let next = debugger
+                    .open_session(SessionRequest {
+                        target: target.clone(),
+                    })
+                    .unwrap();
+                let receipt = debugger
+                    .begin_server_invocation(
+                        &next.session_id,
+                        &target,
+                        invocation_activity_step("operation", "plugin.example.echo", None),
+                    )
+                    .unwrap();
+                debugger
+                    .finish_server_invocation(&receipt, CommandState::Failed, None)
+                    .unwrap();
+                Ok(original)
+            },
+        )
+        .await
+        .unwrap_or_else(|error| panic!("已接受任务不能被审计错误覆盖：{}", error.1.code));
+        assert!(response["job_id"].is_string());
+        let original = app
+            .get_async(response["job_id"].as_str().unwrap().into())
+            .await
+            .unwrap();
+        assert_ne!(original.status, apk_domain::JobStatus::Cancelled);
+        assert_eq!(original.input["sample"], "sentinel");
+        app.shutdown().await.unwrap();
     }
 
     #[tokio::test]

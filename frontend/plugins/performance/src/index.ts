@@ -1,12 +1,14 @@
 import type { WebPlugin } from '@deviceforge/plugin-sdk';
 import { registerBusinessWorkspace } from '@deviceforge/business-kit/workspace';
 import { registerPerformancePublicService } from './public-service.ts';
+import { registerTelemetry } from './telemetry.ts';
 
 export default function createPerformancePlugin(identity: Pick<WebPlugin, 'id' | 'version' | 'apiVersion'>): WebPlugin {
   return {
     ...identity, panels: [],
     async activate(context) {
-      registerPerformancePublicService(context, identity.id);
+      const observe = registerTelemetry(context, identity.id);
+      registerPerformancePublicService(context, identity.id, observe);
       registerBusinessWorkspace(context, {
         pluginId: identity.id, title: '性能与调用栈', route: '/performance',
         navigation: { group: '深度调试', order: 30, icon: 'activity', description: '实时指标、采样画面与 Root 性能归档' },
@@ -18,7 +20,7 @@ export default function createPerformancePlugin(identity: Pick<WebPlugin, 'id' |
         async mount(target, current) {
           const view = await import('./view.tsx');
           current.signal.throwIfAborted();
-          return view.mountPerformance(target, current);
+          return view.mountPerformance(target, current, observe);
         },
       });
     },

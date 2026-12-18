@@ -63,6 +63,11 @@ async function edit(element: HTMLTextAreaElement, value: string) {
   });
 }
 function dialogs() { return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')]; }
+function currentRevision(root: HTMLElement, expected: string) {
+  const revision = [...root.querySelectorAll('p')].find((entry) => entry.textContent?.trim().startsWith('修订 '));
+  assert.ok(revision, '必须展示当前归属的修订元数据');
+  assert.equal(revision.querySelector('span')?.textContent, expected);
+}
 
 async function fixture(options: { initialVisible?: boolean; hideDuringSubscribe?: boolean; withThemes?: boolean } = {}) {
   const controller = new AbortController(), registry = createWorkspaceRegistry();
@@ -122,7 +127,7 @@ async function fixture(options: { initialVisible?: boolean; hideDuringSubscribe?
   let release: Dispose | undefined;
   await act(async () => { release = await resolved.definition.mount(root, context, instance); });
   const shell = root.firstElementChild; assert.ok(shell instanceof page.window.HTMLElement);
-  const draft = textarea(root, '配置内容 · JSON');
+  const draft = textarea(root, '配置内容（JSON）');
   const imported = textarea(root, '配置区集合 · JSON');
   return {
     root, shell, calls, draft, imported, themeSelections,
@@ -130,12 +135,15 @@ async function fixture(options: { initialVisible?: boolean; hideDuringSubscribe?
     async choose(name: string) { await act(async () => { button(root, name).click(); }); },
     async read() {
       await act(async () => { button(root, '工具配置').click(); });
-      await act(async () => { button(root, '读取此区').click(); });
-      assert.ok(root.textContent?.includes('当前修订：73'), '显式内存读取必须取得真实修订元数据');
-      const summary = [...root.querySelectorAll('summary')].find((element) => element.textContent?.trim() === '导入与远端配置');
-      assert.ok(summary); await act(async () => { summary.click(); });
+      await act(async () => { button(root, '读取内容').click(); });
+      currentRevision(root, '73');
     },
-    async open() { await act(async () => { button(root, '删除此配置区').click(); }); },
+    async open() {
+      const management = [...root.querySelectorAll('summary')].find((entry) => entry.textContent?.startsWith('更多操作'));
+      assert.ok(management);
+      if (!management.parentElement?.hasAttribute('open')) await act(async () => { management.click(); });
+      await act(async () => { button(root, '删除当前配置区').click(); });
+    },
     async visible(visible: boolean) { await act(async () => { ui.setVisible(instanceId, visible); }); },
     async dispose() {
       await act(async () => {
@@ -152,7 +160,10 @@ test('设置实例可见性：页面或分类隐藏撤所属确认，恢复保�
   const first = await fixture(), second = await fixture();
   try {
     await first.read(); await second.read();
-    await edit(first.draft, '{"草稿":"首个设置"}'); await edit(first.imported, '{"草稿区":{"值":1}}');
+    await edit(first.draft, '{"草稿":"首个设置"}');
+    await first.choose('导入配置');
+    await edit(first.imported, '{"草稿区":{"值":1}}');
+    await first.choose('编辑内容');
     await edit(second.draft, '{"草稿":"其他设置"}');
     await first.open();
     const own = dialogs()[0]; assert.ok(own);
@@ -168,20 +179,20 @@ test('设置实例可见性：页面或分类隐藏撤所属确认，恢复保�
     assert.ok(dialogs().length === 1 && other.isConnected, '隐藏旧入口不能打开或登记确认');
     await first.visible(true);
     assert.ok(dialogs().length === 1 && other.isConnected, '恢复不能重开隐藏期间登记的确认');
-    assert.ok(textarea(first.root, '配置内容 · JSON') === first.draft);
+    assert.ok(textarea(first.root, '配置内容（JSON）') === first.draft);
     assert.ok(textarea(first.root, '配置区集合 · JSON') === first.imported);
     assert.ok(first.draft.value === '{"草稿":"首个设置"}' && first.imported.value === '{"草稿区":{"值":1}}');
-    assert.ok(first.root.textContent?.includes('当前修订：73'));
+    currentRevision(first.root, '73');
     await first.open();
     const categoryDialog = dialogs().find((element) => element !== other); assert.ok(categoryDialog);
-    await first.choose('服务连接');
+    await first.choose('服务器');
     assert.ok(!categoryDialog.isConnected, '切出工具配置分类也必须撤销所属确认');
-    assert.ok(other.isConnected && document.activeElement !== button(first.root, '删除此配置区'));
+    assert.ok(other.isConnected && document.activeElement !== button(first.root, '删除当前配置区'));
     await first.open();
     await first.choose('工具配置');
     assert.ok(dialogs().length === 1 && other.isConnected, '返回分类不能重开隐藏期间的旧确认');
-    assert.ok(textarea(first.root, '配置内容 · JSON') === first.draft && first.draft.value === '{"草稿":"首个设置"}');
-    assert.ok(textarea(second.root, '配置内容 · JSON') === second.draft && second.draft.value === '{"草稿":"其他设置"}');
+    assert.ok(textarea(first.root, '配置内容（JSON）') === first.draft && first.draft.value === '{"草稿":"首个设置"}');
+    assert.ok(textarea(second.root, '配置内容（JSON）') === second.draft && second.draft.value === '{"草稿":"其他设置"}');
     const expected = [{ operation: 'plugin.settings.get', input: { scope: 'user', owner_id: 'local', section: 'general' } }];
     assert.deepEqual(first.calls, expected); assert.deepEqual(second.calls, expected);
   } finally { await first.dispose(); await second.dispose(); }
@@ -196,7 +207,7 @@ test('设置实例可见性：初始隐藏和订阅前变化校准最新快照�
       assert.ok(dialogs().length === 0); assert.deepEqual(current.calls, []);
       await current.visible(true);
       assert.ok(!current.shell.hidden && current.root.firstElementChild === current.shell);
-      assert.ok(textarea(current.root, '配置内容 · JSON') === current.draft && current.draft.value === '{}');
+      assert.ok(textarea(current.root, '配置内容（JSON）') === current.draft && current.draft.value === '');
       assert.ok(dialogs().length === 0); assert.deepEqual(current.calls, []);
     } finally { await current.dispose(); }
   }
@@ -224,7 +235,7 @@ async function escapeSelect() {
   });
 }
 
-test('设置列表可见性：分类Portal随实例隐藏撤销，恢复不重开并保双实例JSON草稿',
+test('设置列表可见性：配置范围与兼容区Portal随隐藏撤销，恢复不重开并保双实例JSON草稿',
   { timeout: 12_000 }, async (unit) => {
     let network = 0;
     unit.mock.method(globalThis, 'fetch', async () => { network++; throw new Error('设置列表单元禁止网络'); });
@@ -233,38 +244,72 @@ test('设置列表可见性：分类Portal随实例隐藏撤销，恢复不重�
       await first.choose('工具配置'); await second.choose('工具配置');
       await edit(first.draft, '{"草稿":"分类原输入"}');
       await edit(second.draft, '{"草稿":"另一实例"}');
-      const trigger = selectTrigger(first.root, '设置分类');
+      for (const label of ['配置范围', '兼容配置区']) {
+      if (label === '兼容配置区') await first.choose('远端与备份');
+      else await first.choose('更换配置位置');
+      const trigger = selectTrigger(first.root, label);
+      const selection = trigger.textContent;
       await act(async () => { trigger.focus(); });
       await openSelect(trigger);
       const listbox = document.querySelector('[role="listbox"]'); assert.ok(listbox);
-      assert.equal(first.root.contains(listbox), false, '必须实际打开页面外的分类列表');
-      assert.match(listbox.textContent ?? '', /服务连接/);
-      assert.match(listbox.textContent ?? '', /外观与主题/);
+      assert.equal(first.root.contains(listbox), false, '必须实际打开页面外的配置列表');
+      assert.match(listbox.textContent ?? '', label === '配置范围' ? /用户配置/ : /deviceInfo/);
+      assert.match(listbox.textContent ?? '', label === '配置范围' ? /工作区配置/ : /permissions/);
       assert.ok(resolveOwnedPortalRoot(listbox)?.anchor === first.root);
       await first.visible(false);
-      assert.equal(listbox.isConnected, false, '页面隐藏必须撤所属分类列表Portal');
+      assert.equal(listbox.isConnected, false, '页面隐藏必须撤所属配置列表Portal');
+      assert.notEqual(document.activeElement, trigger, '隐藏关闭不能返焦不可见入口');
       assert.ok(first.shell.hidden && first.shell.hasAttribute('inert'));
       await openSelect(trigger);
-      assert.equal(document.querySelector('[role="listbox"]'), null, '隐藏旧分类入口不能登记打开状态');
+      assert.equal(document.querySelector('[role="listbox"]'), null, '隐藏旧配置入口不能登记打开状态');
       await act(async () => { second.draft.focus(); });
       await first.visible(true);
-      assert.equal(document.querySelector('[role="listbox"]'), null, '恢复不能重开分类列表');
+      assert.equal(document.querySelector('[role="listbox"]'), null, '恢复不能重开配置列表');
       assert.equal(document.activeElement === second.draft, true);
       assert.ok(!first.shell.hidden && !first.shell.hasAttribute('inert'));
-      assert.equal(textarea(first.root, '配置内容 · JSON') === first.draft, true);
-      assert.equal(textarea(second.root, '配置内容 · JSON') === second.draft, true);
+      assert.equal(textarea(first.root, '配置内容（JSON）') === first.draft, true);
+      assert.equal(textarea(second.root, '配置内容（JSON）') === second.draft, true);
       assert.equal(first.draft.value, '{"草稿":"分类原输入"}');
       assert.equal(second.draft.value, '{"草稿":"另一实例"}');
+      if (label === '配置范围') await first.choose('更换配置位置');
+      await openSelect(trigger);
+      const categoryList = document.querySelector('[role="listbox"]'); assert.ok(categoryList);
+      await first.choose('服务器');
+      assert.equal(categoryList.isConnected, false, '分类隐藏必须撤所属配置列表Portal');
+      assert.notEqual(document.activeElement, trigger);
+      await openSelect(trigger);
+      assert.equal(document.querySelector('[role="listbox"]'), null, '隐藏分类入口不能登记打开状态');
+      await act(async () => { second.draft.focus(); });
+      await first.choose('工具配置');
+      assert.equal(document.querySelector('[role="listbox"]'), null);
+      assert.equal(document.activeElement, second.draft, '返回分类不能夺走另一实例焦点');
+      if (label === '兼容配置区') {
+        await openSelect(trigger);
+        const modeList = document.querySelector('[role="listbox"]'); assert.ok(modeList);
+        await first.choose('导入配置');
+        assert.equal(modeList.isConnected, false, '切出远端子页必须撤兼容区列表Portal');
+        assert.notEqual(document.activeElement, trigger);
+        await openSelect(trigger);
+        assert.equal(document.querySelector('[role="listbox"]'), null);
+        await act(async () => { second.draft.focus(); });
+        await first.choose('远端与备份');
+        assert.equal(document.querySelector('[role="listbox"]'), null);
+        assert.equal(document.activeElement, second.draft);
+      }
+      assert.equal(trigger.textContent, selection, '显隐及分类切换保留原选择');
+      if (label === '配置范围') await first.choose('更换配置位置');
       await openSelect(trigger);
       assert.ok(document.querySelector('[role="listbox"]'));
       await escapeSelect();
       assert.equal(document.querySelector('[role="listbox"]'), null);
+      assert.equal(document.activeElement, trigger, '可见入口正常Escape关闭应恢复焦点');
+      }
       assert.deepEqual(first.calls, []); assert.deepEqual(second.calls, []);
       assert.equal(network, 0);
     } finally { try { await first.dispose(); } finally { await second.dispose(); } }
   });
 
-test('设置列表可见性：主题Portal随分类或整页隐藏撤销，恢复不重开且取消不改主题配置',
+test('设置主题可见性：主题组与按钮属于各自实例，分类及整页隐藏禁用选择且保草稿焦点',
   { timeout: 12_000 }, async (unit) => {
     let network = 0;
     unit.mock.method(globalThis, 'fetch', async () => { network++; throw new Error('主题列表单元禁止网络'); });
@@ -273,40 +318,42 @@ test('设置列表可见性：主题Portal随分类或整页隐藏撤销，恢�
       await first.choose('工具配置'); await second.choose('工具配置');
       await edit(first.draft, '{"草稿":"外观分类保留"}');
       await edit(second.draft, '{"草稿":"独立设置"}');
-      await first.choose('外观与主题');
-      const trigger = selectTrigger(first.root, '界面主题');
-      assert.equal(trigger.disabled, false, '必须提供公开内存主题能力使真实入口可用');
-      await act(async () => { trigger.focus(); });
-      await openSelect(trigger);
-      const categoryList = document.querySelector('[role="listbox"]'); assert.ok(categoryList);
-      assert.equal(first.root.contains(categoryList), false);
-      assert.match(categoryList.textContent ?? '', /内存夜间主题/);
-      assert.ok(resolveOwnedPortalRoot(categoryList)?.anchor === first.root);
-      await first.choose('服务连接');
-      assert.equal(categoryList.isConnected, false, '切出外观分类必须撤所属主题列表Portal');
-      await openSelect(trigger);
-      assert.equal(document.querySelector('[role="listbox"]'), null, '隐藏主题入口不能登记打开状态');
-      await first.choose('外观与主题');
-      assert.equal(document.querySelector('[role="listbox"]'), null, '返回外观分类不能重开旧主题列表');
-      await openSelect(trigger);
-      const pageList = document.querySelector('[role="listbox"]'); assert.ok(pageList);
-      await first.visible(false);
-      assert.equal(pageList.isConnected, false, '整页隐藏也必须撤销主题列表Portal');
-      assert.equal(document.activeElement === trigger, false, '隐藏主题列表不能返焦不可见入口');
-      await openSelect(trigger);
-      assert.equal(document.querySelector('[role="listbox"]'), null);
+      await first.choose('外观主题');
+      const group = first.root.querySelector('[role="group"][aria-label="界面主题"]');
+      const otherGroup = second.root.querySelector('[role="group"][aria-label="界面主题"]');
+      assert.ok(group && otherGroup && group !== otherGroup);
+      assert.equal(first.root.contains(group), true);
+      assert.equal(second.root.contains(otherGroup), true);
+      assert.equal(first.root.contains(otherGroup), false);
+      const theme = [...group.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => candidate.textContent?.includes('内存夜间主题'));
+      const otherTheme = [...otherGroup.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => candidate.textContent?.includes('内存夜间主题'));
+      const base = [...group.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => candidate.textContent?.includes('默认外观'));
+      assert.ok(theme && otherTheme && base);
+      assert.equal(theme.disabled, false, '真实公开主题能力提供原位选择入口');
+      assert.equal(theme.getAttribute('aria-pressed'), 'false');
+      assert.equal(base.getAttribute('aria-pressed'), 'true');
+      assert.equal(otherTheme.disabled, true, '另一实例仍在工具分类，其隐藏主题不可选择');
       await act(async () => { second.draft.focus(); });
+      await first.choose('服务器');
+      assert.equal(theme.disabled, true, '切出外观分类必须禁用原位主题按钮');
+      await act(async () => { theme.click(); });
+      assert.deepEqual(first.themeSelections, []);
+      assert.equal(document.activeElement, second.draft, '分类切换不能夺走另一实例的编辑焦点');
+      await first.choose('外观主题');
+      assert.equal(first.root.querySelector('[role="group"][aria-label="界面主题"]'), group);
+      assert.equal(theme.disabled, false);
+      await first.visible(false);
+      assert.equal(theme.disabled, true, '整页隐藏必须禁用所属主题按钮');
+      await act(async () => { theme.click(); });
+      assert.deepEqual(first.themeSelections, []);
       await first.visible(true);
-      assert.equal(document.querySelector('[role="listbox"]'), null);
+      assert.equal(first.root.querySelector('[role="group"][aria-label="界面主题"]'), group);
+      assert.equal(theme.disabled, false);
       assert.equal(document.activeElement === second.draft, true);
-      await act(async () => { trigger.focus(); });
-      await openSelect(trigger);
-      assert.ok(document.querySelector('[role="listbox"]'));
-      await escapeSelect();
-      assert.equal(document.querySelector('[role="listbox"]'), null);
-      assert.equal(document.activeElement === trigger, true, '正常Escape关闭应返焦原主题入口');
-      assert.equal(textarea(first.root, '配置内容 · JSON') === first.draft, true);
-      assert.equal(textarea(second.root, '配置内容 · JSON') === second.draft, true);
+      assert.equal(theme.getAttribute('aria-pressed'), 'false', '恢复不能隐式切换主题');
+      assert.equal(base.getAttribute('aria-pressed'), 'true');
+      assert.equal(textarea(first.root, '配置内容（JSON）') === first.draft, true);
+      assert.equal(textarea(second.root, '配置内容（JSON）') === second.draft, true);
       assert.equal(first.draft.value, '{"草稿":"外观分类保留"}');
       assert.equal(second.draft.value, '{"草稿":"独立设置"}');
       assert.deepEqual(first.themeSelections, []); assert.deepEqual(second.themeSelections, []);

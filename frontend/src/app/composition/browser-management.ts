@@ -13,6 +13,7 @@ export interface BundledBrowserEntry {
   readonly id: string;
   readonly title: string;
   readonly version: string;
+  readonly summary?: string;
   readonly phase: 'idle' | 'loading' | 'loaded' | 'disabled' | 'external' | 'unavailable' | 'failed';
   readonly error: string | null;
 }

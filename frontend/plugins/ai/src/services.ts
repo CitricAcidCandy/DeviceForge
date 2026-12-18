@@ -9,6 +9,7 @@ import { createAiStreaming } from './model/cli-stream/index.ts';
 import { createAiJobGateway, createAiSessionGateway, readAiOperations } from './model/gateway.ts';
 import { createAiOwnership } from './model/ownership.ts';
 import type { AiProvider } from './model/ownership.ts';
+import { isSessionDefinitions } from './model/api.ts';
 
 export interface AiDraft {
   project: string;
@@ -33,6 +34,7 @@ export function createAiServices(context: HostContext, options: { pollIntervalMs
   const activeTransport = transport, activeRegisterCleanup = registerCleanup;
   const lifetime = new AbortController();
   const targets = { sdk: new AbortController(), cli: new AbortController() };
+  const operations = createOperationSource(context);
   function lease(provider: AiProvider) {
     const owner = createAiOwnership(provider);
     const release = activeRegisterCleanup(async (cleanup) => { await owner.release(cleanup); });
@@ -51,6 +53,9 @@ export function createAiServices(context: HostContext, options: { pollIntervalMs
     const gateway = createAiJobGateway(requestFor(provider));
     return {
       async submit(operation, input, signal) {
+        const catalogue = await operations.list(signal);
+        if (!catalogue.data.some((item) => item.id === operation))
+          throw new ApiError('protocol', 'ai_operation_unavailable', '当前服务器尚未提供此 AI 操作');
         const owner = leases[provider].owner;
         const result = await gateway.submit(operation, input, signal);
         if (result.data.operation !== operation)
@@ -77,6 +82,11 @@ export function createAiServices(context: HostContext, options: { pollIntervalMs
     return {
       ...gateway,
       async open(input: Parameters<typeof gateway.open>[0], signal: AbortSignal) {
+        const definitions = await gateway.definitions(signal);
+        if (!isSessionDefinitions(definitions.data))
+          throw new ApiError('protocol', 'invalid_ai_definitions', 'AI 实时能力目录无效', null, definitions.logId);
+        if (!definitions.data.sessions.some((item) => item.id === input.operation))
+          throw new ApiError('protocol', 'ai_operation_unavailable', '当前服务器尚未提供此 AI 实时操作', null, definitions.logId);
         const owner = leases[provider].owner;
         const result = await gateway.open(input, signal);
         owner.recordStream(result.data, result.logId);
@@ -84,7 +94,6 @@ export function createAiServices(context: HostContext, options: { pollIntervalMs
       },
     };
   }
-  const operations = createOperationSource(context);
   const targetSignal = (provider: AiProvider) =>
     () => AbortSignal.any([context.signal, lifetime.signal, targets[provider].signal]);
   const sdk = createAiSdk(jobsFor('sdk'), {

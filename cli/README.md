@@ -1,6 +1,6 @@
 # DeviceForge 启动与服务器插件安装
 
-CLI 只负责分发边界，不复制设备业务。`bin/deviceforge.mjs` 是入口；src/options 解析参数；root-config-schema 校验根配置，root-config 管理有界读写与原子发布；marketplace 校验市场来源；network 生成监听及 Host/Origin；start 管理生命周期；web-server 提供静态资源和固定后端流式代理；processes 管理进程；runtime/paths 校验运行包；install、plugin-package、plugin-files 分别编排安装、解析便携清单与受限复制。
+CLI 只负责分发边界，不复制设备业务。`bin/deviceforge.mjs` 是入口；src/options 解析参数；root-config-schema 校验根配置，root-config 管理有界读写与原子发布；marketplace 校验市场来源，market-plugin-source 将插件 ID 与版本解析成既有统一安装来源；network 生成监听及 Host/Origin；start 管理生命周期；web-server 提供静态资源和固定后端流式代理；processes 管理进程；runtime/paths 校验运行包；install、plugin-package、plugin-files 分别编排安装、解析便携清单与受限复制。
 
 ## 插件开发：只维护一份清单
 
@@ -32,11 +32,48 @@ market 可声明 summary、keywords、categories、applies_to、supports_mcp、s
 
 ## 运行与安装
 
+向新用户交付当前官方业务插件时，使用新增的完整发行命令：
+
+```powershell
+npm ci
+npm run pack:full
+```
+
+当前完整发行限定 Windows x64。命令构建 release 宿主、网页及官方服务器插件完整 ZIP，在固定的 `artifacts/full-package/npm/` 输出 CLI TGZ；重复执行会覆盖本目标旧产物，不累积带编号目录。npm 下载缓存复用 `artifacts/npm-cache/`，前端在固定暂存副本安装和构建，不替换开发目录的 node_modules 和 dist。将该 TGZ 发给使用者即可。旧 `pack:cli` 继续仅生成宿主运行包。完整发行不读取或打包本机已安装目录、任务、登录状态和用户配置，不启动服务或发布 npm。
+
+接收者安装 Node.js ≥22.18 和 npm 后，用实际 TGZ 路径启动：
+
+```powershell
+npx --yes --package .\deviceforge-cli-0.1.0.tgz deviceforge start
+```
+
+完整包启动时通过本次后端的安装 API 核对随附插件，无需先启动市场服务器。启动器按 `release.json` 的 SHA-256 比较修订。发布 ID 和组件归属一致时，同版本重构和更高版本都会原位更新。更新只替换插件代码和资源，保留用户配置、业务数据和停用状态。相同 ID 和组件的本地定制代码也会被替换，请为自定义插件使用独立 ID。
+
+更高的本地版本不会降级，主动卸载的插件不会自动装回，旧索引缺少修订时保留已有安装。组件归属有变化时按提示执行 `plugin migrate`。单项失败不阻断工作台或其他插件，可在插件管理页查看安装状态、所缺配置和依赖。初始化最多 10 分钟，单项最多 2 分钟。
+
+安装时显示准备、上传字节、提交、宿主校验、部署、工具下载和安装确认的进度及耗时。等待中每 15 秒提示一次。启动汇总分别列出新安装、保留已有、已更新、已卸载和失败数量。修订相同的插件即使缺少配置或依赖也不会重复上传。详细事件不可用时查询原任务状态，任务完成后回读安装修订。
+
+完整发行默认排除 `ai-assistant`、`ai-sdk`，AI 助手前端也不进入发行副本；这两项服务器插件和 AI 前端仍可单独打包并在市场发布。`--exclude-plugin` 可重复追加其他排除项，仅改变新包随附内容，不卸载使用者原有插件。`--output-dir artifacts/full-package` 可指定 artifacts 内的固定输出目录。完整发行和普通 `prepare:runtime` 均在隔离副本安装前端依赖和构建，不删除开发目录中的 `node_modules`。
+
+安装记录位于 `DEVICEFORGE_USER_DIR` 下的 `bundled-plugins-state.json`。提交结果未知时，后续启动优先回读原 Job，不重复安装；没有取得 Job 身份的未知提交在任务页核对。异常退出遗留的 `bundled-plugins-state.lock` 只阻止自动初始化，核对所属进程后再处理，不影响工作台普通使用。
+
+在插件依赖页点击「重新检测」，即可复用本机或共享仓库内已有的工具。安装缺项时，服务会先向配置的市场请求相同 SHA-256 的资源，缺件时再尝试插件声明的官方地址。下载长度或摘要不符时停止安装。
+
+Java 需在运行 DeviceForge 服务的电脑上自行安装。设置 JAVA_HOME 或将 java 加入 PATH，重启服务后重新检测，再安装依赖 Java 的工具（如 bundletool、apktool）。
+
+完整包默认不附带第三方工具；工具按原依赖规则发现或下载，因此首次 npm 安装、插件依赖或业务授权仍可能需要联网。可用 `npm run pack:full -- --tool-inventory 实际库存.json` 提供已确认可再分发的工具，库存必须声明 `redistribution_ready:true`，并通过原发布器的摘要和入口检查。独立市场服务器不进入此包。
+
 服务器插件和浏览器插件配置统一写入用户 `~/.deviceforge/plugin-configurations/`，分别位于 `server/<插件ID>/` 与 `browser/<插件ID>/`。该位置独立于插件程序、npm 缓存和业务数据目录；`--data-dir` 不改变插件配置归属。需要隔离部署或测试时可显式设置 `DEVICEFORGE_USER_DIR` 指向独立用户根。浏览器插件通过当前服务器保存配置，因此局域网客户端共享该服务器所属用户的配置。
 
 旧业务目录内的配置修订和插件旁置配置仅在用户目录不存在对应配置时复制，原文件保留。已存在的用户配置优先，不被随包默认值或旧目录覆盖。浏览器旧 localStorage 在首次没有服务端记录时导入，之后保存必须由服务器确认成功。
 
-在根目录执行 `npm run prepare:runtime` 构建当前平台 release 运行包，随后 `npm pack --pack-destination artifacts`。生成的 tgz 携带 Rust 宿主、插件校验器和前端资源，使用者只需 Node.js/npm，无需 Rust。资源服务由部署者独立启动和维护，其源码与程序均不进入 npx 包。发布 npm 后可使用 `npx @deviceforge/cli start`；当前没有发布 registry，验收与使用应指定本地打包 tgz：
+在根目录执行 `npm run prepare:runtime` 构建当前平台 release 运行包，随后 `npm pack --pack-destination artifacts`。生成的 tgz 携带 Rust 宿主、插件校验器和前端资源，使用者只需 Node.js/npm，无需 Rust。资源服务由部署者独立启动和维护，其源码与程序均不进入 npx 包。本地 TGZ 始终可用；不要求发布到 npm 官网：升级后的资源服务提供只读 `/npm/` 发行入口，上架完整 CLI 发行包后可固定使用下面的命令。该入口和新版 CLI 尚未部署，须由部署者先升级资源服务，再递增版本、重构包含新 CLI 的完整发行包并上传上架；旧已上传包不会自动获得插件 ID 安装命令。
+
+```powershell
+npx --yes --prefer-online --registry http://192.168.50.41:7040/npm/ @deviceforge/cli@latest start --marketplace-url http://192.168.50.41:7040
+```
+
+`@latest` 选择真实包版本中的最高正式语义版本，`--prefer-online` 优先查询版本元数据；首次或升级时由 npm 自动下载，命令无需改写摘要，也不修改全局 npm 配置。更新运行包须递增 `package.json.version`；停止旧进程后重新执行才切换程序，不强制覆盖已安装插件或业务配置。源地址须对同事可达，离线时不承诺发现新版。资源服务只读发行入口与普通 npm 依赖回退规则见 [npx 发行入口](../resource-server/docs/npx发行入口.md)。本地 TGZ 使用方式仍保留：
 
 ```powershell
 npx --yes --package .\artifacts\deviceforge-cli-0.1.0.tgz deviceforge --help
@@ -46,11 +83,13 @@ npx --yes --package .\artifacts\deviceforge-cli-0.1.0.tgz deviceforge start --ma
 npx --yes --package .\artifacts\deviceforge-cli-0.1.0.tgz deviceforge plugin install .\my-release.zip --api-url http://127.0.0.1:7030
 ```
 
+直接运行 `npx @deviceforge/cli` 等同于执行 `start`，沿用已有根配置。仅允许本机访问可用 `start --ip 127.0.0.1`。局域网开放设备控制能力，请在可信网络使用，或设置 APK_API_TOKEN。
+
 默认绑定 0.0.0.0；--ip 接受 IPv4/IPv6 字面量。前端/API 默认 7030，独立 MCP 默认 7032，端口不能相同。MCP 端口仅提供 /mcp，前端端口也可代理 /mcp；两者共用 Rust 任务。本地和局域网默认免鉴权，未配置或显式空字符串 APK_API_TOKEN 都按空令牌启动，不自动生成随机令牌。可选配置非空令牌时不得包含空白，客户端以 Bearer 使用 API；CLI 不打印令牌、不把它放入 HTML 或代客户端注入。具体业务界面和令牌输入交互等待前端设计。
 
 业务数据默认 ~/.deviceforge，可由 --data-dir 或 DEVICEFORGE_DATA_DIR 配置。统一发布的组件、共享工具与插件配置使用服务器用户根，由 DEVICEFORGE_USER_DIR 或默认用户目录决定，不随 --data-dir 移动，也不写入 npm 缓存。旧独立插件目录 data-dir/plugins、部署 APK_PLUGIN_DIR 和工具变量 APK_ADB/APK_HDC 等仅作兼容入口；统一安装按发布清单自动准备并绑定工具。相对 APK_PLUGIN_DIR 按 CLI 当前工作目录解析，兼容安装、列举和启动共用该位置，Rust 接收绝对路径。
 
-错误的 Host 被拒绝，MCP Origin 按实际网卡与两端口生成；未支持任意自定义域名。市场默认地址为 `http://127.0.0.1:7040`，可用 `--marketplace-url http://服务器地址:7040` 直接覆盖，或使用 `--marketplace-config .\marketplace.json` 读取 `{ "sources": [{ "name": "团队市场", "url": "https://market.example.com" }] }`，两参数互斥。来源仅注入启动环境，浏览器地址覆盖由设置页按当前浏览器保存。资源服务未启动或地址暂不可达不阻塞宿主启动，退出启动器也不会停止独立资源服务。
+错误的 Host 被拒绝，MCP Origin 按实际网卡与两端口生成；未支持任意自定义域名。市场默认地址为 `http://192.168.50.41:7040`，可用 `--marketplace-url http://服务器地址:7040` 直接覆盖，或使用 `--marketplace-config .\marketplace.json` 读取 `{ "sources": [{ "name": "团队市场", "url": "https://market.example.com" }] }`，两参数互斥。来源仅注入启动环境，浏览器地址覆盖由设置页按当前浏览器保存。资源服务未启动或地址暂不可达不阻塞宿主启动，退出启动器也不会停止独立资源服务。
 
 Ctrl+C/SIGTERM、启动失败或后端异常退出时停止对外监听与本次进程。正常停止先通过本次回环后端的 system/shutdown 接口收敛任务/会话并刷新日志，最多等待 5 秒；超时才强制清理本次服务树。就绪探测和内部关闭只在配置非空令牌时发送 Authorization；空令牌部署也可直接调用 system/shutdown 让 npx 正常退出。默认日志写入 data-dir/logs，启动输出日志位置；DEVICEFORGE_LOG_DIR 可调整，相对值按 CLI 工作目录解析。设备操作不会自动回滚，外部设备进程需单独验收。
 
@@ -66,7 +105,7 @@ Windows 的默认用户根为 `%USERPROFILE%\.deviceforge`（例如 `C:\Users\�
 {
   "format_version": 1,
   "server": { "ip": "0.0.0.0", "port": 7030, "mcp_port": 7032 },
-  "marketplace": { "sources": [{ "name": "本地默认市场", "url": "http://127.0.0.1:7040" }] }
+  "marketplace": { "sources": [{ "name": "本地默认市场", "url": "http://192.168.50.41:7040" }] }
 }
 ```
 
@@ -87,7 +126,29 @@ deviceforge start --data-dir D:\DeviceForgeData
 
 ## 统一插件安装
 
-`plugin install` 和 `plugin update` 调用正在运行的服务，统一处理 `release.json` URL 或自包含离线 ZIP；`plugin list` 返回同一服务的公开安装视图。`--api-url` 默认为 `DEVICEFORGE_API_URL` 或 `http://127.0.0.1:7030`，不会启动第二个服务器。安装位置由服务器用户根决定；调用端的 `--data-dir` 不选择远端安装位置，服务器自己的 `--data-dir` 也不改变统一发布组件、工具与配置的用户根。
+`plugin install` 和 `plugin update` 调用正在运行的服务，统一处理市场插件 ID、`release.json` URL 或自包含离线 ZIP；`plugin list` 返回同一服务的公开安装视图。`--api-url` 默认为 `DEVICEFORGE_API_URL` 或 `http://127.0.0.1:7030`，不会启动第二个服务器。安装位置由服务器用户根决定；调用端的 `--data-dir` 不选择远端安装位置，服务器自己的 `--data-dir` 也不改变统一发布组件、工具与配置的用户根。
+
+先保持宿主运行，在另一个终端执行；以下固定 registry 命令须完成前述资源服务升级与新版 CLI 上架后使用，旧已上传包不支持新增的 ID 来源：
+
+```powershell
+npx --yes --prefer-online --registry http://192.168.50.41:7040/npm/ @deviceforge/cli@latest plugin install marketplace@latest --marketplace-url http://192.168.50.41:7040
+npx --yes --prefer-online --registry http://192.168.50.41:7040/npm/ @deviceforge/cli@latest plugin install mirroring@0.1.0 --marketplace-url http://192.168.50.41:7040 --api-url http://127.0.0.1:7030
+npx --yes --prefer-online --registry http://192.168.50.41:7040/npm/ @deviceforge/cli@latest plugin list
+```
+
+更新先从 `plugin list` 取得目标发布当前的 `revision`，再用其64位小写 SHA-256 替换下例的 `实际旧修订SHA256`；版本号为示例，须使用市场实际已有版本：
+
+```powershell
+npx --yes --prefer-online --registry http://192.168.50.41:7040/npm/ @deviceforge/cli@latest plugin update mirroring mirroring@latest --expected-revision 实际旧修订SHA256 --marketplace-url http://192.168.50.41:7040
+deviceforge plugin install mirroring --marketplace-url http://192.168.50.41:7040
+deviceforge plugin update mirroring mirroring@0.1.1 --expected-revision 实际旧修订SHA256 --marketplace-url http://192.168.50.41:7040
+```
+
+ID 来源的市场依次采用 `--marketplace-url`、`DEVICEFORGE_MARKETPLACE_URL`、`http://192.168.50.41:7040`，不读取或创建真实用户根配置；`start` 的根配置与来源清单规则保持不变。省略 `@版本` 等同 `@latest`，选择语义版本最高的正式发布，不选择预发布；显式版本准确匹配，可选择预发布和构建版本，不接受范围或其他标签。CLI 分页读取公开 `GET /api/v1/catalog?kind=plugin&limit=100&offset=...`，只接收 `release_format_version:1/2` 且 `host_api_version:2` 的完整插件发布，精确匹配 ID。普通 TGZ、工具及内部条目不作为替代来源；同 ID、版本对应不同清单摘要时拒绝，而不是猜选或调用 npm 安装插件。
+
+市场查询总预算30秒，每页响应最多1MiB、每页100条、最多100页。坏 JSON、失败 HTTP、不完整完整发布记录、分页超限或查询取消均在安装提交前失败；目录数量在翻页期间变化时要求重试。市场请求不发送 `APK_API_TOKEN` 或 Cookie，不跟随重定向，错误不回显远端任意载荷。宿主可选令牌只交给原安装 API。
+
+既有清单 URL 和离线 ZIP 方式继续保留：
 
 ```powershell
 deviceforge plugin install .\mirroring-0.1.0-win32-x64.zip --api-url http://127.0.0.1:7030
@@ -98,13 +159,42 @@ deviceforge plugin cleanup --api-url http://127.0.0.1:7030
 deviceforge plugin cleanup --dry-run false --api-url http://127.0.0.1:7030
 ```
 
-URL 来源须同时提供发布 ID、版本和清单原字节 SHA-256；离线 ZIP 不混用这些市场参数。离线先流式上传到 `POST /api/v2/plugin-installations/artifacts?filename=...`，随后与在线来源共用安装 API。客户端接受不超过 4 GiB 的普通 ZIP，服务器仍独立执行完整清单、依赖、摘要与入口验证。更新须携带实际旧修订，避免覆盖并发修改。新安装客户端不依赖 CLI 自带的 Rust 校验器，不执行 npm 脚本。
+URL 来源须同时提供发布 ID、版本和清单原字节 SHA-256；离线 ZIP 不混用这些市场身份参数，URL/ZIP 不混用 `--marketplace-url`；插件 ID 来源不混用 `--release-id`、`--release-version`、`--manifest-sha256`。ID 解析只生成原安装器要求的 `{kind:'market',source_url,release_id,version,manifest_sha256}`，不提交普通 TGZ 给 npm。离线先流式上传到 `POST /api/v2/plugin-installations/artifacts?filename=...`，随后与在线来源共用安装 API。客户端接受不超过 4 GiB 的普通 ZIP，服务器仍独立执行完整清单、依赖、摘要与入口验证。更新须携带实际旧修订且目标 ID 与来源 ID 相同，避免覆盖并发修改；再次执行 install 不替代显式 update。新安装客户端不依赖 CLI 自带的 Rust 校验器，不执行 npm 脚本、不操作设备或自动启动宿主。
 
 接收 202 任务后，CLI 等待 `succeeded` 才报告完成；失败和取消均返回错误。默认单请求 30 秒、整个等待 10 分钟，Ctrl+C 只结束本地等待，已经提交的任务可在任务页继续查看。每次响应核对日志 ID，可选令牌仅发送到请求头。安装后的启用状态由服务返回决定；必要账号、项目、签名或路径输入不足时，在市场补齐配置。更新保留已有配置，发行包不得带用户凭据。
 
 `plugin cleanup` 调用 `POST /api/v2/plugin-installations/cleanup`，默认提交 `dry_run:true` 预览未引用的缓存与展开资源。显式 `--dry-run false` 才执行清理；服务器决定可回收集合并保留被安装记录引用的资源，CLI 不接收任意删除路径或 `--data-dir`。客户端等待 `installation.cleanup` 任务成功后输出 `dry_run`、`items`、`total_bytes` 和关联任务/日志 ID；202 本身不代表清理完成。
 
 发布者通过 `node scripts/pack-plugin-release.mjs pack` 组合真实插件包和工具依赖；`plan` 只核验本地闭包，`publish` 才上传资源并最后写市场目录。完整格式、输入说明和命令见 [发布层说明](../scripts/plugin-releases/README.md)。源码 `release.json` 的空变体不能作为可安装成品，缺少必需工具或真实摘要会阻止打包。
+
+## 旧部署迁移为统一发布
+
+`deviceforge plugin migrate <发布来源>` 把运行中宿主识别到的旧安装记录或独立组件迁入完整发布。来源沿用 `plugin install` 的 `ID[@版本]`、完整清单 URL 和离线 ZIP 规则；不读取本机旧插件目录、不运行 npm、不另启后端。需要当前宿主同时提供迁移预检与迁移接口，旧宿主返回不支持时不会退回普通安装。新版 CLI 源码支持不等于已有 registry 包或正在运行的宿主已升级。
+
+默认仅预检，不提交迁移任务：
+
+```powershell
+deviceforge plugin migrate mirroring@latest --marketplace-url http://192.168.50.41:7040 --api-url http://127.0.0.1:7030
+deviceforge plugin migrate .\mirroring-offline.zip --api-url http://127.0.0.1:7030
+deviceforge plugin migrate https://market.example/release.json --release-id mirroring --release-version 0.1.0 --manifest-sha256 实际清单SHA256
+```
+
+CLI 调用 `POST /api/v2/plugin-installations/migration-plan`，输入为 `{source:InstallSource}`。输出展示关联 `log_id`、目标 `id/version/revision`、旧来源 `sources`、配置快照 `configurations`、目标 `enabled`、`plan_digest` 及问题的 `code/required`。旧来源包含 `kind:installation|component`、`id/revision/enabled`，可选 `component_kind:server|browser`；配置快照包含 `id`、`kind:server|browser` 和 `revision:string|null`，`null` 表示预检时没有该配置修订。发布及旧来源的 `revision` 是清单 SHA-256，不是版本号。CLI 不修改这些启用状态或配置快照。
+
+为避免远端任意文字、含参数 URL 或本机路径进入输出，CLI 不打印计划的原始 `source` 和问题的任意 `message`；完整计划仅在本次调用内存中保留。确认摘要由服务返回，CLI 不自行从裁剪后的展示内容计算，不把它当作持久化令牌或授权凭据。
+
+核对目标、旧来源、配置与启用状态后，使用预检返回的64位小写 `plan_digest` 替换占位内容，再执行同一来源：
+
+```powershell
+deviceforge plugin migrate mirroring@latest --confirm 实际计划摘要SHA256 --marketplace-url http://192.168.50.41:7040 --api-url http://127.0.0.1:7030
+deviceforge plugin migrate .\mirroring-offline.zip --confirm 实际计划摘要SHA256 --api-url http://127.0.0.1:7030
+```
+
+`--confirm` 不跳过预检：本轮重新解析来源、请求新计划并展示；只有新 `plan_digest` 与显式摘要完全一致且没有 `required:true` 的问题时，才向 `POST /api/v2/plugin-installations/migrate` 发送 `{plan:MigrationPlan,confirmed:true}`。提交使用本轮完整计划，包含服务原样返回的 `source` 与 artifact ID，不用之前的计划替换、不重新生成 artifact 身份。版本、清单、旧来源、启用状态或配置变化导致摘要不同，CLI 拒绝提交；须先核对新计划，再显式确认，不自动采用新摘要。服务仍须在提交时检查并发变化。
+
+离线 ZIP 的预检本身需要复用流式上传接口创建服务端 artifact，因此“默认预检”不等于零服务器写入，但不会提交迁移任务。每次独立命令仅上传一次；确认命令也按当次上传身份重新预检。服务计算摘要时仅规范化离线来源的临时 `artifact_id`，仍绑定清单原字节 SHA-256、清单声明的内容身份、旧来源、启停意图与配置修订，并稳定排序旧来源和配置；市场来源仍完整参与摘要。相同 ZIP 的两次上传即使 ID 不同，只要这些快照未变，确认摘要也相同。CLI 仍要求本轮计划 `source` 与本轮上传来源精确相等，提交第二轮完整计划，不使用旧 artifact 冒充新来源，也不自行忽略配置 CAS。上传或迁移提交响应丢失时状态未知，CLI 不自动重传 ZIP、不重发迁移 POST；先检查服务端任务及日志，再决定后续操作。
+
+迁移仅接受 HTTP 202 原任务并校验 `operation:installation.migrate`，沿用现有进度、事件观察与 Job 等待；受理时打印任务 ID、日志 ID，只有原 Job 为 `succeeded` 才报告完成。错误操作、身份变化、失败或取消不能算完成。单请求30秒，整次迁移10分钟有界；Ctrl+C 只停止本地等待，不取消已提交服务器任务，也不重放提交。`--expected-revision` 和 `--data-dir` 不用于迁移，配置根及资源位置由服务决定。
 
 ## 兼容服务器插件包
 

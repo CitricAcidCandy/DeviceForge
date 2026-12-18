@@ -89,4 +89,4 @@ Android 11图层不保证提供owner_uid字段53。此字段缺失时仍必须�
 
 2026-10-13修补：服务参数必须后置--proto，二进制只走exec-out；三星原前置命令返回文本，shell-T二进制有LF转CRLF，不纳入protobuf资格。metadata已同时证明UID/PID仍沿14条原路径；有UID父链但原生Android11缺PID metadata时才追加两次dumpsys window windows，完整路径16条。只有Session PID/UID、owner UID、完整Window token/title、声明Surface名、可见/hasSurface/HAS_DRAWN和真实SF数值父链共同匹配才采，前后Window/Surface对象代际及层链一致；同UID其他PID或窗口切换保持缺FPS，不猜归属。
 
-独立实际服务19检查/17会话/222工具通过，原OS逐份审计、driver/host/probe退出0，见artifacts/android-game-fps-service-debug-79259e2a-43a2-41f7-8d74-99201c12b68f/report.json。三星实际ChillyRoom已取得展示窗口（12帧/231ms及10帧/185ms）；只是该设备时点观察，不计跨OEM准确性或与商业工具等价。Root/画面及派生合同另见AndroidRoot堆栈与帧画面实施，最终版本与未验证范围以根todo增量为准。
+独立实际服务19检查/17会话/222工具通过，原OS逐份审计、driver/host/probe退出0，见artifacts/android-game-fps-service-debug-79259e2a-43a2-41f7-8d74-99201c12b68f/report.json。三星实际ChillyRoom已取得展示窗口（12帧/231ms及10帧/185ms）；只是该设备时点观察，不计跨OEM准确性或与商业工具等价。Root/画面及派生合同另见AndroidRoot堆栈与帧画面实施。

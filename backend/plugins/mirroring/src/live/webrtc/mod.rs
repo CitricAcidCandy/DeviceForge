@@ -21,12 +21,10 @@ use deviceforge_plugin_runtime::{
 use peer::Peer;
 use serde_json::json;
 use std::{sync::Arc, time::Duration};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpStream,
-};
+use tokio::{io::AsyncReadExt, net::TcpStream};
 use webrtc::data_channel::{RTCDataChannel, data_channel_state::RTCDataChannelState};
 use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
+use webrtc::track::track_local::TrackLocalWriter;
 
 pub(super) async fn run(
     mut open: Open,
@@ -93,6 +91,9 @@ pub(super) async fn run(
         .as_ref()
         .is_err_and(|error| cleanup_unconfirmed(error))
     {
+        unresolved = true;
+    }
+    if !controller.detach_video().await {
         unresolved = true;
     }
     // 三类资源归属独立，同时回收，避免串行叠加超过宿主的合作清理窗口。
@@ -240,14 +241,15 @@ async fn pump(
         config,
         mut reader,
     } = session;
-    let (mut control_read, mut control_write) = control.into_split();
+    let (mut control_read, control_write) = control.into_split();
+    controller.bind_video(control_write);
     let profile = media::h264_profile(&media::Packet {
         flags: 2,
         pts: 0,
         data: config.clone(),
     })?;
     let mut config = config;
-    let mut video_pts = None;
+    let mut video_packetizer = media::VideoPacketizer::new();
     let mut audio_pts = None;
     let mut control_buffer = [0u8; 8192];
     let mut device_messages = device_messages::Decoder::new();
@@ -274,9 +276,7 @@ async fn pump(
                 match state {
                     Some(RTCPeerConnectionState::Connected) if !connected => {
                         connected = true;
-                        checked(context, async {
-                            control_write.write_all(&Control::ResetVideo {}.encode()?).await.map_err(|_| "设备视频重置失败".to_owned())
-                        }).await?;
+                        controller.reset_video(context).await?;
                         last_reset = tokio::time::Instant::now();
                         awaiting_config = false;
                         awaiting_key = true;
@@ -296,6 +296,7 @@ async fn pump(
                     config = packet.data;
                     awaiting_config = false;
                 } else if connected && !awaiting_config {
+                    if peer.video.all_binding_paused().await { continue; }
                     if awaiting_key && packet.flags != 1 { continue; }
                     if packet.flags == 1 {
                         awaiting_key = false;
@@ -303,10 +304,12 @@ async fn pump(
                         complete.extend(packet.data);
                         packet.data = complete;
                     }
-                    let duration = media::sample_duration(&mut video_pts, packet.pts, 33_333);
+                    let packets = video_packetizer.packetize(packet)?;
                     checked(context, async {
-                        peer.video.write_sample(&webrtc::media::Sample { data: bytes::Bytes::from(packet.data), duration, ..Default::default() })
-                            .await.map_err(|_| "WebRTC 视频发送失败".to_owned())
+                        for packet in packets {
+                            peer.video.write_rtp(&packet).await.map_err(|_| "WebRTC 视频发送失败".to_owned())?;
+                        }
+                        Ok(())
                     }).await?;
                 }
             },
@@ -369,9 +372,8 @@ async fn pump(
             control_message = peer.controls.recv() => {
                 let Some(message) = control_message else { return Err("WebRTC 控制通道已关闭".into()); };
                 match message? {
-                    signaling::EncodedControl::Input { bytes, revision } if bytes == [17] => {
-                        let _ = revision;
-                        checked(context, async { control_write.write_all(&bytes).await.map_err(|_| "设备视频重置失败".to_owned()) }).await?;
+                    signaling::EncodedControl::Input { bytes, .. } if bytes == [17] => {
+                        controller.reset_video(context).await?;
                     },
                     signaling::EncodedControl::Input { bytes, revision } => {
                         controller.send(&bytes, revision, context).await?;
@@ -387,9 +389,7 @@ async fn pump(
                     packet.as_any().is::<webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication>()
                         || packet.as_any().is::<webrtc::rtcp::payload_feedbacks::full_intra_request::FullIntraRequest>()
                 }) && last_reset.elapsed() >= Duration::from_secs(1) {
-                    checked(context, async {
-                        control_write.write_all(&Control::ResetVideo {}.encode()?).await.map_err(|_| "设备视频重置失败".to_owned())
-                    }).await?;
+                    controller.reset_video(context).await?;
                     last_reset = tokio::time::Instant::now();
                     awaiting_config = false;
                     awaiting_key = true;
@@ -407,7 +407,7 @@ async fn pump(
                         let command: Control = serde_json::from_value(command).map_err(|_| "WebRTC 控制命令无效")?;
                         let encoded = command.encode()?;
                         if encoded == [17] {
-                            checked(context, async { control_write.write_all(&encoded).await.map_err(|_| "设备视频重置失败".to_owned()) }).await?;
+                            controller.reset_video(context).await?;
                         } else {
                             controller.send(&encoded, control_revision, context).await?;
                         }

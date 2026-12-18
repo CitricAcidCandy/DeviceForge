@@ -19,13 +19,13 @@ function ContentBody({ className, sideOffset = 4, ...props }: ContentProps) {
   return <Primitive.Portal><Primitive.Content data-slot="dropdown-menu-content"
     sideOffset={sideOffset}
     className={hostUi().cn(
-      'z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md outline-none',
+      'z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-[8rem] max-w-[calc(100vw-1.5rem)] overflow-x-hidden overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-pop outline-none',
       className,
     )} {...props} /></Primitive.Portal>;
 }
 export function DropdownMenuItem({ className, ...props }: ComponentProps<typeof Primitive.Item>) {
   return <Primitive.Item className={hostUi().cn(
-    'relative flex cursor-default select-none items-center rounded-sm outline-none focus:bg-surface-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+    'relative flex cursor-default select-none items-center rounded-md outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
     className,
   )} {...props} />;
 }

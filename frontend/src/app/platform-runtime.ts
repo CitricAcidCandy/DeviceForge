@@ -17,9 +17,8 @@ import {
   createInstalledPackageController,
   createPluginManager,
 } from '../plugins/index.ts';
-import type { ManagerOptions, SlotDirectory } from '../plugins/index.ts';
+import type { InstalledPackageImporter, ManagerOptions, SlotDirectory } from '../plugins/index.ts';
 import type {
-  EsmImporter,
   HostContext,
   PackageEntryResolver,
   SlotAdapter,
@@ -74,7 +73,7 @@ export interface PlatformRuntimeOptions extends ClientOptions {
   readonly panelTarget: ManagerOptions['panelTarget'];
   readonly componentTarget?: ManagerOptions['componentTarget'];
   readonly moduleTarget?: ManagerOptions['moduleTarget'];
-  readonly esmImporter?: EsmImporter;
+  readonly esmImporter?: InstalledPackageImporter;
   readonly packageEntryResolver?: PackageEntryResolver;
   readonly slotAdapter?: ManagerOptions['slotAdapter'];
   readonly themeTarget?: HTMLElement;

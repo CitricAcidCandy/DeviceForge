@@ -51,13 +51,21 @@ export async function packageWorkspaceLibrary(options: LibraryPackageOptions): P
     }
   }
   const metadata = libraryMetadata(library, versions);
-  const program = ts.createProgram(files, {
+  const compilerOptions: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
     jsx: ts.JsxEmit.ReactJSX, strict: true, exactOptionalPropertyTypes: true, noUncheckedIndexedAccess: true,
     declaration: true, declarationMap: false, sourceMap: false, rewriteRelativeImportExtensions: true,
     allowImportingTsExtensions: true, rootDir: source, outDir: outputDirectory,
     skipLibCheck: false, types: [], paths, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
+  };
+  const host = ts.createCompilerHost(compilerOptions);
+  host.resolveModuleNames = (names, containingFile) => names.map((name) => {
+    const original = ts.resolveModuleName(name, containingFile, compilerOptions, host).resolvedModule;
+    if (original || name.startsWith('.') || name.startsWith('/') || name.includes('\\') ||
+        !declarationRoots.some((root) => within(root, resolve(containingFile)))) return original;
+    return ts.resolveModuleName(name, join(source, '__public_dependency__.ts'), compilerOptions, host).resolvedModule;
   });
+  const program = ts.createProgram(files, compilerOptions, host);
   const errors = ts.getPreEmitDiagnostics(program);
   if (errors.length) throw new Error(libraryDiagnostics(errors, library.root));
   for (const file of program.getSourceFiles()) {

@@ -1,6 +1,8 @@
 //! 环境、PATH、本地目录与整个共享仓库统一发现，不执行 shell 或触发下载。
 use super::{
-    FilePluginDependencies, configurations, files, preparation::Preparation, state::Selection,
+    FilePluginDependencies, configurations, files,
+    preparation::Preparation,
+    state::{Diagnostic, Selection},
 };
 use apk_domain::{Error, Result, plugin_dependencies::*};
 use deviceforge_tool_repository::{ReadLease, Repository, ToolIndex};
@@ -100,6 +102,7 @@ pub(super) fn local(root: &Path, dependency: &Dependency) -> Vec<Candidate> {
                     } else {
                         DependencyOrigin::Environment
                     },
+                    from_user_config: false,
                     version: String::new(),
                     entries,
                     key: None,
@@ -189,6 +192,7 @@ pub(super) fn shared(
             candidates.push(Candidate {
                 selection: Selection {
                     origin: DependencyOrigin::Shared,
+                    from_user_config: false,
                     version,
                     entries,
                     key: Some(tool.key.clone()),
@@ -208,6 +212,16 @@ pub(super) async fn probe(
     cancel: CancellationToken,
     deadline: Instant,
 ) -> Result<Selection> {
+    verify(dependency, &mut candidate, cancel, deadline).await?;
+    Ok(candidate.selection)
+}
+
+async fn verify(
+    dependency: &Dependency,
+    candidate: &mut Candidate,
+    cancel: CancellationToken,
+    deadline: Instant,
+) -> Result<()> {
     super::check(&cancel, deadline)?;
     for id in &dependency.entries {
         let path = candidate
@@ -267,24 +281,93 @@ pub(super) async fn probe(
     ) {
         return Err(Error::Dependency("工具版本不满足声明".into()));
     }
-    super::check(&cancel, deadline)?;
-    Ok(candidate.selection)
+    super::check(&cancel, deadline)
+}
+
+async fn inspect_candidate(
+    dependency: &Dependency,
+    mut candidate: Candidate,
+    diagnostic: &mut Option<Diagnostic>,
+    cancel: CancellationToken,
+    deadline: Instant,
+) -> Result<Option<Selection>> {
+    let reason = match verify(dependency, &mut candidate, cancel, deadline).await {
+        Ok(()) => return Ok(Some(candidate.selection)),
+        Err(Error::Cancelled) => return Err(Error::Cancelled),
+        Err(Error::CleanupFailed) => return Err(Error::CleanupFailed),
+        Err(Error::Timeout) if Instant::now() >= deadline => return Err(Error::Timeout),
+        Err(Error::Timeout) => "工具版本探测超时".into(),
+        Err(Error::Dependency(message)) => message,
+        Err(_) => "工具入口不可用，请检查文件及访问权限".into(),
+    };
+    let selection = candidate.selection;
+    let version = (!selection.version.is_empty()
+        && selection.version.len() <= 64
+        && selection
+            .version
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+' | b'_')))
+    .then_some(selection.version);
+    if diagnostic
+        .as_ref()
+        .is_none_or(|prior| prior.version.is_none() && version.is_some())
+    {
+        *diagnostic = Some(Diagnostic {
+            origin: Some(selection.origin),
+            version,
+            reason,
+            explicit: selection.from_user_config,
+        });
+    }
+    Ok(None)
 }
 
 impl FilePluginDependencies {
     pub(super) async fn discover(
         &self,
         dependency: &Dependency,
+        policy: DependencyPolicy,
         configurations: &BTreeMap<String, serde_json::Value>,
         previous: Option<Selection>,
         preparation: &mut Preparation,
         cancel: CancellationToken,
         deadline: Instant,
-    ) -> Result<(Option<Selection>, bool)> {
+    ) -> Result<(Option<Selection>, Option<Diagnostic>)> {
+        let mut diagnostic = None;
+        if policy != DependencyPolicy::Auto {
+            let definition = dependency.clone();
+            let values = configurations.clone();
+            let candidates = self
+                .work(move |_| Ok(configurations::candidates(&definition, &values)))
+                .await?;
+            if let Some(selection) = self
+                .inspect_candidates(
+                    dependency,
+                    candidates,
+                    &mut diagnostic,
+                    preparation,
+                    &cancel,
+                    deadline,
+                )
+                .await?
+            {
+                return Ok((Some(selection), None));
+            }
+            if policy == DependencyPolicy::Pinned {
+                return Ok((
+                    None,
+                    Some(diagnostic.unwrap_or_else(|| Diagnostic {
+                        origin: None,
+                        version: None,
+                        reason: "手动路径无效或缺少配套文件".into(),
+                        explicit: true,
+                    })),
+                ));
+            }
+        }
         let definition = dependency.clone();
-        let configurations = configurations.clone();
-        let explicit = configurations::has_override(&definition, &configurations);
         let worker_cancel = cancel.clone();
+        let previous = previous.filter(|selection| !selection.from_user_config);
         let external_previous = previous
             .as_ref()
             .filter(|selection| selection.key.is_none())
@@ -292,17 +375,14 @@ impl FilePluginDependencies {
         let candidates = self
             .work(move |store| {
                 super::check(&worker_cancel, deadline)?;
-                let mut candidates = configurations::candidates(&definition, &configurations);
-                if !explicit {
-                    candidates.extend(local(&store.root, &definition));
-                    candidates.extend(super::local_index::candidates(
-                        &store.root,
-                        &definition,
-                        &worker_cancel,
-                        deadline,
-                    )?);
-                }
-                if !explicit && let Some(selection) = external_previous {
+                let mut candidates = local(&store.root, &definition);
+                candidates.extend(super::local_index::candidates(
+                    &store.root,
+                    &definition,
+                    &worker_cancel,
+                    deadline,
+                )?);
+                if let Some(selection) = external_previous {
                     candidates.push(Candidate {
                         selection,
                         lease: None,
@@ -312,27 +392,18 @@ impl FilePluginDependencies {
                 Ok(candidates)
             })
             .await?;
-        let mut invalid = false;
-        for candidate in candidates {
-            let candidate = self
-                .protect_candidate(
-                    candidate,
-                    &dependency.id,
-                    preparation,
-                    cancel.clone(),
-                    deadline,
-                )
-                .await?;
-            match probe(dependency, candidate, cancel.clone(), deadline).await {
-                Ok(selection) => return Ok((Some(selection), invalid)),
-                Err(Error::Cancelled) => return Err(Error::Cancelled),
-                Err(Error::CleanupFailed) => return Err(Error::CleanupFailed),
-                Err(Error::Timeout) if Instant::now() >= deadline => return Err(Error::Timeout),
-                Err(_) => invalid = true,
-            }
-        }
-        if explicit {
-            return Ok((None, true));
+        if let Some(selection) = self
+            .inspect_candidates(
+                dependency,
+                candidates,
+                &mut diagnostic,
+                preparation,
+                &cancel,
+                deadline,
+            )
+            .await?
+        {
+            return Ok((Some(selection), None));
         }
         let definition = dependency.clone();
         let worker_cancel = cancel.clone();
@@ -367,8 +438,34 @@ impl FilePluginDependencies {
                 Ok(candidates)
             })
             .await?;
+        let selection = self
+            .inspect_candidates(
+                dependency,
+                candidates,
+                &mut diagnostic,
+                preparation,
+                &cancel,
+                deadline,
+            )
+            .await?;
+        if selection.is_some() {
+            diagnostic = None;
+        }
+        Ok((selection, diagnostic))
+    }
+
+    async fn inspect_candidates(
+        &self,
+        dependency: &Dependency,
+        candidates: Vec<Candidate>,
+        diagnostic: &mut Option<Diagnostic>,
+        preparation: &mut Preparation,
+        cancel: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<Option<Selection>> {
         for candidate in candidates {
-            let candidate = self
+            let manual = candidate.selection.from_user_config;
+            let candidate = match self
                 .protect_candidate(
                     candidate,
                     &dependency.id,
@@ -376,16 +473,20 @@ impl FilePluginDependencies {
                     cancel.clone(),
                     deadline,
                 )
-                .await?;
-            match probe(dependency, candidate, cancel.clone(), deadline).await {
-                Ok(selection) => return Ok((Some(selection), invalid)),
-                Err(Error::Cancelled) => return Err(Error::Cancelled),
-                Err(Error::CleanupFailed) => return Err(Error::CleanupFailed),
-                Err(Error::Timeout) if Instant::now() >= deadline => return Err(Error::Timeout),
-                Err(_) => invalid = true,
+                .await
+            {
+                Ok(candidate) => candidate,
+                Err(Error::Invalid(_) | Error::Dependency(_)) if manual => continue,
+                Err(error) => return Err(error),
+            };
+            if let Some(selection) =
+                inspect_candidate(dependency, candidate, diagnostic, cancel.clone(), deadline)
+                    .await?
+            {
+                return Ok(Some(selection));
             }
         }
-        Ok((None, invalid))
+        Ok(None)
     }
 
     async fn protect_candidate(

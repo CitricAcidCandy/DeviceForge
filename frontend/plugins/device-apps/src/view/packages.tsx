@@ -611,27 +611,26 @@ export function DeviceApps({
     >
       {embedded ? null : <PageTitle title="包与应用" />}
       {compact ? (
-        <>
-          <AppsPage services={services} compact={compact} active={active} />
-          <Sheet open={active && analysisOpen} onOpenChange={setAnalysisOpen}>
-            <div className="flex justify-start gap-1.5">
+        <Sheet open={active && analysisOpen} onOpenChange={setAnalysisOpen}>
+          <AppsPage services={services} compact active={active}
+            analysisTrigger={
               <SheetTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-[30px] text-[13px]">
+                <Button variant="ghost" size="sm" className="h-8 shrink-0 px-2 text-[13px] text-studio-legend hover:bg-studio-action-soft hover:text-studio-black">
                   安装包分析
                 </Button>
               </SheetTrigger>
-            </div>
-            <SheetContent side="right" className="w-[min(760px,94vw)] max-w-none overflow-y-auto px-5 pt-4 pb-6 sm:max-w-none">
-              <SheetHeader>
-                <SheetTitle>安装包分析</SheetTitle>
-                <SheetDescription>
-                  上传安装包或填写产物 ID，选择处理方式后运行。
-                </SheetDescription>
-              </SheetHeader>
-              {workspace}
-            </SheetContent>
-          </Sheet>
-        </>
+            }
+          />
+          <SheetContent side="right" className="w-[min(760px,94vw)] max-w-none overflow-y-auto px-5 pt-4 pb-6 sm:max-w-none">
+            <SheetHeader>
+              <SheetTitle>安装包分析</SheetTitle>
+              <SheetDescription>
+                上传安装包或填写产物 ID，选择处理方式后运行。
+              </SheetDescription>
+            </SheetHeader>
+            {workspace}
+          </SheetContent>
+        </Sheet>
       ) : (
         workspace
       )}

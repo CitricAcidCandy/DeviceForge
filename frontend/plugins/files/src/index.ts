@@ -39,19 +39,19 @@ return {
     if (!ui) throw new Error('文件插件需要支持公开工作区的宿主');
     ui.register({
       workspaces: [{
-        id: FILES_WORKSPACE_ID, title: '文件工作区',
+        id: FILES_WORKSPACE_ID, title: '服务器文件',
         defaultLayout: {
           version: 1, root: { kind: 'view', instanceId: FILES_INSTANCE_ID },
           floating: [], overlays: [],
         },
       }],
       pages: [{
-        id: 'deviceforge_files.page', title: '文件', route: '/files',
+        id: 'deviceforge_files.page', title: '服务器文件', route: '/files',
         workspaceId: FILES_WORKSPACE_ID,
-        navigation: { group: '工作台', order: 20, icon: 'folder', hidden: true, description: '浏览、预览与下载服务器产物' },
+        navigation: { group: '文件与分析', order: 75, icon: 'folder', description: '上传本地文件，按产物 ID 打开任务文件、预览 ZIP 目录或下载原文件' },
       }],
       views: [{
-        id: FILES_VIEW_ID, title: '文件浏览器', provides: ['files.browser'], mount,
+        id: FILES_VIEW_ID, title: '服务器文件', provides: ['files.browser'], mount,
       }],
     });
     if (references(ui.readLayout(FILES_WORKSPACE_ID), FILES_INSTANCE_ID)) {

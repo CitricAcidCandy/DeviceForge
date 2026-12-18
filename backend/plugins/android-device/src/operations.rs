@@ -1,6 +1,8 @@
 //! 短贡献到业务输入与工具调用的薄编排，不读取部署配置或管理共享daemon。
 mod commands;
+mod launcher;
 mod models;
+mod recents;
 mod start;
 
 use crate::{Control, Error, Result, config::Config, discovery, rules};
@@ -19,6 +21,11 @@ pub(crate) enum Input {
     },
     Packages {
         device_id: String,
+        launcher: bool,
+    },
+    Recents {
+        device_id: String,
+        known: Option<String>,
     },
     Start {
         device_id: String,
@@ -27,6 +34,17 @@ pub(crate) enum Input {
     Stop {
         device_id: String,
         package: String,
+    },
+    Reset {
+        device_id: String,
+        package: String,
+    },
+    Wifi {
+        device_id: String,
+        enabled: bool,
+    },
+    Logcat {
+        device_id: String,
     },
     Uninstall {
         device_id: String,
@@ -72,8 +90,12 @@ pub(crate) fn parse(operation: &str, input: &Value) -> Result<Input> {
         "connect"
             | "disconnect"
             | "packages"
+            | "app.recents"
             | "app.start"
             | "app.stop"
+            | "app.reset"
+            | "wifi"
+            | "logcat"
             | "app.uninstall"
             | "input"
             | "app.install"
@@ -159,13 +181,31 @@ pub(crate) fn parse(operation: &str, input: &Value) -> Result<Input> {
                 modules: value.modules,
             })
         }
+        "logcat" => {
+            decode::<models::Empty>(&envelope.input)?;
+            Ok(Input::Logcat { device_id })
+        }
+        "wifi" => {
+            let value: models::Wifi = decode(&envelope.input)?;
+            Ok(Input::Wifi {
+                device_id,
+                enabled: value.enabled,
+            })
+        }
         "screenshot" => {
             decode::<models::Empty>(&envelope.input)?;
             Ok(Input::Screenshot { device_id })
         }
+        "app.recents" => {
+            let options: models::Recents = decode(&envelope.input)?;
+            Ok(Input::Recents { device_id, known: options.known })
+        }
         "packages" => {
-            decode::<models::Empty>(&envelope.input)?;
-            Ok(Input::Packages { device_id })
+            let options: models::Packages = decode(&envelope.input)?;
+            Ok(Input::Packages {
+                device_id,
+                launcher: options.launcher,
+            })
         }
         "input" => {
             let value: models::InputAction = decode(&envelope.input)?;
@@ -184,6 +224,10 @@ pub(crate) fn parse(operation: &str, input: &Value) -> Result<Input> {
                     package: value.package,
                 },
                 "app.stop" => Input::Stop {
+                    device_id,
+                    package: value.package,
+                },
+                "app.reset" => Input::Reset {
                     device_id,
                     package: value.package,
                 },
@@ -211,6 +255,7 @@ pub(crate) async fn execute(control: &Control, config: &Config, input: Input) ->
         Input::Install { .. }
         | Input::InstallApks { .. }
         | Input::Screenshot { .. }
+        | Input::Logcat { .. }
         | Input::Performance { .. }
         | Input::StackProbe { .. }
         | Input::ProfileRecord { .. } => {
@@ -222,7 +267,12 @@ pub(crate) async fn execute(control: &Control, config: &Config, input: Input) ->
             let devices = discovery::parse(text(&output.stdout)?)?;
             serde_json::to_value(devices).map_err(|_| Error::Dependency("设备发现结果无法编码"))?
         }
+        Input::Recents { device_id, known } => recents::list(control, &device_id, known).await?,
         Input::Start { device_id, package } => start::execute(control, device_id, package).await?,
+        Input::Packages {
+            device_id,
+            launcher: true,
+        } => launcher::list(control, &device_id).await?,
         Input::Action { device_id, action } => {
             if action.unicode_text().is_some() {
                 return crate::session::unicode::dispatch(control, config, &device_id, &action)

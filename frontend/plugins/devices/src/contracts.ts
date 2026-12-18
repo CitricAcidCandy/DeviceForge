@@ -15,6 +15,7 @@ export const DEVICE_TASKS_POINT: PointRef = { id: 'deviceforge_devices.task-oper
 export const DEVICE_TARGET_SERVICE = { id: 'deviceforge_devices.target', version: '1' };
 export const DEVICE_TARGET_EVENT = 'deviceforge_devices.target.changed';
 export const DEVICE_WORKBENCH_PANE_EVENT = 'deviceforge_devices.workbench.pane';
+export const DEVICE_SCREEN_ACTIONS: PointRef = { id: 'deviceforge_devices.screen-actions', version: '1' };
 
 /** 画面仍由过渡适配提供；应用实现由独立插件拥有。 */
 export const DEVICE_SCREEN_VIEW: WorkspaceViewRef = {

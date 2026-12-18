@@ -10,6 +10,9 @@
     "cssVariables": true
   },
   "iconLibrary": "lucide",
+  "registries": {
+    "@magicui": "https://magicui.design/r/{name}.json"
+  },
   "aliases": {
     "components": "@/components",
     "utils": "@/utils/classnames",

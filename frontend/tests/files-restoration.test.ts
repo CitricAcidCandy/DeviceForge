@@ -3,7 +3,7 @@ import test, { after } from 'node:test';
 import { act, createElement } from 'react';
 import { JSDOM } from 'jsdom';
 import type { Dispose } from '../src/plugin-sdk/index.ts';
-import { createFileBrowser } from '../plugins/files/src/model/index.ts';
+import { createFileBrowser, FileError } from '../plugins/files/src/model/index.ts';
 import { registerCompositionStartupImports } from './composition-startup-imports.ts';
 
 const page = new JSDOM('<!doctype html><html><body><main id="root"></main></body></html>', {
@@ -57,7 +57,9 @@ test('原文件输入与ZIP分页经公开挂载保留，使用说明披露不�
       return { data: { entries, total: 3, nextOffset: query.offset === 0 ? 2 : null }, logId: 'entries-log' };
     },
     remove: async () => { throw new Error('文件页还原单元不得删除产物'); },
-    download: async () => { throw new Error('文件页还原单元不得下载产物'); },
+    download: async (_artifactId, signal) => new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('停止等待')), { once: true });
+    }),
     upload: async () => { throw new Error('文件页还原单元不得上传真实文件'); },
   });
   const target = document.getElementById('root'); assert.ok(target);
@@ -89,13 +91,22 @@ test('原文件输入与ZIP分页经公开挂载保留，使用说明披露不�
     await fill(idInput, id);
     await act(async () => { button('打开文件').click(); });
     assert.deepEqual(calls, [{ kind: 'metadata', id }]);
-    assert.equal(target.querySelector('h2')?.textContent, '原目录.zip');
+    assert.equal(target.querySelector('[aria-label="文件内容"] h2')?.textContent, '原目录.zip');
     const limitInput = input('每页条目');
     await fill(limitInput, '2');
     await act(async () => { button('读取目录').click(); });
     assert.match(target.querySelector('table')?.textContent ?? '', /first\.txt/);
     assert.match(target.querySelector('table')?.textContent ?? '', /second\.txt/);
     assert.doesNotMatch(target.querySelector('table')?.textContent ?? '', /last\.txt/);
+    assert.ok(target.querySelector('tbody tr')?.classList.contains('@max-[641px]/files:grid'));
+    assert.ok(target.querySelector('tbody td')?.classList.contains('wrap-anywhere'));
+    assert.match(target.querySelector('tbody')?.textContent ?? '', /原大小（字节）.*压缩大小（字节）/);
+    await fill(input('目录偏移'), '2');
+    assert.match(target.textContent ?? '', /当前偏移 0/);
+    assert.equal(button('上一页').disabled, true);
+    await fill(limitInput, '201');
+    assert.ok(button('读取目录').disabled && button('下一页').disabled);
+    await fill(limitInput, '2');
 
     const snapshot = browser.snapshot(), disclosure = button('使用说明');
     assert.equal(disclosure.getAttribute('aria-expanded'), 'false');
@@ -119,5 +130,47 @@ test('原文件输入与ZIP分页经公开挂载保留，使用说明披露不�
     assert.equal(button('下一页').disabled, true);
     assert.deepEqual(calls, [{ kind: 'metadata', id },
       { kind: 'entries', id, offset: 0, limit: 2 }, { kind: 'entries', id, offset: 2, limit: 2 }]);
+    await act(async () => { button('下载原文件').click(); });
+    assert.match(target.querySelector('[role=status]')?.textContent ?? '', /下载原文件…/);
+    assert.ok(button('下载原文件').disabled);
+    await act(async () => { button('取消等待').click(); });
+    assert.match(target.querySelector('[role=status]')?.textContent ?? '', /已停止等待/);
+    assert.match(target.querySelector('table')?.textContent ?? '', /last\.txt/);
+    await act(async () => { button('打开文件').click(); });
+    assert.equal(input('目录偏移').value, '0');
+    assert.equal(target.querySelector('table'), null);
+  } finally { await act(async () => { await release(); browser.dispose(); }); }
+});
+
+test('上传成功后打开失败保留产物 ID，重试打开只查询元数据', async () => {
+  const artifact = {
+    id: '12345678-1234-1234-1234-123456789abc', filename: '记录.txt', mediaType: 'text/plain',
+    size: 3, sha256: 'a'.repeat(64), createdAt: 1000,
+  };
+  const calls: string[] = [];
+  const browser = createFileBrowser({
+    upload: async (filename) => {
+      calls.push(filename);
+      return { data: artifact, logId: 'upload-log' };
+    },
+    metadata: async (id) => {
+      calls.push(id);
+      throw new FileError('network', 'unavailable', '读取中断', null, 'read-log');
+    },
+    entries: async () => { throw new Error('不读取目录'); },
+    remove: async () => { throw new Error('不删除产物'); },
+  });
+  const target = document.getElementById('root'); assert.ok(target);
+  let release: Dispose = () => {};
+  try {
+    await act(async () => { release = hostUi().mountReact(target, createElement(FilesView, { browser })); });
+    const upload = target.querySelector('input[type=file]'); assert.ok(upload);
+    Object.defineProperty(upload, 'files', { value: [new File(['abc'], artifact.filename)] });
+    await act(async () => { upload.dispatchEvent(new page.window.Event('change', { bubbles: true })); });
+    assert.equal(target.querySelector<HTMLInputElement>('input[type=text]')?.value, artifact.id);
+    assert.match(target.querySelector('[role=alert]')?.textContent ?? '', /已上传，打开文件失败：读取中断.*read-log/);
+    const open = target.querySelector<HTMLButtonElement>('button[type=submit]'); assert.ok(open);
+    await act(async () => { open.click(); });
+    assert.deepEqual(calls, [artifact.filename, artifact.id, artifact.id]);
   } finally { await act(async () => { await release(); browser.dispose(); }); }
 });

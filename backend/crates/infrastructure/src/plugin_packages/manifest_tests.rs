@@ -2,6 +2,194 @@
 use super::*;
 use serde_json::json;
 
+const CONTRIBUTION_FILE: &str = ".deviceforge-contributions.json";
+
+fn browser_contribution_fixture(root: &Path) {
+    fs::write(
+        root.join("index.js"),
+        b"throw new Error('cannot execute during install');",
+    )
+    .unwrap();
+    fs::write(
+        root.join("package.json"),
+        serde_json::to_vec(&json!({"version":"1.0.0", "deviceforge":{
+            "kind":"browser", "manifest":"plugin.json", "entrypoints":{
+                "any":{"runtime":"browser", "path":"index.js"}}}}))
+        .unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        root.join("plugin.json"),
+        br#"{"id":"data_manager.browser","version":"1.0.0","api_version":2}"#,
+    )
+    .unwrap();
+}
+
+fn contribution_error(root: &Path, declaration: serde_json::Value) -> String {
+    fs::write(
+        root.join(CONTRIBUTION_FILE),
+        serde_json::to_vec(&declaration).unwrap(),
+    )
+    .unwrap();
+    match validate(root, root, PackageKind::Browser, None) {
+        Ok(_) => panic!("贡献标识声明无效的浏览器包不应通过安装校验"),
+        Err(error) => {
+            assert!(matches!(error, Error::Invalid(_)), "{error}");
+            error.to_string()
+        }
+    }
+}
+
+#[test]
+fn browser_contribution_declarations_reject_cross_kind_duplicate_before_publication() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(temporary.path()).unwrap();
+    browser_contribution_fixture(&root);
+    let original = fs::read(root.join("plugin.json")).unwrap();
+    let message = contribution_error(
+        &root,
+        json!({
+            "schema_version":1, "plugin_id":"data_manager.browser", "contributions":{
+                "commands":["data_manager.browser.open_query_tab"],
+                "services":["data_manager.browser.open_query_tab"]
+            }
+        }),
+    );
+    for expected in [
+        "data_manager.browser.open_query_tab",
+        "重复",
+        "commands[0]",
+        "services[0]",
+    ] {
+        assert!(message.contains(expected), "{message}");
+    }
+    assert_eq!(fs::read(root.join("plugin.json")).unwrap(), original);
+    assert!(!root.join("manifest.json").exists());
+}
+
+#[test]
+fn browser_contribution_declarations_use_final_component_namespace_and_bounded_identifier_errors() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(temporary.path()).unwrap();
+    browser_contribution_fixture(&root);
+    for invalid in ["data_manager.open_query_tab", "other_plugin.workbench"] {
+        let message = contribution_error(
+            &root,
+            json!({
+                "schema_version":1,"plugin_id":"data_manager.browser", "contributions":{"commands":[invalid]}
+            }),
+        );
+        for expected in ["commands[0]", invalid, "data_manager.browser.", "命名空间"] {
+            assert!(message.contains(expected), "{message}");
+        }
+    }
+    for invalid in [
+        "data_manager.browser.MixedCase".to_owned(),
+        "data_manager.browser.x\nsecret".to_owned(),
+        "x".repeat(20_000),
+    ] {
+        let message = contribution_error(
+            &root,
+            json!({
+                "schema_version":1,"plugin_id":"data_manager.browser", "contributions":{"services":[invalid]}
+            }),
+        );
+        assert!(message.contains("services[0]"), "{message}");
+        assert!(message.contains("格式"), "{message}");
+        assert!(!message.contains('\n'));
+        assert!(message.len() < 2_048);
+    }
+}
+
+#[test]
+fn browser_contribution_declarations_reject_unknown_fields_bad_types_versions_and_owners() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(temporary.path()).unwrap();
+    browser_contribution_fixture(&root);
+    let valid = json!({"schema_version":1,"plugin_id":"data_manager.browser","contributions":{}});
+    for declaration in [
+        json!({"schema_version":1,"plugin_id":"data_manager.browser","contributions":{},"unknown":true}),
+        json!({"schema_version":1,"plugin_id":"data_manager.browser","contributions":{"unknown":[]}}),
+        json!({"schema_version":1,"plugin_id":"data_manager.browser","contributions":{"commands":[1]}}),
+        json!({"schema_version":1,"plugin_id":"data_manager.browser","contributions":{"commands":null}}),
+        json!({"schema_version":2,"plugin_id":"data_manager.browser","contributions":{}}),
+        json!({"schema_version":1,"plugin_id":"data_manager","contributions":{}}),
+    ] {
+        let message = contribution_error(&root, declaration);
+        assert!(message.contains(CONTRIBUTION_FILE), "{message}");
+        assert!(!message.contains(root.to_str().unwrap()), "{message}");
+    }
+    let private_value = "DO_NOT_ECHO_BUSINESS_PAYLOAD_".repeat(2_000);
+    for declaration in [
+        json!({"schema_version":1,"plugin_id":"data_manager.browser","contributions":{"commands":[{"value":private_value}]}}),
+        json!({"schema_version":1,"plugin_id":"data_manager.browser","contributions":{},"DO_NOT_ECHO_FIELD":private_value}),
+    ] {
+        let message = contribution_error(&root, declaration);
+        for expected in [CONTRIBUTION_FILE, "JSON 结构无效", "行", "列"] {
+            assert!(message.contains(expected), "{message}");
+        }
+        assert!(!message.contains("DO_NOT_ECHO"), "{message}");
+        assert!(message.len() < 1_024, "结构错误不得回显任意正文");
+    }
+    fs::write(root.join(CONTRIBUTION_FILE), b"{\n  broken\n}").unwrap();
+    let message = match validate(&root, &root, PackageKind::Browser, None) {
+        Ok(_) => panic!("损坏的贡献声明不能忽略"),
+        Err(error) => error.to_string(),
+    };
+    assert!(message.contains("第 2 行"), "{message}");
+    fs::write(
+        root.join(CONTRIBUTION_FILE),
+        serde_json::to_vec(&valid).unwrap(),
+    )
+    .unwrap();
+    assert!(validate(&root, &root, PackageKind::Browser, None).is_ok());
+}
+
+#[test]
+fn browser_contribution_declarations_accept_legacy_and_distinct_all_kind_identifiers_without_running_js()
+ {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(temporary.path()).unwrap();
+    browser_contribution_fixture(&root);
+    let (legacy, _) = validate(&root, &root, PackageKind::Browser, None).unwrap();
+    assert_eq!(legacy.id, "data_manager.browser");
+    let declaration = json!({"schema_version":1,"plugin_id":"data_manager.browser", "contributions":{
+        "components":["data_manager.browser.panel"], "modules":["data_manager.browser.page"],
+        "commands":["data_manager.browser.commands.open"], "services":["data_manager.browser.services.open"],
+        "beforeTaskSubmit":["data_manager.browser.before_submit"], "themes":["data_manager.browser.theme"]
+    }});
+    fs::write(
+        root.join(CONTRIBUTION_FILE),
+        serde_json::to_vec(&declaration).unwrap(),
+    )
+    .unwrap();
+    let (package, operations) = validate(&root, &root, PackageKind::Browser, None).unwrap();
+    assert_eq!(package.id, legacy.id);
+    assert!(operations.is_empty());
+    assert!(!root.join("manifest.json").exists());
+}
+
+#[test]
+fn browser_contribution_declarations_share_five_mib_read_budget() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(temporary.path()).unwrap();
+    browser_contribution_fixture(&root);
+    let mut bytes =
+        br#"{"schema_version":1,"plugin_id":"data_manager.browser","contributions":{}}"#.to_vec();
+    bytes.resize(PLUGIN_MANIFEST_LIMIT, b' ');
+    fs::write(root.join(CONTRIBUTION_FILE), &bytes).unwrap();
+    assert!(validate(&root, &root, PackageKind::Browser, None).is_ok());
+    bytes.push(b' ');
+    fs::write(root.join(CONTRIBUTION_FILE), &bytes).unwrap();
+    let error = match validate(&root, &root, PackageKind::Browser, None) {
+        Ok(_) => panic!("超过5 MiB的贡献声明不应通过"),
+        Err(error) => error,
+    };
+    assert_eq!(error.code(), "payload_too_large");
+    assert!(error.to_string().contains(CONTRIBUTION_FILE));
+    assert!(error.to_string().contains("5242881"));
+}
+
 #[test]
 fn generated_plugin_manifest_size_is_checked_after_runtime_fields_are_added() {
     let temporary = tempfile::tempdir().unwrap();
@@ -132,7 +320,7 @@ fn browser_configuration_accepts_missing_policy_and_required_inputs_but_rejects_
     for (configuration, expected_error) in [
         (missing_policy, None),
         (missing_default, None),
-        (invalid_policy, Some("包清单结构无效")),
+        (invalid_policy, Some("JSON 结构无效")),
         (invalid_default, Some("配置默认值不符合声明模式")),
         (valid, None),
     ] {
@@ -145,7 +333,15 @@ fn browser_configuration_accepts_missing_policy_and_required_inputs_but_rejects_
         .unwrap();
         let result = validate(&root, &root, PackageKind::Browser, None);
         if let Some(message) = expected_error {
-            assert!(matches!(result, Err(Error::Invalid(error)) if error == message));
+            match result {
+                Err(Error::Invalid(error)) if message == "JSON 结构无效" => {
+                    for expected in ["plugin.json", message, "行", "列"] {
+                        assert!(error.contains(expected), "{error}");
+                    }
+                }
+                Err(Error::Invalid(error)) => assert_eq!(error, message),
+                _ => panic!("无效配置必须明确拒绝"),
+            }
         } else {
             let (package, _) = result.unwrap();
             assert_eq!(package.id, "configured_browser");

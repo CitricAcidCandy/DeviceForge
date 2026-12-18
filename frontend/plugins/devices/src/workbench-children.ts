@@ -1,6 +1,6 @@
 import type { HostContext, JsonValue, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
 import {
-  DEVICE_APPS_INSTANCE_ID, DEVICE_APPS_VIEW, DEVICE_DIRECTORY_INSTANCE_ID, DEVICE_DIRECTORY_VIEW_ID,
+  DEVICE_APPS_INSTANCE_ID, DEVICE_APPS_VIEW,
   DEVICE_SCREEN_INSTANCE_ID, DEVICE_SCREEN_VIEW, DEVICES_PLUGIN_ID, DEVICES_WORKSPACE_ID,
   DEVICE_WORKBENCH_INSTANCE_ID, acceptsDeviceTarget, deviceTarget, screenWorkbenchTarget,
   targetReference, updateDeviceReference,
@@ -17,15 +17,13 @@ export function createWorkbenchChildren(context: HostContext, parent: WorkspaceV
   const retained = new Set(ui.snapshot().instances.filter((instance) =>
     instance.pluginId !== DEVICES_PLUGIN_ID || instance.reason !== 'owner_inactive').map((instance) => instance.instanceId));
   let ordinal = 1;
-  while (['screen', 'apps', 'directory'].some((kind) => retained.has(`${DEVICES_PLUGIN_ID}.${kind}.nested.${ordinal}`))) ordinal++;
+  while (['screen', 'apps'].some((kind) => retained.has(`${DEVICES_PLUGIN_ID}.${kind}.nested.${ordinal}`))) ordinal++;
   const suffix = primary ? 'main' : `nested.${ordinal}`;
   const screenInstanceId = primary ? DEVICE_SCREEN_INSTANCE_ID : `${DEVICES_PLUGIN_ID}.screen.${suffix}`;
   const applicationsInstanceId = primary ? DEVICE_APPS_INSTANCE_ID : `${DEVICES_PLUGIN_ID}.apps.${suffix}`;
-  const directoryInstanceId = primary ? DEVICE_DIRECTORY_INSTANCE_ID : `${DEVICES_PLUGIN_ID}.directory.${suffix}`;
   const specifications = [
     { id: screenInstanceId, provider: DEVICE_SCREEN_VIEW, target: screenWorkbenchTarget(reference, applicationsInstanceId) },
     { id: applicationsInstanceId, provider: DEVICE_APPS_VIEW, target: deviceTarget(reference) },
-    { id: directoryInstanceId, provider: { pluginId: DEVICES_PLUGIN_ID, viewId: DEVICE_DIRECTORY_VIEW_ID }, target: deviceTarget(reference) },
   ];
   const opened: { readonly id: string; readonly generation: number }[] = [];
   try {
@@ -59,21 +57,15 @@ export function createWorkbenchChildren(context: HostContext, parent: WorkspaceV
     const instance = ui.snapshot().instances.find((item) => item.instanceId === instanceId);
     if (instance && instance.visible !== next) ui.setVisible(instanceId, next);
   };
-  let directoryVisible = false;
   const synchronize = (next: boolean) => {
-    visible(screenInstanceId, next && !directoryVisible);
-    visible(directoryInstanceId, next && directoryVisible);
-    if (!next) {
-      visible(applicationsInstanceId, false);
-      visible(directoryInstanceId, false);
-    }
+    visible(screenInstanceId, next);
+    if (!next) visible(applicationsInstanceId, false);
   };
   const unsubscribe = parent.subscribeVisibility(synchronize);
   synchronize(parent.snapshot().visible);
   return {
     ui,
-    screenInstanceId, applicationsInstanceId, directoryInstanceId,
-    setDirectoryVisible: (next: boolean) => { directoryVisible = next; synchronize(parent.snapshot().visible); },
+    screenInstanceId, applicationsInstanceId,
     dispose() { void unsubscribe(); },
     owned: () => opened,
   };

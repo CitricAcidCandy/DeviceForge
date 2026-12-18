@@ -4,7 +4,7 @@ import type {
   MarketplacePublishEntry,
   MarketplaceRestart,
 } from '../model/index.ts';
-import { metadataIssues } from '../model/index.ts';
+import { marketplaceCategories, metadataIssues } from '../model/index.ts';
 import { isRecord } from '@deviceforge/business-kit/api';
 
 export type MarketplaceVisibility = 'market' | 'internal';
@@ -26,6 +26,7 @@ export interface MarketplaceUploadDraft {
   readonly architectures: string;
   readonly author: string;
   readonly license: string;
+  readonly homepage?: string;
   readonly visibility: MarketplaceVisibility;
   readonly details: string;
 }
@@ -47,9 +48,20 @@ export const initialMarketplaceUploadDraft: MarketplaceUploadDraft = {
   architectures: 'x64',
   author: '',
   license: 'MIT',
+  homepage: '',
   visibility: 'market',
   details: '{"plugin_kind":"browser"}',
 };
+
+export function emptyMarketplaceUploadDraft(kind: MarketplaceKind): MarketplaceUploadDraft {
+  return { ...initialMarketplaceUploadDraft, kind,
+    categories: marketplaceCategories[kind][0] ?? 'general', visibility: kind === 'resource' ? 'internal' : 'market',
+    details: JSON.stringify(kind === 'plugin' ? { plugin_kind: 'browser' }
+      : kind === 'tool' ? { tool_type: 'utility' }
+        : kind === 'config' ? { config_type: 'preset', schema_version: 1 }
+          : kind === 'distribution' ? { package_name: '', entrypoint: '' } : {}, null, 2),
+  };
+}
 
 export function splitMetadataList(value: string): string[] {
   return [
@@ -103,7 +115,7 @@ export function createMarketplacePublishEntry(
     architectures,
     author: draft.author.trim() || null,
     license: draft.license.trim() || null,
-    homepage: null,
+    homepage: draft.homepage?.trim() || null,
     visibility: draft.visibility,
     resource_id: resourceId,
     details,
@@ -120,7 +132,7 @@ export function draftFromMetadata(entry: MarketplacePublishEntry): MarketplaceUp
     categories: entry.categories.join(','), appliesTo: entry.applies_to.join(','),
     supportsMcp: entry.supports_mcp, supportsAgent: entry.supports_agent, restartPolicy: entry.restart_policy,
     platforms: entry.platforms.join(','), architectures: entry.architectures.join(','),
-    author: entry.author ?? '', license: entry.license ?? '', visibility: entry.visibility ?? 'market',
+    author: entry.author ?? '', license: entry.license ?? '', homepage: entry.homepage ?? '', visibility: entry.visibility ?? 'market',
     details: JSON.stringify(entry.details, null, 2),
   };
 }

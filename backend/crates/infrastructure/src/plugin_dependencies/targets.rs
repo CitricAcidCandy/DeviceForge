@@ -17,6 +17,7 @@ use std::{
 pub(super) struct Component {
     pub kind: DependencyTargetKind,
     pub id: String,
+    pub directory: PathBuf,
     pub deployment_digest: String,
     pub runtime: Option<RuntimeDependency>,
 }
@@ -80,10 +81,11 @@ fn component_kind(kind: PackageKind) -> DependencyTargetKind {
     }
 }
 
-pub(super) fn component_root(
+fn component_root(
     store: &FilePluginDependencies,
     kind: DependencyTargetKind,
     id: &str,
+    owner: Option<&InstalledRelease>,
 ) -> Result<PathBuf> {
     let roots = if kind == DependencyTargetKind::Browser {
         &store.browser_roots
@@ -96,6 +98,29 @@ pub(super) fn component_root(
         .filter(|directory| directory.is_dir())
         .collect();
     if candidates.len() > 1 {
+        let folder = if kind == DependencyTargetKind::Browser {
+            "browser-plugins"
+        } else {
+            "plugins"
+        };
+        let managed = store.root.join(folder).join(id);
+        let marker_path = managed.join("installation.json");
+        if let Some(record) = owner
+            && candidates.first() == Some(&managed)
+            && managed.join("manifest.json").is_file()
+            && marker_path.is_file()
+            && fs::canonicalize(&managed).map_err(files::io)? == managed
+        {
+            let marker: Value = files::json(&marker_path)?;
+            if marker["format_version"] == 1
+                && marker["component_id"] == id
+                && marker["kind"] == serde_json::json!(kind)
+                && marker["release_id"] == record.id
+                && marker["revision"] == record.revision
+            {
+                return Ok(managed);
+            }
+        }
         return Err(Error::Conflict(
             "组件在多个部署根中重复，无法确定依赖声明".into(),
         ));
@@ -232,8 +257,10 @@ impl FilePluginDependencies {
                 digest.update(base.as_str().as_bytes());
             }
             for component in &record.components {
+                let kind = component_kind(component.kind);
                 components.push(Component {
-                    kind: component_kind(component.kind),
+                    kind,
+                    directory: component_root(self, kind, &component.id, Some(record))?,
                     id: component.id.clone(),
                     deployment_digest: String::new(),
                     runtime: None,
@@ -249,6 +276,7 @@ impl FilePluginDependencies {
             }
             components.push(Component {
                 kind: target.kind,
+                directory: component_root(self, target.kind, &target.id, None)?,
                 id: target.id.clone(),
                 deployment_digest: String::new(),
                 runtime: None,
@@ -256,8 +284,8 @@ impl FilePluginDependencies {
             target
         };
         for component in &mut components {
-            let directory = component_root(self, component.kind, &component.id)?;
-            component.deployment_digest = deployment_digest(&directory)?;
+            let directory = &component.directory;
+            component.deployment_digest = deployment_digest(directory)?;
             let runtime_path = directory.join(".deviceforge-runtime.json");
             if runtime_path.exists() {
                 let runtime: RuntimeMetadata = files::json(&runtime_path)?;

@@ -63,6 +63,19 @@ test('业务辅助库实际 TGZ 只包含独立发行出口，源工程和共享
   assert.ok(built.bytes > 0 && /^[a-f0-9]{64}$/.test(built.sha256));
 });
 
+test('固定artifacts中的公开声明按消费库解析共享依赖，不要求声明暂存目录安装node_modules', async () => {
+  const dependencyRoot = join(temporary, 'public-dependency');
+  await mkdir(dependencyRoot);
+  const declaration = join(dependencyRoot, 'index.d.ts');
+  await writeFile(declaration, 'export * from "' + join(sdkBrowserPackage(frontend, 'sdk'), 'lib/index.js').replaceAll('\\', '/') + '";\nimport type { ReactNode } from "react";\nexport type PublicNode = ReactNode;\n');
+  const result = await packageWorkspaceLibrary({ root: library,
+    outputRoot: join(temporary, 'fixed-public-build'),
+    dependencies: { '@deviceforge/plugin-sdk': { version: '0.1.0', declarations: { '@deviceforge/plugin-sdk': declaration } } },
+  });
+  assert.ok(result.bytes > 0);
+  assert.ok(result.typeFiles.some((file) => file.includes(`${sep}node_modules${sep}@types${sep}react${sep}`)));
+});
+
 test('业务辅助库在独立 NodeNext 工程中严格消费真实归档并保持 SDK 错误身份', async () => {
   const consumer = join(temporary, 'consumer');
   const modules = join(consumer, 'node_modules');

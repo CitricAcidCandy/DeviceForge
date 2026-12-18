@@ -33,13 +33,26 @@ export interface WebRtcConnectionPort {
   close(): void;
 }
 
+function minimizePlayoutDelay(receiver: { jitterBufferTarget?: number | null; playoutDelayHint?: number }) {
+  // 交互式投屏优先显示最新画面，同时设置音视频轨道，避免音画同步额外等待。
+  try {
+    if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0;
+    else if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = 0;
+  } catch {
+    // 部分浏览器暴露只读属性，仍需接入媒体轨道。
+  }
+}
+
 export function createBrowserWebRtcConnection(connection: RTCPeerConnection = new RTCPeerConnection()): WebRtcConnectionPort {
   return {
     get iceGatheringState() { return connection.iceGatheringState; },
     get connectionState() { return connection.connectionState; },
     get localDescription() { return connection.localDescription; },
     onTrack(listener) {
-      const handler = (event: RTCTrackEvent) => listener(event.track);
+      const handler = ({ receiver, track }: RTCTrackEvent) => {
+        minimizePlayoutDelay(receiver);
+        listener(track);
+      };
       connection.addEventListener('track', handler);
       return () => connection.removeEventListener('track', handler);
     },

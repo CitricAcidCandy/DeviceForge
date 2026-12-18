@@ -5,6 +5,7 @@ import type { ActivityItem, ActivityPage, DataSnapshot, DataSourceInfo, Debugger
   Target, UiNode, UiTree } from './protocol.ts';
 import { nextReportPage } from './report-pages.ts';
 import { createDataActions } from './controller-data.ts';
+import { latestActivitySequence, mergeActivityPage, newActivityCount } from './activity-history.ts';
 
 export interface EventRow {
   readonly key: string;
@@ -47,6 +48,10 @@ export interface DebuggerState {
   readonly logs: JsonValue;
   readonly activity: ActivityPage | null;
   readonly activityDetail: ActivityItem | null;
+  readonly activitySelectedId: string | null;
+  readonly activityFollowing: boolean;
+  readonly activityNewCount: number;
+  readonly activityDetailState: 'idle' | 'loading' | 'ready' | 'failed';
   readonly dataSources: readonly DataSourceInfo[];
   readonly dataSnapshot: DataSnapshot | null;
   readonly dataConflict: boolean;
@@ -66,12 +71,15 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
   const sessionReleases = new Map<string, () => void | Promise<void>>();
   let request = new AbortController();
   let revision = 0, disposed = false, diagnosticSequence = 0;
+  let activitySelection: string | null = null;
+  let activityFollowSequence = 0;
   let state: DebuggerState = { open: false, busy: null, connected: false, stale: false, instanceId: null,
     targets: [], target: null, sessionId: null, sessionState: 'none', sessionCleanupSupported: Boolean(context.debug?.registerSession),
     capabilities: null, inspection: null,
     roots: [], rootId: '', tree: null, trees: [], selectedNodeId: '', queries: null, entries: [], events: [],
     cursor: 0, eventGap: false, droppedEvents: 0, result: null, report: null, overview: null,
-    installation: null, logs: null, activity: null, activityDetail: null, dataSources: [], dataSnapshot: null,
+    installation: null, logs: null, activity: null, activityDetail: null, activitySelectedId: null,
+    activityFollowing: true, activityNewCount: 0, activityDetailState: 'idle', dataSources: [], dataSnapshot: null,
     dataConflict: false, dataNotice: null, requested: null, error: null,
     notice: '首次只显示调试入口；打开后连接，明确选择目标后才采集。', logId: null };
   const snapshot = () => state;
@@ -135,6 +143,32 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
       throw error;
     }
   }
+  async function readActivity(before: number | undefined, signal: AbortSignal) {
+    const page = decodeActivity(await activityTool({ limit: 20,
+      ...(before === undefined ? {} : { before }) }, signal), state.target);
+    const activity = mergeActivityPage(state.activity, page, state.activityDetail, activitySelection, before !== undefined);
+    const current = activitySelection ?? (page.items.find(item => item.tool !== 'inspect') ?? page.items[0])?.commandId;
+    // 先公布列表；详情读取失败也不能隐藏已经确认存在的新动作。
+    patch({ activity,
+      activityNewCount: activitySelection ? newActivityCount(activity.items, activityFollowSequence) : 0,
+      ...(before === undefined ? {
+      activitySelectedId: current ?? null, activityFollowing: activitySelection === null,
+      activityDetail: state.activityDetail?.commandId === current ? state.activityDetail : null,
+      activityDetailState: current ? 'loading' : 'idle',
+    } : {}) });
+    if (before === undefined && current) {
+      try {
+        const detailPage = decodeActivity(await activityTool({ command_id: current }, signal), state.target);
+        const detail = detailPage.items.find(item => item.commandId === current);
+        if (!detail) throw new Error('找不到当前目标的调试调用记录');
+        patch({ activityDetail: detail, activityDetailState: 'ready' });
+      } catch (error) {
+        if (!signal.aborted) patch({ activityDetailState: 'failed' });
+        throw error;
+      }
+    }
+    patch({ notice: page.gap ? '调试调用历史存在淘汰缺口；仅展示当前仍保留的公开记录。' : '调试调用记录已更新。' });
+  }
   function applyTree(value: unknown, append = false) {
     const response = object(value), tree = decodeTree(response.tree);
     if (!tree) {
@@ -181,9 +215,12 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
   async function select(target: Target) {
     await run('切换目标', async (signal) => {
       const previous = state.sessionId;
+      activitySelection = null;
+      activityFollowSequence = 0;
       patch({ target, sessionId: null, sessionState: 'opening', tree: null, trees: [], inspection: null,
         roots: [], rootId: '', entries: [], selectedNodeId: '', queries: null, cursor: 0, result: null,
-        report: null, activity: null, activityDetail: null, dataSources: [], dataSnapshot: null,
+        report: null, activity: null, activityDetail: null, activitySelectedId: null,
+        activityFollowing: true, activityNewCount: 0, activityDetailState: 'idle', dataSources: [], dataSnapshot: null,
         dataConflict: false, dataNotice: null, stale: false, notice: '正在打开明确选定目标的调试会话' });
       if (previous) await closeSession(previous, signal);
       const response = await gateway.call('session', { action: 'open', target: targetInput(target) }, signal);
@@ -197,14 +234,7 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
       patch({ sessionId: id, sessionState: 'active', connected: true, logId: response.logId });
       // 首次选择只读取公开目录和调试活动，不自动读取完整 UI 树。
       await inspect(signal, false);
-      const activity = decodeActivity(await activityTool({ limit: 20 }, signal), target);
-      const latest = activity.items[0];
-      let activityDetail: ActivityItem | null = null;
-      if (latest) {
-        const detailPage = decodeActivity(await activityTool({ command_id: latest.commandId }, signal), target);
-        activityDetail = detailPage.items.find((item) => item.commandId === latest.commandId) ?? null;
-      }
-      patch({ activity, activityDetail });
+      await readActivity(undefined, signal);
     }, true);
   }
   async function checkConnection() {
@@ -273,34 +303,43 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     open,
     collapse() { patch({ open: false }); },
-    cancel() { scope(); patch({ busy: null, notice: '已取消当前等待；已派发副作用结果未确认，不会自动重放。' }); },
+    cancel() { scope(); patch({ busy: null,
+      activityDetailState: state.activityDetail ? 'ready' : state.activitySelectedId ? 'failed' : 'idle',
+      notice: '已取消当前等待；已派发副作用结果未确认，不会自动重放。' }); },
     select,
     checkConnection,
     refreshTargets: () => run('刷新目标目录', directory),
     refreshActivity: (before?: number) => {
       if (state.busy) return Promise.resolve();
-      return run('读取调试调用', async (signal) => {
-        const page = decodeActivity(await activityTool({ limit: 20, ...(before === undefined ? {} : { before }) }, signal), state.target);
-        const current = state.activity;
-        const items = before !== undefined && current
-          ? [...current.items, ...page.items.filter((item) => !current.items.some((old) => old.commandId === item.commandId))]
-          : page.items;
-        let activityDetail = state.activityDetail;
-        if (before === undefined && page.items[0]) {
-          const detailPage = decodeActivity(await activityTool({ command_id: page.items[0].commandId }, signal), state.target);
-          activityDetail = detailPage.items.find((item) => item.commandId === page.items[0]?.commandId) ?? null;
-        }
-        patch({ activity: { ...page, items }, activityDetail,
-          notice: page.gap ? '调试调用历史存在淘汰缺口；仅展示当前仍保留的公开记录。' : '调试调用记录已更新。' });
-      });
+      return run('读取调试调用', signal => readActivity(before, signal));
     },
     selectActivity: (commandId: string) => run('读取调试调用结果', async (signal) => {
       if (!commandId.trim()) throw new Error('请选择要查看的调试调用');
-      const page = decodeActivity(await activityTool({ command_id: commandId }, signal), state.target);
-      const item = page.items.find((entry) => entry.commandId === commandId);
-      if (!item) throw new Error('找不到当前目标的调试调用记录');
-      patch({ activityDetail: item, notice: item.response === null ? '该调用尚无可展示的最终回执。' : '已读取原调试调用回执；不会重新派发动作。' });
-    }),
+      const following = state.activityFollowing;
+      const boundary = latestActivitySequence(state.activity?.items ?? []);
+      patch({ activitySelectedId: commandId, activityFollowing: false, activityNewCount: 0,
+        activityDetailState: 'loading', activityDetail: state.activityDetail?.commandId === commandId ? state.activityDetail : null });
+      try {
+        const page = decodeActivity(await activityTool({ command_id: commandId }, signal), state.target);
+        const item = page.items.find((entry) => entry.commandId === commandId);
+        if (!item) throw new Error('找不到当前目标的调试调用记录');
+        activitySelection = commandId;
+        activityFollowSequence = boundary;
+        const activity = state.activity;
+        patch({ activityDetail: item, activityDetailState: 'ready', ...(activity
+          ? { activity: mergeActivityPage(activity, { ...page, nextBefore: activity.nextBefore }, item, commandId, true) } : {}),
+          notice: item.response === null ? '该调用尚无可展示的最终回执。' : '已读取原调试调用回执；不会重新派发动作。' });
+      } catch (error) {
+        if (!signal.aborted) patch({ activityDetailState: 'failed', activityFollowing: following });
+        throw error;
+      }
+    }, state.busy === '读取调试调用' || state.busy === '读取调试调用结果'),
+    followLatestActivity: () => run('读取调试调用', async (signal) => {
+      activitySelection = null;
+      activityFollowSequence = 0;
+      patch({ activityFollowing: true, activityNewCount: 0 });
+      await readActivity(undefined, signal);
+    }, state.busy === '读取调试调用' || state.busy === '读取调试调用结果'),
     ...createDataActions({ snapshot, patch, run, tool }),
     async requestTargets(candidates: readonly { readonly kind: string; readonly pluginId: string }[], installationId: string | null = null) {
       if (!candidates.length) return;

@@ -8,6 +8,7 @@ use std::io::{Cursor, Write};
 mod identity_entry;
 mod local_rebuild;
 mod manifest_limits;
+mod migration;
 mod successful;
 
 #[test]
@@ -275,6 +276,20 @@ fn market_urls_reject_credentials_and_other_protocols() {
     assert!(fetch::url("file:///release.json").is_err());
     assert!(fetch::url("https://example.com/release.json#fragment").is_err());
     assert!(fetch::url("http://127.0.0.1/release.json").is_ok());
+}
+
+#[tokio::test]
+async fn release_directory_waits_for_busy_workers_and_bounds_queue() {
+    let (_directory, _artifacts, store) = setup().await;
+    let busy = store.workers.acquire_many(2).await.unwrap();
+    let mut read = Box::pin(store.work(|_| Ok(42)));
+    assert!(futures_util::poll!(&mut read).is_pending());
+    let remaining = store.work_queue.try_acquire_many(63).unwrap();
+    assert!(matches!(store.work(|_| Ok(())).await, Err(Error::Conflict(_))));
+    drop(remaining);
+    drop(busy);
+    assert_eq!(read.await.unwrap(), 42);
+    assert_eq!(store.work_queue.available_permits(), 64);
 }
 
 #[tokio::test]

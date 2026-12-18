@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import type { HostContext, LocalPointContribution, WorkspaceLayoutNode, WorkspaceViewRef } from '@deviceforge/plugin-sdk';
+import { useEffect, useRef, useState } from 'react';
+import type { HostContext, WorkspaceLayoutNode, WorkspaceViewRef } from '@deviceforge/plugin-sdk';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { Button } from './view-support.tsx';
 
@@ -15,27 +15,35 @@ function references(node: WorkspaceLayoutNode | null, id: string): boolean {
   if (node.kind === 'tabs') return node.items.some((item) => references(item.node, id));
   return node.children?.some((item) => references(item, id)) ?? false;
 }
-export function TaskToolbar({ context, pointId }: { context: HostContext; pointId: string }) {
+export function TaskToolbar({ context, pointId, focusQuery }: { context: HostContext; pointId: string; focusQuery(): void }) {
   const points = context.extensions?.points;
-  const [entries, setEntries] = useState<readonly LocalPointContribution[]>([]);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const [entries, setEntries] = useState<readonly { id: string; title: string; provider: WorkspaceViewRef }[]>([]);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!points) return;
     const ref = { id: pointId, version: '1.0' };
-    const refresh = () => setEntries(points.list(ref).filter((entry) => entry.state === 'active' && entry.mode === 'append'));
+    const refresh = () => {
+      const tools = points.list(ref).flatMap(({ id, state, mode, data }) => {
+        if (state !== 'active' || mode !== 'append' || data === null || typeof data !== 'object' || Array.isArray(data) ||
+          typeof data.title !== 'string' || !data.title.trim() || !viewReference(data.view)) return [];
+        return [{ id, title: data.title, provider: data.view }];
+      });
+      const active = toolbar.current?.ownerDocument.activeElement;
+      const focused = active && toolbar.current?.contains(active) ? active.closest<HTMLElement>('[data-tool]')?.dataset.tool : null;
+      if (focused && !tools.some((tool) => tool.id === focused)) focusQuery();
+      setEntries(tools);
+    };
     refresh();
     const release = points.subscribe(refresh);
     return () => { void release(); };
-  }, [points, pointId]);
+  }, [points, pointId, focusQuery]);
   const ui = context.ui;
   if (!ui || !entries.length) return null;
-  return <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-3 @min-[900px]/tasks:px-6" aria-label="插件任务工具">
+  return <div ref={toolbar} className="flex max-h-24 min-w-0 max-w-full flex-wrap items-center gap-2 overflow-y-auto p-1" aria-label="插件任务工具">
     {entries.map((entry) => {
-      const data = entry.data;
-      if (data === null || typeof data !== 'object' || Array.isArray(data) ||
-        typeof data.title !== 'string' || !viewReference(data.view)) return null;
-      const provider = data.view;
-      return <Button key={entry.id} variant="outline" size="sm" onClick={() => {
+      const provider = entry.provider;
+      return <span key={entry.id} data-tool={entry.id} className="min-w-0 max-w-full"><Button variant="outline" className="h-auto min-h-10 max-w-full" onClick={() => {
         try {
           const digest = Array.from(sha256(new TextEncoder().encode(entry.id)), (byte) => byte.toString(16).padStart(2, '0')).join('');
           const instanceId = `${pointId}.tool.${digest}`;
@@ -51,7 +59,7 @@ export function TaskToolbar({ context, pointId }: { context: HostContext; pointI
             });
           setError(null);
         } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
-      }}>{data.title}</Button>;
+      }}><span className="whitespace-normal break-all">{entry.title}</span></Button></span>;
     })}
     {error && <span role="alert" className="text-[12px] text-[color:var(--destructive)]">{error}</span>}
   </div>;

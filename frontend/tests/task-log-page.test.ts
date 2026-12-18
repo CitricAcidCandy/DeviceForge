@@ -1,20 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import { act, createElement } from 'react';
 import { JSDOM } from 'jsdom';
-import ts from 'typescript';
 import { deferred, failure, job, requestUrl, success } from './fixtures.ts';
-import { createProductServices } from '../src/app/product/services.ts';
-
-registerHooks({ load(url, context, next) {
-  if (url.endsWith('.css')) return { shortCircuit: true, format: 'module', source: '' };
-  if (url.startsWith('file:') && url.endsWith('.tsx')) return { shortCircuit: true, format: 'module',
-    source: ts.transpileModule(readFileSync(new URL(url), 'utf8'), { fileName: url,
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX } }).outputText };
-  return next(url, context);
-} });
+import { registerCompositionStartupImports } from './composition-startup-imports.ts';
 
 test('任务与日志默认倒序，关键词搜索服务器且不受前端200条限制，切换顺序并撤销迟到查询', async () => {
   const browser = new JSDOM('<!doctype html><html><body><main></main></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
@@ -27,6 +16,10 @@ test('任务与日志默认倒序，关键词搜索服务器且不受前端200�
     IS_REACT_ACT_ENVIRONMENT: true };
   const previous = new Map(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  const imports = registerCompositionStartupImports();
+  const { createProductServices } = await import('../src/app/product/services.ts');
+  const { installPublicUi } = await import('../src/app/public-ui.ts');
+  const removeUi = installPublicUi();
   const id = 'd3be1c0c-eee8-43a6-9f47-f963ddbfc725';
   const secondId = '31a501f3-ab38-4f84-8c70-d74bf6c86520';
   const late = deferred<Response>();
@@ -62,7 +55,7 @@ test('任务与日志默认倒序，关键词搜索服务器且不受前端200�
   const target = w.document.querySelector('main'); assert.ok(target);
   const root = createRoot(target);
   async function setQuery(value: string) {
-    const input = target?.querySelector<HTMLInputElement>('#task-query'); assert.ok(input);
+    const input = target?.querySelector<HTMLInputElement>('input[aria-label="按操作名、任务 ID 或日志 ID 查询"]'); assert.ok(input);
     const setter = Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value')?.set; assert.ok(setter);
     await act(async () => { setter.call(input, value); input.dispatchEvent(new w.Event('input', { bubbles: true })); });
     return input;
@@ -73,6 +66,9 @@ test('任务与日志默认倒序，关键词搜索服务器且不受前端200�
     assert.equal(target.querySelector('button[title]')?.getAttribute('title'), 'recent-199');
     const task = target.querySelector<HTMLButtonElement>('button[title="recent-199"]'); assert.ok(task);
     await act(async () => task.click());
+    const disclosure = [...target.querySelectorAll('article button')].find((button) => button.textContent?.includes('任务日志'));
+    assert.ok(disclosure);
+    await act(async () => disclosure.click());
     const eventItems = () => Array.from(target.querySelectorAll('[aria-label="任务明细"] ol li')).map((entry) => entry.textContent);
     assert.match(eventItems()[0] ?? '', /成功/);
     const eventOrder = target.querySelector<HTMLButtonElement>('[aria-label="切换任务日志时间排序"]'); assert.ok(eventOrder);
@@ -107,7 +103,7 @@ test('任务与日志默认倒序，关键词搜索服务器且不受前端200�
     assert.ok(requests.every((request) => request.startsWith('GET ')));
   } finally {
     await act(async () => root.unmount());
-    await services.dispose(); browser.window.close();
+    await services.dispose(); await removeUi(); imports.dispose(); browser.window.close();
     for (const [key, descriptor] of previous) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key);
     }

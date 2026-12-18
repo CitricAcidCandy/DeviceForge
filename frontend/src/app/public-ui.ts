@@ -2,7 +2,7 @@ import * as React from 'react';
 import * as ReactDOMClient from 'react-dom/client';
 import * as ReactDOM from 'react-dom';
 import * as jsxRuntime from 'react/jsx-runtime';
-import * as jsxDevRuntime from 'react/jsx-dev-runtime';
+import * as reactJsxDevRuntime from 'react/jsx-dev-runtime';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 import * as components from '../components/index.ts';
 import { PortalBoundary, usePortalContentRef } from '../components/PortalBoundary/index.tsx';
@@ -64,6 +64,13 @@ function mountReact(root: HTMLElement, element: React.ReactElement): Dispose {
     return disposal;
   };
 }
+
+const jsxDevRuntime: typeof reactJsxDevRuntime = typeof reactJsxDevRuntime.jsxDEV === 'function'
+  ? reactJsxDevRuntime
+  : {
+    ...reactJsxDevRuntime,
+    jsxDEV: (type, props, key, isStatic) => (isStatic ? jsxs : jsx)(type, props, key),
+  };
 
 const hostUi = {
   apiVersion: 1,

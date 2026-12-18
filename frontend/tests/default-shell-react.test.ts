@@ -9,6 +9,7 @@ import { createWorkspaceRegistry } from '../src/plugins/workspace/index.ts';
 import { createPointRegistry } from '../src/plugins/points/registry.ts';
 import { createMountPool } from '../plugins/default-shell/src/mount-pool.ts';
 import { createShellController } from '../plugins/default-shell/src/controller.ts';
+import createDefaultShell from '../plugins/default-shell/src/index.ts';
 import type { ShellState } from '../plugins/default-shell/src/controller.ts';
 import { createFrontendRuntime } from '../src/app/runtime.ts';
 import type { ShellHostSnapshot } from '../src/app/composition/shell-host.ts';
@@ -185,6 +186,7 @@ test('旧单项原工作区多层包装直接呈现业务，多项页签仍保�
     assert.equal(main.querySelectorAll('[role="tablist"]').length, 1, '真实多项页签保留一层');
     assert.equal(main.querySelector('input'), first);
     await act(async () => { buttonNamed(main, '第二工具').click(); render(); });
+    assert.equal(f.controller.snapshot().notice, null, '切换标签不应在工作台上方插入布局更新提示');
     const second = main.querySelector<HTMLInputElement>('input'); assert.ok(second); assert.notEqual(second, first);
     second.value = '第二草稿';
     await act(async () => { buttonNamed(main, '当前工具').click(); render(); });
@@ -443,7 +445,7 @@ test('正常外壳收起的恢复入口不盖住业务弹层，恢复面板展�
   } finally { await f.cleanup(); }
 });
 
-test('窄窗显示导航文字和下划线页签，切换视图仍复用草稿实例', async () => {
+test('窄窗导航保留可访问名称和下划线页签，切换视图仍复用草稿实例', async () => {
   const f = fixture();
   try {
     await act(async () => { f.root.render(createElement(Shell, { context: f.context, controller: f.controller, pool: f.pool })); });
@@ -454,13 +456,16 @@ test('窄窗显示导航文字和下划线页签，切换视图仍复用草稿�
     assert.equal(f.controller.snapshot().compact, true);
     const label = f.target.querySelector('nav button span');
     assert.equal(label?.textContent, '页面');
-    assert.equal(label?.className.includes('sr-only'), false);
+    assert.equal(label?.className.includes('sr-only'), true);
+    assert.equal(label?.closest('button')?.title, '页面');
+    assert.equal(shell.querySelector('header h1')?.textContent, '页面');
     const main = f.target.querySelector('main');
     assert.ok(main);
-    assert.ok(main.classList.contains('px-6'));
+    assert.ok(main.hasAttribute('data-product-workspace'));
+    assert.equal(main.classList.contains('px-6'), false, '外壳不应给注入页面强制添加内边距');
     assert.equal(main.className.includes('max-[1100px]:px-4'), false);
     await act(async () => { await f.controller.add({ pluginId: 'business', viewId: 'business.header' }, 'split'); });
-    const tabs = f.target.querySelectorAll<HTMLButtonElement>('[aria-label="窄窗工作区视图"] [role="tab"]');
+    const tabs = f.target.querySelectorAll<HTMLButtonElement>('[aria-label="当前页面功能"] [role="tab"]');
     assert.equal(tabs.length, 2);
     assert.ok(tabs[0]?.classList.contains('border-b-2'));
     assert.equal(tabs[0]?.className.includes('rounded'), false);
@@ -474,6 +479,73 @@ test('窄窗显示导航文字和下划线页签，切换视图仍复用草稿�
     assert.equal(f.target.querySelector('input[aria-label="插件草稿"]'), draft);
     assert.equal(draft.value, '窄窗切页保留');
   } finally { await f.cleanup(); }
+});
+
+test('Studio 按页面隔离四个扩展区，调整顺序不丢草稿，换视图与撤销只清理自身', async () => {
+  const sample = fixture();
+  const { context, target, controller, pool, ui, addonAccess } = sample;
+  try {
+    await createDefaultShell({ id: 'deviceforge_shell', version: '0.1.1', apiVersion: 2 }).activate?.(context);
+    const removePage = ui.register({ pages: [{ id: 'deviceforge_shell.other', title: '另一个页面', route: '/other', mount: async () => () => {} }] });
+    const page = { id: 'deviceforge_shell.page', version: '1' };
+    const data = { pluginId: 'business', viewId: 'business.header' };
+    const scoped = { ...data, pageId: 'business.page' };
+    const entry = { id: 'addon.tool', point: page, data: scoped };
+    const handle = addonAccess.contribute(entry);
+    addonAccess.contribute({ id: 'addon.invalid', point: page, data });
+    assert.equal(addonAccess.list(page).find((item) => item.id === 'addon.invalid')?.state, 'invalid');
+    for (const region of ['sidebar', 'header', 'footer']) {
+      addonAccess.contribute({ id: `addon.${region}`, point: { id: `deviceforge_shell.${region}`, version: '1' }, data: scoped });
+    }
+    addonAccess.contribute({ id: 'addon.global', point: { id: 'deviceforge_shell.header', version: '1' }, data, order: -1 });
+    await act(async () => { sample.root.render(createElement(Shell, { context, controller, pool })); });
+    const extensions = () => target.querySelectorAll('[aria-label="扩展来源 addon"]');
+    const tool = () => target.querySelector<HTMLInputElement>('[aria-label="页面扩展"] input');
+    const draft = target.querySelector<HTMLInputElement>('[data-workspace-canvas] input');
+    const global = target.querySelector<HTMLInputElement>('header [aria-label="扩展来源 addon"] input');
+    const original = tool();
+    assert.ok(original && draft && global);
+    assert.equal(extensions().length, 5);
+    draft.value = '保留页面内容'; original.value = '保留工具输入'; global.value = '全局输入';
+    await act(async () => handle.update({ ...entry, order: 4 }));
+    assert.equal(tool(), original);
+    assert.equal(tool()?.value, '保留工具输入');
+    await act(async () => handle.update({ ...entry, data: { ...scoped, viewId: 'business.next' } }));
+    assert.ok(tool() && tool() !== original);
+    assert.equal(ui.snapshot().instances.find((item) => item.workspaceId === 'deviceforge_shell.chrome.page')?.provider?.viewId, 'business.next');
+    assert.equal(target.querySelector('[data-workspace-canvas] input'), draft);
+    await act(async () => { controller.navigate('/other'); });
+    assert.equal(controller.snapshot().current?.page.id, 'deviceforge_shell.other');
+    assert.equal(extensions().length, 1);
+    assert.equal(target.querySelector('[aria-label="页面扩展"]'), null);
+    assert.ok(target.contains(global));
+    await act(async () => handle.update({ ...entry, data: { ...data, pageId: 'deviceforge_shell.other' } }));
+    const retargeted = tool(); assert.ok(retargeted);
+    retargeted.value = '当前页入口';
+    await act(async () => ui.updatePage?.('deviceforge_shell.other', { title: '新的名称', navigation: { hidden: true } }));
+    assert.equal(target.querySelector('header h1')?.textContent, '新的名称');
+    assert.equal(target.querySelector('nav button[title="新的名称"]'), null);
+    const search = target.querySelector<HTMLInputElement>('[aria-label="搜索页面"]'); assert.ok(search);
+    await act(async () => search.click());
+    assert.match(target.querySelector('[role="listbox"]')?.textContent ?? '', /\/example/);
+    assert.doesNotMatch(target.querySelector('[role="listbox"]')?.textContent ?? '', /\/other/);
+    assert.equal(tool(), retargeted);
+    assert.equal(tool()?.value, '当前页入口');
+    await act(async () => { await removePage(); });
+    assert.equal(controller.snapshot().available, false);
+    assert.equal(extensions().length, 1);
+    assert.ok(target.contains(global));
+    assert.equal(target.querySelector('[aria-label="页面扩展"]'), null);
+    await act(async () => handle.update(entry));
+    await act(async () => { controller.navigate('/example'); });
+    assert.equal(extensions().length, 5);
+    await act(async () => { await handle.dispose(); });
+    assert.equal(target.querySelector('[aria-label="页面扩展"]'), null);
+    assert.equal(extensions().length, 4);
+    assert.ok(target.contains(global) && target.contains(draft));
+    assert.equal(draft.value, '保留页面内容');
+    assert.equal(global.value, '全局输入');
+  } finally { await sample.cleanup(); }
 });
 
 test('两个外壳准备同一顶栏贡献时各有实例，撤销旧壳不关闭新壳扩展', async () => {
@@ -727,10 +799,18 @@ test('覆盖层读取公开视图锚点几何，Esc退出交互并归还键盘�
     const button = [...f.target.querySelectorAll('button')].find((entry) => entry.textContent === '启用交互');
     assert.ok(button);
     await act(async () => { button.click(); });
-    const input = f.target.querySelector('input');
-    assert.ok(input);
-    input.focus();
-    await act(async () => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    const plugin = f.target.querySelector('[data-shell-view]'); assert.ok(plugin);
+    const action = document.createElement('button');
+    plugin.append(action); action.focus();
+    action.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+    for (const composing of [false, true]) {
+      await act(async () => { action.dispatchEvent(new window.KeyboardEvent('keydown', {
+        key: 'Escape', bubbles: true, cancelable: true, isComposing: composing,
+      })); });
+      assert.equal(button.textContent, '结束交互');
+      assert.equal(document.activeElement, action);
+    }
+    await act(async () => { action.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     assert.equal(button.textContent, '启用交互');
     assert.equal(document.activeElement, button);
   } finally { await f.cleanup(); }

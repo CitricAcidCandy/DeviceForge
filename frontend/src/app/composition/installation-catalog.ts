@@ -30,7 +30,11 @@ export function createInstallationCatalog(runtime: CatalogRuntime) {
     subscribe: runtime.pluginInstallations.subscribe,
     refresh: runtime.pluginInstallations.refresh,
   }];
-  function status(id: string): 'external' | 'absent' | 'unknown' {
+  function status(id: string, requireConfirmed = false): 'external' | 'absent' | 'unknown' {
+    if (requireConfirmed && directories.some((directory) => {
+      const state = directory.snapshot();
+      return state.pending || state.result === null || state.error !== null;
+    })) return 'unknown';
     if (directories.some((directory) => directory.contains(id))) return 'external';
     return directories.every((directory) => {
       const state = directory.snapshot();
@@ -62,7 +66,7 @@ export function createInstallationCatalog(runtime: CatalogRuntime) {
       throw error;
     }
   }
-  async function inspect(id: string, signal: AbortSignal): Promise<boolean> {
+  async function inspect(id: string, signal: AbortSignal, { requireConfirmed = false } = {}): Promise<boolean> {
     const combined = AbortSignal.any([signal, lifetime.signal, runtime.host.signal]);
     const releases: Dispose[] = [];
     try {
@@ -79,7 +83,7 @@ export function createInstallationCatalog(runtime: CatalogRuntime) {
           if (settled || checking || combined.aborted) return;
           checking = true;
           try {
-            const current = status(id);
+            const current = status(id, requireConfirmed);
             if (current !== 'unknown') { finish(null, current === 'external'); return; }
             for (const directory of directories) {
               const state = directory.snapshot();

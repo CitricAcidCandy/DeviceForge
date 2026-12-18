@@ -7,6 +7,7 @@ export interface OfficialPluginState {
   readonly id: string;
   readonly title: string;
   readonly version: string;
+  readonly summary?: string;
   readonly phase: 'idle' | 'loading' | 'loaded' | 'disabled' | 'external' | 'failed';
   readonly error: string | null;
 }
@@ -26,7 +27,8 @@ export function createOfficialPlugins(options: OfficialPluginsOptions) {
   const operations = new Map<string, AbortController>();
   const catalog = createInstallationCatalog(runtime);
   const states = new Map<string, OfficialPluginState>(options.sources.map((source) => [
-    source.id, Object.freeze({ id: source.id, title: source.title, version: source.version, phase: 'idle', error: null }),
+    source.id, Object.freeze({ id: source.id, title: source.title, version: source.version,
+      ...(source.summary !== undefined ? { summary: source.summary } : {}), phase: 'idle', error: null }),
   ]));
   const prefix = `deviceforge.official:${new URL(options.baseUrl).origin}:`;
   let snapshot: readonly OfficialPluginState[] = Object.freeze([...states.values()]);
@@ -55,6 +57,20 @@ export function createOfficialPlugins(options: OfficialPluginsOptions) {
     runtime.host.signal.throwIfAborted();
     if (closed) throw new Error('随附插件装配已关闭');
   }
+  function canUseBootstrapFallback(id: string) {
+    if (!sources.get(id)?.bootstrapFallback) return false;
+    const packages = runtime.pluginPackages.snapshot('browser');
+    const installations = runtime.pluginInstallations.snapshot();
+    if (packages.pending || installations.pending || packages.error !== null || installations.error !== null ||
+        packages.result === null || installations.result === null ||
+        packages.result.data.some((entry) => entry.id === id)) return false;
+    const owners = installations.result.data.filter((entry) => entry.components.some((component) =>
+      component.kind === 'browser' && component.id === id));
+    const owner = owners[0];
+    return owners.length === 1 && owner?.enabled === true &&
+      (owner.status === 'configuration_required' || owner.status === 'dependencies_required') &&
+      !runtime.webPlugins.snapshot().some((entry) => entry.id === id && !runtime.bundledPlugins.has(id));
+  }
   async function setEnabled(id: string, enabled: boolean, signal: AbortSignal) {
     active(signal);
     const source = sources.get(id);
@@ -74,28 +90,30 @@ export function createOfficialPlugins(options: OfficialPluginsOptions) {
     let external = false;
     const confirm = () => {
       const state = catalog.status(id);
-      if (state === 'external' || runtime.webPlugins.snapshot().some((entry) =>
+      const fallback = canUseBootstrapFallback(id);
+      if (state === 'external' && !fallback || runtime.webPlugins.snapshot().some((entry) =>
         entry.id === id && !runtime.bundledPlugins.has(id))) {
         external = true;
         publish(id, 'external');
         throw new Error('该插件已有独立安装，请使用已安装插件入口管理');
       }
-      if (state !== 'absent') throw new Error('安装目录已变化且尚未确认，不能启停随附插件');
+      if (state !== 'absent' && !fallback) throw new Error('安装目录已变化且尚未确认，不能启停随附插件');
     };
     // 停用偏好是随附来源的本地意图；目录未知时仍不得卸载可能属于独立安装的实例。
-    if (!enabled && catalog.status(id) !== 'external') remember(id, false);
+    if (!enabled && (catalog.status(id) !== 'external' || canUseBootstrapFallback(id))) remember(id, false);
     const cancel = () => {
-      if (latest() && runtime.bundledPlugins.has(id) && catalog.status(id) !== 'external')
+      if (latest() && runtime.bundledPlugins.has(id) &&
+          (catalog.status(id) !== 'external' || canUseBootstrapFallback(id)))
         void runtime.webPlugins.unload(id).catch(() => undefined);
     };
     try {
-      await catalog.inspect(id, combined);
+      await catalog.inspect(id, combined, { requireConfirmed: source.bootstrapFallback === true });
       check();
       confirm();
       if (!enabled) {
         await runtime.webPlugins.unload(id);
         check();
-        await catalog.inspect(id, combined);
+        await catalog.inspect(id, combined, { requireConfirmed: source.bootstrapFallback === true });
         check();
         confirm();
         publish(id, 'disabled');
@@ -108,7 +126,7 @@ export function createOfficialPlugins(options: OfficialPluginsOptions) {
       await runtime.webPlugins.load(id);
       check();
       // 激活期间目录可能被默认启用或管理页刷新；复用原读取，不把暂时未知当成加载失败。
-      await catalog.inspect(id, combined);
+      await catalog.inspect(id, combined, { requireConfirmed: source.bootstrapFallback === true });
       check();
       confirm();
       remember(id, true);
@@ -127,7 +145,8 @@ export function createOfficialPlugins(options: OfficialPluginsOptions) {
         !('pluginId' in data) || typeof data.pluginId !== 'string' || !sources.has(data.pluginId) ||
         !('stage' in data) || typeof data.stage !== 'string') return;
     if (data.stage === 'loaded') publish(data.pluginId,
-      catalog.status(data.pluginId) === 'external' || !runtime.bundledPlugins.has(data.pluginId) ? 'external' : 'loaded');
+      catalog.status(data.pluginId) === 'external' && !canUseBootstrapFallback(data.pluginId) ||
+        !runtime.bundledPlugins.has(data.pluginId) ? 'external' : 'loaded');
     if (data.stage === 'unloaded' && runtime.bundledPlugins.has(data.pluginId)) publish(data.pluginId, 'disabled');
   });
   return {

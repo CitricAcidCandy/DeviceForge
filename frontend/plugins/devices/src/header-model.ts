@@ -55,7 +55,7 @@ export function createDeviceHeader(context: HostContext, options: { readonly wai
         snapshot.providers.some((provider) => provider.id === entry.reference.providerId &&
           provider.generation === entry.reference.generation));
     if (!device) {
-      publish({ feedback: { outcome: 'failed', message: '设备目录已变化，请重新选择设备', logId: null, details: [] } });
+      publish({ feedback: { outcome: 'failed', message: '设备列表已变化，请重新选择设备', logId: null, details: [] } });
       return false;
     }
     devices.select(device.reference);
@@ -90,7 +90,7 @@ export function createDeviceHeader(context: HostContext, options: { readonly wai
         publish({ pending: false, devices: devices.snapshot(), feedback: {
           outcome: failures.length ? discovered ? 'partial' : 'failed' : 'completed',
           message: failures.length ? `已刷新 ${discovered} 个提供者，${failures.length} 个发现失败`
-            : listed.data.length ? `已刷新 ${discovered} 个提供者的设备目录` : '暂无运行中的设备提供者',
+            : listed.data.length ? `已刷新 ${discovered} 个提供者的设备列表` : '暂无运行中的设备提供者',
           logId: failures.length ? failures.find((failure) => failure.logId)?.logId ?? null : logId,
           details: failures,
         } });

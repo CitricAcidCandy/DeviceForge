@@ -8,7 +8,7 @@
 
 统一 npx 运行包携带构建后的静态资源，对外默认前端/API 地址为 `http://服务器地址:7030`；可通过 CLI `--ip`、`--port` 修改。前端分发边界见 [静态分发与访问](docs/静态分发与访问.md)。本轮设备版本已重建 release runtime，并通过真实浏览器及 npx 验收。
 
-验证：`npm run generate:api`、`npm run check`、`npm test`、`npm run build`。生成器由主代理与 Cargo 验证串行协调。依赖锁文件提交到源码管理，CI 使用 npm ci。TypeScript 使用 5.9；准确依赖版本及组件来源见[依赖记录](docs/产品界面依赖与组件来源.md)。
+可用的生成及验证命令：`npm run generate:api`、`npm run check`、`npm test`、`npm run build`。依赖锁文件提交到源码管理，CI 使用 npm ci。TypeScript 使用 5.9；准确依赖版本及组件来源见[依赖记录](docs/产品界面依赖与组件来源.md)。
 
 维护源码、开发脚本与测试使用 TypeScript，React 页面使用 TSX；三项严格类型选项同时覆盖源码、脚本、测试和 Vite 配置。Node 22.18 以上直接执行 `.ts` 工具。浏览器插件验收源码为 `scripts/browser-plugin-harness.ts`，构建输出稳定 `dist/assets/browser-plugin-harness.js`，根驱动连接公开生产宿主。
 
@@ -37,8 +37,6 @@ SDK v2 在 `src/plugin-sdk/index.ts`，独立于生成 DTO。v1 插件须更新 
 平台迁出的前端消费、设备引用、长安装与性能会话审核要求见 [平台适配器迁出边界](docs/平台适配器迁出边界.md)。公共工具库由后端使用，不新增浏览器本机命令接口；本步不修改前端类型或产品界面。
 
 客户端默认消费 v2，生成类型保留 v1。产品错误界面支持复制真实日志 ID；关联 ID 与原字节约束见[日志约束](docs/日志ID与接口消费.md)。
-
-本端独立开发规则见 [AGENTS.md](AGENTS.md)，包含完整职责、严格类型、异步资源与检查要求。
 
 [服务器插件生命周期消费](docs/服务器插件生命周期消费.md) 约束运行目录、代际、保护依赖及取消后查询。基础用例保留 cleanup_failed/draining。前阶段主代理已完成通用在线扩展的 debug/release 真实浏览器验收：生产公开 ESM 入口、两类包经 runtime.pluginPackages 上传/启停/删除、相对依赖新代、面板/组件替换/模块、命令/服务/状态、任务 hook 4→5 及停用恢复 4、DOM 清理与默认 renderer 恢复。历史 release 报告保留在根 artifacts/browser-plugin-smoke-release.json；debug 报告现已更新为下述设备阶段结果。历史在线扩展记录保留其当时范围，不扩为本轮设备 release/npx 验收。
 

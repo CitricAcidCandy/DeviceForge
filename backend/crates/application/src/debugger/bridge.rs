@@ -483,6 +483,12 @@ fn admit(
                 label: step.label,
             })
             .collect()
+    } else if input.tool == DebugTool::Invoke {
+        vec![super::invocation_activity_step(
+            input.parameters["kind"].as_str().unwrap_or("command"),
+            input.parameters["id"].as_str().unwrap_or_default(),
+            input.parameters.get("version").and_then(Value::as_str),
+        )]
     } else {
         Vec::new()
     };

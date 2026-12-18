@@ -101,6 +101,34 @@ pub(crate) async fn plan(
     let Json(source) = body.map_err(|_| Error::Invalid("安装计划请求 JSON 无效".into()))?;
     Ok(Json(service(&state)?.plan(source).await?))
 }
+pub(crate) async fn migration_plan(
+    State(state): State<ApiState>,
+    body: Result<Json<MigrationPlanRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<MigrationPlan>, ApiError> {
+    let Json(input) = body.map_err(|_| Error::Invalid("迁移预检请求 JSON 无效".into()))?;
+    Ok(Json(service(&state)?.migration_plan(input.source).await?))
+}
+pub(crate) async fn migrate(
+    State(state): State<ApiState>,
+    body: Result<Json<MigrationRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<impl IntoResponse, ApiError> {
+    service(&state)?;
+    let Json(input) = body.map_err(|_| Error::Invalid("迁移请求 JSON 无效".into()))?;
+    if !input.confirmed {
+        return Err(Error::Conflict("迁移必须显式确认预检计划".into()).into());
+    }
+    let input =
+        serde_json::to_value(input).map_err(|_| Error::Invalid("迁移请求编码失败".into()))?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(
+            state
+                .app
+                .submit_async("installation.migrate".into(), input)
+                .await?,
+        ),
+    ))
+}
 pub(crate) async fn install(
     State(state): State<ApiState>,
     body: Result<Json<InstallationRequest>, axum::extract::rejection::JsonRejection>,

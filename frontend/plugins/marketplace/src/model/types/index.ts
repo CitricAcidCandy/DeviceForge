@@ -35,6 +35,7 @@ export interface MarketplaceEntry {
 }
 
 export interface MarketplaceQuery {
+  readonly view?: 'latest' | 'all';
   readonly kind?: MarketplaceKind;
   readonly category?: string;
   readonly applies_to?: string;

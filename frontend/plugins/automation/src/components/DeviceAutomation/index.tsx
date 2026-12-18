@@ -1,6 +1,6 @@
 import { hostUi } from '@deviceforge/plugin-sdk';
 import { useRef, useState } from 'react';
-import { ArrowRight, Keyboard, MousePointer2, Play, Plus, Repeat2, Smartphone, Type, X } from 'lucide-react';
+import { ChevronDown, Plus, X } from 'lucide-react';
 const { Button } = hostUi();
 const { JsonResult } = hostUi();
 import { AutomationField as Field } from '../../field.tsx';
@@ -18,22 +18,41 @@ import type { JobOutcome } from '@deviceforge/business-kit/jobs';
 import type { DeviceRef } from '@deviceforge/plugin-sdk';
 
 const actionTypes = [
-  { kind: 'tap', label: '点击', icon: MousePointer2 },
-  { kind: 'swipe', label: '滑动', icon: ArrowRight },
-  { kind: 'key', label: '按键', icon: Keyboard },
-  { kind: 'text', label: '文本', icon: Type },
+  { kind: 'tap', label: '点击' },
+  { kind: 'swipe', label: '滑动' },
+  { kind: 'key', label: '按键' },
+  { kind: 'text', label: '文本' },
 ] as const;
 
+const columns = 'grid grid-cols-[3rem_minmax(0,1fr)_3rem_2.5rem] items-center border-b border-studio-tag @min-[650px]/automation:grid-cols-[92px_172px_106px_minmax(0,1fr)_40px] @min-[650px]/automation:pl-4 @min-[650px]/automation:pr-2';
+const primary = 'h-[42px] rounded-lg bg-studio-action-ink font-bold text-studio-white hover:bg-studio-divider disabled:bg-studio-action-soft disabled:text-muted-foreground disabled:opacity-100';
+const timeFormat = new Intl.NumberFormat('en-US');
+
 function stepDescription(action: AutomationAction): string {
-  if (action.kind === 'tap') return `X ${action.x} · Y ${action.y}`;
+  if (action.kind === 'tap') return `${action.x}, ${action.y}`;
   if (action.kind === 'swipe')
     return `${action.x1}, ${action.y1} → ${action.x2}, ${action.y2} · ${action.duration_ms} ms`;
   if (action.kind === 'key') return `按键码 ${action.code}`;
   return action.text;
 }
 
-export function DeviceAutomation({ services }: { services: AutomationServices }) {
+export function useAutomationDevice(services: AutomationServices) {
   const snapshot = useSnapshot(services.devices);
+  const provider = snapshot.providers.find(
+    (entry) =>
+      entry.id === snapshot.selection?.providerId &&
+      entry.generation === snapshot.selection.generation,
+  );
+  const supported =
+    provider?.definition.discoverOperation.startsWith('plugin.android-device.') ||
+    provider?.definition.capabilities.some((entry) =>
+      entry.operation.startsWith('plugin.android-device.'),
+    );
+  const ready = Boolean(snapshot.selection && snapshot.selected?.state === 'online' && supported);
+  return { snapshot, ready };
+}
+
+export function DeviceAutomation({ services, snapshot, ready }: { services: AutomationServices } & ReturnType<typeof useAutomationDevice>) {
   const action = useAction();
   const [steps, setSteps] = useState<AutomationSequence['steps']>([]);
   const [kind, setKind] = useState<AutomationAction['kind']>('tap');
@@ -46,6 +65,8 @@ export function DeviceAutomation({ services }: { services: AutomationServices })
   const [text, setText] = useState('');
   const [at, setAt] = useState('0');
   const [count, setCount] = useState('5');
+  const [repeatX, setRepeatX] = useState('100');
+  const [repeatY, setRepeatY] = useState('100');
   const [interval, setInterval] = useState('500');
   const [stepError, setStepError] = useState<Error | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -61,17 +82,6 @@ export function DeviceAutomation({ services }: { services: AutomationServices })
   } | null>(null);
   const sequenceAvailable = useOperationAvailable(services, 'plugin.automation.sequence.run');
   const repeatAvailable = useOperationAvailable(services, 'plugin.automation.click.repeat');
-  const provider = snapshot.providers.find(
-    (entry) =>
-      entry.id === snapshot.selection?.providerId &&
-      entry.generation === snapshot.selection.generation,
-  );
-  const supported =
-    provider?.definition.discoverOperation.startsWith('plugin.android-device.') ||
-    provider?.definition.capabilities.some((entry) =>
-      entry.operation.startsWith('plugin.android-device.'),
-    );
-  const ready = Boolean(snapshot.selection && snapshot.selected?.state === 'online' && supported);
   const run = (
     operation: (device: string, signal: AbortSignal) => Promise<JobOutcome<AutomationResult>>,
   ) =>
@@ -133,45 +143,36 @@ export function DeviceAutomation({ services }: { services: AutomationServices })
       return false;
     }
   }
-  // 步骤表单就地展开：不用气泡，避免点别处误关、也避免浮层压住已有步骤。
-  // 横排三行（类型 / 参数 / 动作），宽度优先给后续动作类型留位置。
   const stepForm = (
     <div
       ref={formRef}
-      className="min-w-0 rounded-xl border border-border bg-surface-elevated p-4"
+      className="min-w-0 pt-5"
       aria-label="添加步骤表单"
     >
-      <div className="grid gap-3">
-        <div className="flex items-center gap-3">
-          <div className="grid min-w-0 flex-1 grid-cols-2 gap-2 @lg/automation:grid-cols-4" role="group" aria-label="步骤类型">
+      <div className="grid gap-[19px]">
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="步骤类型">
             {actionTypes.map((entry) => (
               <Button
                 key={entry.kind}
-                variant="outline"
+                variant="ghost"
                 aria-pressed={kind === entry.kind}
                 disabled={action.pending}
-                className={`justify-start ${kind === entry.kind ? 'border-primary bg-accent text-primary hover:bg-accent hover:text-primary' : 'text-muted-foreground'}`}
+                className="h-[42px] px-3 text-[15px] text-muted-foreground aria-pressed:w-20 aria-pressed:rounded-lg aria-pressed:bg-studio-action-soft aria-pressed:font-bold aria-pressed:text-studio-action-ink"
                 onClick={() => setKind(entry.kind)}
               >
-                <entry.icon className="size-4" aria-hidden="true" />
                 {entry.label}
               </Button>
             ))}
           </div>
-          <span className="font-mono text-xs text-faint">
-            {String(steps.length + 1).padStart(2, '0')}
-          </span>
-        </div>
-        <div className="flex min-w-0 flex-wrap items-start gap-3">
-          <div className="min-w-[min(8rem,100%)] flex-1">
+        <div className="flex min-w-0 flex-wrap items-start gap-4">
+          <div className="min-w-0 basis-[188px] @max-[600px]/automation:basis-full">
             <Field
               label="执行时间（ms）"
               value={at}
               onChange={setAt}
               type="number"
-              min={0}
+              min={steps.at(-1)?.at_ms ?? 0}
               max={3600000}
-              hint="按非递减顺序"
             />
           </div>
           {kind === 'text' ? (
@@ -189,10 +190,10 @@ export function DeviceAutomation({ services }: { services: AutomationServices })
             </div>
           ) : (
             <>
-              <div className="min-w-[min(7rem,100%)] flex-1">
+              <div className="min-w-0 basis-[142px] @max-[600px]/automation:flex-1">
                 <Field label="X 坐标" value={x} onChange={setX} type="number" min={0} max={65535} />
               </div>
-              <div className="min-w-[min(7rem,100%)] flex-1">
+              <div className="min-w-0 basis-[142px] @max-[600px]/automation:flex-1">
                 <Field label="Y 坐标" value={y} onChange={setY} type="number" min={0} max={65535} />
               </div>
               {kind === 'swipe' && (
@@ -217,23 +218,21 @@ export function DeviceAutomation({ services }: { services: AutomationServices })
               )}
             </>
           )}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-faint">
-            {kind === 'tap' || kind === 'swipe' ? '坐标使用设备像素' : kind === 'key' ? '按键码 0–288' : '不支持中文输入'}
-          </span>
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-            <Button variant="ghost" onClick={() => setAddOpen(false)}>
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 @min-[800px]/automation:gap-6 @min-[800px]/automation:pt-7">
+            <Button variant="ghost" className="h-[42px] text-muted-foreground" onClick={() => {
+              setStepError(null);
+              setAddOpen(false);
+            }}>
               取消
             </Button>
             <Button
-              variant="outline"
+              className={`${primary} w-[182px] max-w-full`}
               disabled={action.pending}
               onClick={() => {
                 if (addStep()) setAddOpen(false);
               }}
             >
-              <Plus aria-hidden="true" />添加到流程
+              添加到流程
             </Button>
           </div>
         </div>
@@ -242,123 +241,84 @@ export function DeviceAutomation({ services }: { services: AutomationServices })
     </div>
   );
   return (
-    <section className="flex min-h-0 min-w-0 grow shrink-0 basis-auto flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
-        <span className="inline-flex min-w-0 items-center gap-2">
-          <Smartphone className="size-4" aria-hidden="true" />
-          <span className="truncate">{snapshot.selection?.localId ?? '未选择设备'}</span>
-          <span className={ready ? 'text-success' : 'text-muted-foreground'}>
-            {ready ? '设备就绪' : '等待支持输入的在线设备'}
-          </span>
-        </span>
-        <span>设备像素坐标 · 按时间顺序执行</span>
-      </div>
-      {/* 不加 overflow-hidden：它会成为气泡的裁剪祖先，让气泡被挤到侧栏上。 */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border border-border bg-card">
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4 @lg/automation:px-6">
-            <div className="flex items-center gap-3">
-              <h2 className="text-base font-semibold">设备流程</h2>
-              <span className="rounded bg-muted px-2 py-1 text-xs text-muted-foreground">{steps.length} 步</span>
+    <section className="min-w-0 grow shrink-0 basis-auto pb-5 text-studio-action-ink [&_input]:h-11 [&_input]:rounded-lg [&_input]:border-transparent [&_input]:bg-studio-action-soft [&_input]:px-3.5 [&_input]:font-mono [&_input]:text-base [&_input]:shadow-none [&_label]:text-[13px] [&_label]:leading-5">
+      <div className="min-w-0 pb-10 pt-7 @min-[650px]/automation:min-h-[530px]">
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-7">
+              <h2 className="text-[30px] font-bold leading-[42px] @max-[480px]/automation:text-2xl">设备流程</h2>
+              <span className="font-mono text-base text-muted-foreground">{String(steps.length).padStart(2, '0')} 步</span>
             </div>
             <div className="flex items-center gap-3">
-              <span className="hidden text-xs text-faint @lg/automation:inline">当前草稿</span>
               <Button
-                size="sm"
-                disabled={!ready || !sequenceAvailable || steps.length === 0 || action.pending}
+                className={`${primary} w-32`}
+                disabled={addOpen || !ready || !sequenceAvailable || steps.length === 0 || action.pending}
                 onClick={() =>
                   void run((device, signal) =>
                     services.automation.runSequence({ device_id: device, steps }, signal),
                   )
                 }
               >
-                <Play aria-hidden="true" />运行流程
+                运行流程
               </Button>
               {action.pending && <Button size="sm" variant="outline" onClick={action.cancel}>取消等待</Button>}
             </div>
           </header>
-          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4 @lg/automation:px-6">
-            {steps.length === 0 ? (
-              addOpen ? (
-                <div className="mx-auto w-full max-w-[46rem] py-2">{stepForm}</div>
-              ) : (
-                <div className="flex min-h-64 flex-col items-center justify-center gap-3 py-10 text-center">
-                  <button
-                    type="button"
-                    aria-label="添加第一个步骤"
-                    onClick={openAddStep}
-                    className="flex size-11 items-center justify-center rounded-xl border border-dashed border-border bg-surface-elevated text-primary transition-colors hover:border-primary hover:bg-accent focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                  >
-                    <Plus className="size-5" aria-hidden="true" />
-                  </button>
-                  <p className="text-sm text-muted-foreground">添加第一个步骤</p>
-                </div>
-              )
-            ) : (
+            {steps.length > 0 && (
               <>
-                <div aria-hidden="true" className="grid grid-cols-[2rem_4.5rem_minmax(0,1fr)] gap-2 pb-2 text-[11px] text-faint @lg/automation:grid-cols-[2rem_5.5rem_minmax(0,1fr)_2rem]">
+                <div aria-hidden="true" className={`${columns} h-[67px] pt-4 text-[13px] text-muted-foreground`}>
                   <span>序号</span><span>执行时间</span><span>动作</span>
+                  <span className="@max-[650px]/automation:hidden">动作参数</span>
                 </div>
                 <ol aria-label="设备流程步骤" className="m-0 list-none p-0">
                 {steps.map((step, index) => {
                   const type = actionTypes.find((entry) => entry.kind === step.action.kind);
-                  const Icon = type?.icon ?? MousePointer2;
                   return (
-                    <li className="grid grid-cols-[2rem_4.5rem_minmax(0,1fr)_2rem] items-center gap-2 border-b border-border py-4 last:border-b-0 @lg/automation:grid-cols-[2rem_5.5rem_minmax(0,1fr)_2rem]" key={index}>
-                      <span className="font-mono text-xs text-faint">{String(index + 1).padStart(2, '0')}</span>
-                      <span className="font-mono text-xs text-muted-foreground">{step.at_ms} ms</span>
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-accent text-primary @lg/automation:flex"><Icon className="size-4" aria-hidden="true" /></span>
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium">{type?.label}</p>
-                          <p className="mt-1 break-words font-mono text-xs text-muted-foreground">{stepDescription(step.action)}</p>
-                        </div>
-                      </div>
-                      <Button variant="ghost" size="icon-sm" aria-label={`移除步骤 ${index + 1}`} disabled={action.pending}
+                    <li className={`${columns} min-h-[66px] py-2 wrap-anywhere`} key={index}>
+                      <span className="font-mono text-xl text-muted-foreground @max-[650px]/automation:text-sm">{String(index + 1).padStart(2, '0')}</span>
+                      <span className="font-mono text-base">{timeFormat.format(step.at_ms)} ms</span>
+                      <span className="text-lg font-bold">{type?.label}</span>
+                      <span className="whitespace-pre-wrap font-mono text-base text-muted-foreground @max-[650px]/automation:col-span-3 @max-[650px]/automation:row-start-2">{stepDescription(step.action)}</span>
+                      <Button variant="ghost" size="icon-lg" className="@max-[650px]/automation:col-start-4 @max-[650px]/automation:row-start-1" aria-label={`移除步骤 ${index + 1}`} disabled={action.pending}
                         onClick={() => setSteps((previous) => previous.filter((_, position) => position !== index))}>
-                        <X className="size-4 text-faint" aria-hidden="true" />
+                        <X className="size-6 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
                       </Button>
                     </li>
                   );
                 })}
                 </ol>
-                <div className="pt-3">
-                  {addOpen ? (
-                    stepForm
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={openAddStep}
-                      className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border py-3 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                    >
-                      <Plus className="size-4" aria-hidden="true" />
-                      添加步骤
-                    </button>
-                  )}
-                </div>
               </>
             )}
-          </div>
-          <div className="border-t border-border bg-surface-elevated px-5 py-5 @lg/automation:px-6">
-            <div className="mb-4 flex items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-sm font-medium"><Repeat2 className="size-4 text-muted-foreground" aria-hidden="true" />重复点击</h3>
-              <span className="text-xs text-faint">独立运行</span>
+          {addOpen ? stepForm : (
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-[23px]">
+              <Button variant="ghost" onClick={openAddStep} disabled={action.pending}
+                aria-label={steps.length ? '添加步骤' : '添加第一个步骤'}
+                className="h-[42px] min-w-[139px] rounded-lg bg-studio-action-soft font-bold hover:bg-studio-selected">
+                <Plus className="size-4" aria-hidden="true" />
+                {steps.length ? '添加步骤' : '添加第一个步骤'}
+              </Button>
+              <span className="text-muted-foreground @min-[650px]/automation:pr-[22px]">按时间顺序执行</span>
             </div>
-            <div className="grid grid-cols-2 items-end gap-3 @min-[880px]/automation:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
-              <Field label="重复点击 X" value={x} onChange={setX} type="number" min={0} max={65535} />
-              <Field label="重复点击 Y" value={y} onChange={setY} type="number" min={0} max={65535} />
+          )}
+      </div>
+      <details className="group border-t border-studio-tag">
+        <summary className="flex min-h-[67px] cursor-pointer list-none flex-wrap items-center gap-x-6 gap-y-2 py-3 font-bold focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          <span className="flex items-center gap-2">重复点击<ChevronDown className="size-3 group-open:rotate-180" aria-hidden="true" /></span>
+          <span>独立运行</span>
+          <span className="ml-auto font-normal text-muted-foreground @min-[650px]/automation:pr-8" role="status">
+            {action.pending ? '正在执行' : output ? '已有执行回执' : '尚无本次执行回执'}
+          </span>
+        </summary>
+            <div className="grid grid-cols-2 items-end gap-4 pb-4 @min-[760px]/automation:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
+              <Field label="重复点击 X" value={repeatX} onChange={setRepeatX} type="number" min={0} max={65535} />
+              <Field label="重复点击 Y" value={repeatY} onChange={setRepeatY} type="number" min={0} max={65535} />
               <Field label="点击次数" value={count} onChange={setCount} type="number" min={1} max={10000} />
               <Field label="间隔（ms）" value={interval} onChange={setInterval} type="number" min={10} max={60000} />
-              <Button className="col-span-2 justify-self-start @min-[880px]/automation:col-span-1" variant="outline" disabled={!ready || !repeatAvailable || action.pending}
-                onClick={() => void run((device, signal) => services.automation.repeatClick({ device_id: device, x: Number(x), y: Number(y), count: Number(count), interval_ms: Number(interval) }, signal))}>
+              <Button className="col-span-2 h-11 justify-self-start @min-[760px]/automation:col-span-1" variant="outline" disabled={!ready || !repeatAvailable || action.pending || !repeatX || !repeatY}
+                onClick={() => void run((device, signal) => services.automation.repeatClick({ device_id: device, x: Number(repeatX), y: Number(repeatY), count: Number(count), interval_ms: Number(interval) }, signal))}>
                 重复点击
               </Button>
             </div>
-          </div>
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3 text-xs text-faint @lg/automation:px-6">
-          <span>回执确认输入派发，界面效果需另行观察。</span>
-          <span>{action.pending ? '正在执行' : output ? '已有执行回执' : '尚无本次执行回执'}</span>
-        </footer>
-      </div>
+      </details>
       <ActionFeedback {...action} />
       {output && (
         <section className="min-w-0 rounded-lg border border-border bg-card p-5">

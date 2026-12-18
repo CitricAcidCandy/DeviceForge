@@ -51,7 +51,6 @@ async function fixture(read: DeviceGateway['refreshProviders']) {
   const { default: createDevicesPlugin } = await import('../plugins/devices/src/index.ts');
   // 先载入真实展示模块，避免测试TSX转译时间占用生产首读的五秒期限。
   await import('../plugins/devices/src/workbench.tsx');
-  await import('../plugins/devices/src/view.tsx');
   const lifetime = new AbortController(), registry = createWorkspaceRegistry();
   const releases: Dispose[] = [], debugEvents: DebugEventInput[] = [];
   const states = new Map<string, JsonValue>(), eventListeners = new Map<string, Set<(value: HostEvent) => void>>();
@@ -194,15 +193,16 @@ test('首读挂起不阻塞工作台登记和显示，确认零提供者后才�
   try {
     assert.equal(f.ui.catalog().pages.find((page) => page.route === '/devices')?.title, '设备');
     assert.ok(f.element.querySelector('[data-product-page="devices"]'));
-    assert.match(f.element.textContent ?? '', /正在读取设备目录/);
+    assert.match(f.element.textContent ?? '', /正在读取设备列表/);
     assert.doesNotMatch(f.element.textContent ?? '', /还没有可用的设备提供者/);
     assert.equal(f.counts.aggregates, 1);
     assert.equal(f.counts.directories, 0);
     pending.resolve({ data: [], logId: 'empty-provider-log' });
     await f.flush();
     assert.match(f.element.textContent ?? '', /还没有可用的设备提供者/);
-    assert.equal(f.element.querySelector('a[href="#/marketplace"]')?.textContent, '去市场页启用');
-    assert.doesNotMatch(f.element.textContent ?? '', /正在读取设备目录/);
+    assert.match(f.element.textContent ?? '', /启用状态和依赖/);
+    assert.equal(f.element.querySelector('a[href="#/marketplace"]')?.textContent, '检查插件');
+    assert.doesNotMatch(f.element.textContent ?? '', /正在读取设备列表/);
     assert.equal(f.observation().status, 'confirmed');
     assert.equal(f.counts.aggregates, 1);
     assert.equal(f.counts.providers, 1);
@@ -214,6 +214,19 @@ test('首读挂起不阻塞工作台登记和显示，确认零提供者后才�
   }
 });
 
+test('已有提供者但没有设备时可原地重新发现，无顶栏也只触发一次', async () => {
+  const f = await fixture(async () => ({ data: [lateProvider], logId: null }));
+  try {
+    await f.flush();
+    assert.match(f.element.textContent ?? '', /还没有发现设备/);
+    assert.equal(f.counts.discoveries, 0);
+    await f.click('重新发现');
+    assert.equal(f.counts.discoveries, 1);
+    assert.equal(f.counts.selections, 0);
+    assert.equal(f.element.querySelector('section[aria-label="选择设备"]'), null);
+  } finally { await f.dispose(); }
+});
+
 test('首读失败显示原日志，显式目录读取成功恢复空态且历史失败保留', async () => {
   let reads = 0;
   const f = await fixture(async () => {
@@ -222,21 +235,18 @@ test('首读失败显示原日志，显式目录读取成功恢复空态且历�
   });
   try {
     await f.flush();
-    assert.match(f.element.textContent ?? '', /设备目录读取失败/);
+    assert.match(f.element.textContent ?? '', /设备列表读取失败/);
     assert.match(f.element.textContent ?? '', /original-directory-log/);
     assert.doesNotMatch(f.element.textContent ?? '', /还没有可用的设备提供者/);
     assert.equal(f.counts.aggregates, 1, '失败不自动重试聚合目录');
     assert.equal(f.debugEvents.length, 1);
     assert.equal(f.debugEvents[0]?.metadata?.logId, 'original-directory-log');
     const historical = structuredClone(f.debugEvents);
-    await f.click('打开设备目录');
-    assert.ok(f.element.querySelector('section[aria-label="选择设备"]'));
-    await f.click('读取目录');
+    await f.click('刷新设备列表');
     assert.equal(f.observation().status, 'confirmed', '成功的零提供者观测也必须结束失败状态');
-    await f.click('退出设备选择');
     assert.equal(f.element.querySelector('section[aria-label="选择设备"]'), null);
     assert.match(f.element.textContent ?? '', /还没有可用的设备提供者/);
-    assert.doesNotMatch(f.element.textContent ?? '', /设备目录读取失败|original-directory-log/);
+    assert.doesNotMatch(f.element.textContent ?? '', /设备列表读取失败|original-directory-log/);
     assert.deepEqual(f.debugEvents, historical, '新成功不擦掉本次历史失败诊断');
     assert.equal(f.counts.aggregates, 2);
     assert.equal(f.counts.providers, 2);
@@ -254,8 +264,7 @@ test('手动目录接管首读后旧取消和晚到结果不覆盖当前状态�
     const before = f.observation();
     assert.equal(before.status, 'pending');
     assert.equal(typeof before.requestId, 'string');
-    await f.click('打开设备目录');
-    await f.click('读取目录');
+    await f.click('刷新设备列表');
     const owned = f.observation();
     assert.equal(owned.status, 'pending');
     assert.notEqual(owned.requestId, before.requestId, '显式读取拥有独立观测身份');
@@ -263,7 +272,6 @@ test('手动目录接管首读后旧取消和晚到结果不覆盖当前状态�
     assert.equal(f.providerSignals[1]?.aborted, false);
     manual.resolve({ data: [], logId: 'manual-current-log' });
     await f.flush();
-    await f.click('退出设备选择');
     const confirmed = structuredClone(f.observation());
     assert.equal(confirmed.status, 'confirmed');
     initial.resolve({ data: [lateProvider], logId: 'late-old-log' });
@@ -271,7 +279,7 @@ test('手动目录接管首读后旧取消和晚到结果不覆盖当前状态�
     assert.deepEqual(f.observation(), confirmed);
     assert.deepEqual(f.devices.snapshot().providers, []);
     assert.match(f.element.textContent ?? '', /还没有可用的设备提供者/);
-    assert.doesNotMatch(f.element.textContent ?? '', /设备目录读取失败|late-old-log/);
+    assert.doesNotMatch(f.element.textContent ?? '', /设备列表读取失败|late-old-log/);
     assert.equal(f.debugEvents.length, 0, '接管导致的旧取消不登记为新失败');
     assert.equal(f.counts.aggregates, 2);
     assert.equal(f.counts.discoveries + f.counts.actions + f.counts.selections, 0);

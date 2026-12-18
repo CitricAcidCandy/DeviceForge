@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "deviceforge_device_apps",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "设备应用",
   "description": "设备应用列表、启动停止、安装与安装包分析",
   "market": {

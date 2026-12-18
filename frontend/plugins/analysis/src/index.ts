@@ -6,8 +6,8 @@ export default function createAnalysisPlugin(identity: Pick<WebPlugin, 'id' | 'v
     ...identity, panels: [],
     async activate(context) {
       registerBusinessWorkspace(context, {
-        pluginId: identity.id, title: '数据分析', route: '/analysis',
-        navigation: { group: '扩展创作', order: 80, icon: 'scan', description: 'DEX 与 MessagePack 离线分析' },
+        pluginId: identity.id, title: 'DEX / MessagePack', route: '/analysis',
+        navigation: { group: '文件与分析', order: 80, icon: 'scan', description: '检查 Android DEX 文件中的类和 SDK，转换或查询 MessagePack 数据' },
         operations: ['plugin.dex-analysis.inspect', 'plugin.dex-analysis.scan_sdks',
           'plugin.msgpack.encode', 'plugin.msgpack.decode', 'plugin.msgpack.query'],
         provides: ['analysis.workspace'],

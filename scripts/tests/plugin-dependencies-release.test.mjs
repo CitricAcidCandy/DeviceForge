@@ -472,11 +472,25 @@ test('官方元数据独立于本地库存，重包摘要不能冒充上游原�
     Object.assign(officialTools.node, before);
   }
   const values = officialDependencyManifest(
-    ['adb', 'hdc', 'frida', 'scrcpy-server'].map((id) => ({
+    ['hdc', 'frida', 'frida-ps'].map((id) => ({
       id, version: 'unresolved', required: true, bindings: [],
     })), 'demo', 'demo',
   ).dependencies;
   assert.ok(values.every((dependency) => dependency.sources.length === 0));
+  const verified = officialDependencyManifest(
+    ['adb', 'scrcpy-server'].map((id) => ({
+      id, version: 'unresolved', required: true, bindings: [],
+    })), 'demo', 'demo',
+  );
+  validateDependencies(verified);
+  for (const dependency of verified.dependencies) {
+    assert.equal(dependency.sources.length, 1);
+    assert.equal(dependency.sources[0].kind, 'official');
+    assert.ok(compatibleDependencyVersion(
+      dependency.version_requirement, dependency.sources[0].version,
+    ));
+    assert.notEqual(dependency.sources[0].sha256, officialTools[dependency.id]?.sha256);
+  }
 });
 
 test('Windows 官方工具发现映射包含配套 DLL，PATH 使用实际命中的文件', () => {

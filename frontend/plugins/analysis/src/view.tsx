@@ -27,21 +27,42 @@ import type {
   MsgpackFilter,
   MsgpackPage,
 } from './msgpack/index.ts';
-const { EmptyState, JsonResult, PageTitle } = hostUi();
+const { JsonResult } = hostUi();
 import { AnalysisField as Field } from './field.tsx';
 import { OperationNotice, useOperationAvailable } from '@deviceforge/business-kit/react';
 import { ActionFeedback } from '@deviceforge/business-kit/react';
 import { useAction } from '@deviceforge/business-kit/react';
 import type { AnalysisServices } from './services.ts';
 
-const countLabels: Readonly<Record<string, string>> = {
-  strings: '字符串',
-  types: '类型',
-  prototypes: '原型',
-  fields: '字段',
-  methods: '方法',
-  defined_classes: '定义类',
-};
+const tabClass = '-mb-px h-[54px] flex-none border-b-[3px] px-[18px] text-[16px] font-normal text-muted-foreground data-[state=active]:border-studio-black data-[state=active]:font-bold data-[state=active]:text-studio-black @max-[400px]/analysis:px-2';
+const primaryAction = 'h-[42px] max-w-full justify-start rounded-lg bg-studio-black text-[14px] font-bold text-white hover:bg-studio-black/90';
+
+function DexStatistics({ result }: { result: DexInspection }) {
+  const metrics = [
+    ['DEX 版本', result.version],
+    ['文件字节', result.file_size],
+    ['定义类', result.counts.defined_classes],
+    ['字符串', result.counts.strings],
+    ['类型', result.counts.types],
+    ['方法', result.counts.methods],
+  ] as const;
+  return (
+    <div className="mt-[33px]">
+      <dl className="grid grid-cols-2 gap-y-[26px] @min-[440px]/analysis-tool:grid-cols-3">
+        {metrics.map(([label, value]) => (
+          <div key={label} className="min-w-0 pr-2">
+            <dt className="text-[14px] leading-6 text-muted-foreground">{label}</dt>
+            <dd className="font-mono text-[26px] leading-[44px] font-bold wrap-anywhere @min-[640px]/analysis-tool:text-[32px]">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <dl className="mt-3 flex flex-wrap gap-x-8 text-[14px] leading-[22px] text-muted-foreground">
+        <div className="flex gap-2.5"><dt>原型</dt><dd>{result.counts.prototypes}</dd></div>
+        <div className="flex gap-2.5"><dt>字段</dt><dd>{result.counts.fields}</dd></div>
+      </dl>
+    </div>
+  );
+}
 
 function DexSection({ services, artifactId }: { services: AnalysisServices; artifactId: string }) {
   const action = useAction();
@@ -56,24 +77,29 @@ function DexSection({ services, artifactId }: { services: AnalysisServices; arti
     setResult(null);
   }, [artifactId, action.cancel]);
   return (
-    <div className="mt-4 min-w-0 space-y-4">
-      <h2 className="hidden">DEX 直接分析</h2>
-      <details className="mb-4 text-xs text-muted-foreground"><summary>分析范围</summary><p className="text-xs text-muted-foreground">统计定义类与文件完整性，SDK 命中只表示静态定义类证据。</p></details>
+    <div className="min-w-0">
       <OperationNotice services={services} operation="plugin.dex-analysis.inspect" />
-      <Button
-        disabled={!artifactId || !inspectAvailable || action.pending}
-        onClick={() => {
-          void action.run(async (signal) => {
-            await services.dex.refreshOperations(signal);
-            const response = await services.dex.inspect({ artifact_id: artifactId }, signal);
-            if (!signal.aborted) setResult(response.data);
-            return response;
-          });
-        }}
-      >
-        读取 DEX 统计
-      </Button>
-      <div className="grid grid-cols-1 items-start gap-4 @md/analysis-tool:grid-cols-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-[28px] leading-[42px] font-bold">DEX 统计</h2>
+        <Button
+          className={`${primaryAction} w-40`}
+          disabled={!artifactId || !inspectAvailable || action.pending}
+          onClick={() => {
+            void action.run(async (signal) => {
+              await services.dex.refreshOperations(signal);
+              const response = await services.dex.inspect({ artifact_id: artifactId }, signal);
+              if (!signal.aborted) setResult(response.data);
+              return response;
+            });
+          }}
+        >
+          读取 DEX 统计
+        </Button>
+      </div>
+      {result && <DexStatistics result={result} />}
+      <h3 className="mt-4 border-t border-studio-tag pt-[17px] text-[19px] leading-[30px] font-bold">SDK 规则</h3>
+      <OperationNotice services={services} operation="plugin.dex-analysis.scan_sdks" />
+      <div className="mt-2.5 grid grid-cols-1 items-start gap-4 @md/analysis-tool:grid-cols-2 @min-[30rem]/analysis-tool:grid-cols-[34%_minmax(0,1fr)]">
         <Field label="DEX 规则名称" value={name} onChange={setName} />
         <Field
           label="DEX 包路径"
@@ -81,48 +107,33 @@ function DexSection({ services, artifactId }: { services: AnalysisServices; arti
           onChange={setPackagePath}
           placeholder="com.example.sdk"
         />
-        <Field label="DEX 类名（可选）" value={className} onChange={setClassName} />
       </div>
-      <OperationNotice services={services} operation="plugin.dex-analysis.scan_sdks" />
-      <Button
-        variant="outline"
-        disabled={!artifactId || !name || !packagePath || !scanAvailable || action.pending}
-        onClick={() => {
-          void action.run(async (signal) => {
-            await services.dex.refreshOperations(signal);
-            const response = await services.dex.scanSdks(
-              {
-                artifact_id: artifactId,
-                rules: [{ name, package_path: packagePath, class_name: className || null }],
-              },
-              signal,
-            );
-            if (!signal.aborted) setResult(response.data);
-            return response;
-          });
-        }}
-      >
-        检查此 SDK 规则
-      </Button>
+      <div className="mt-4 grid grid-cols-1 items-end gap-4 @md/analysis-tool:mt-[29px] @md/analysis-tool:grid-cols-[minmax(0,1fr)_162px]">
+        <Field label="DEX 类名（可选）" value={className} onChange={setClassName} />
+        <Button
+          className={`${primaryAction} mb-0.5 px-[11px]`}
+          disabled={!artifactId || !name || !packagePath || !scanAvailable || action.pending}
+          onClick={() => {
+            void action.run(async (signal) => {
+              await services.dex.refreshOperations(signal);
+              const response = await services.dex.scanSdks(
+                {
+                  artifact_id: artifactId,
+                  rules: [{ name, package_path: packagePath, class_name: className || null }],
+                },
+                signal,
+              );
+              if (!signal.aborted) setResult(response.data);
+              return response;
+            });
+          }}
+        >
+          检查此 SDK 规则
+        </Button>
+      </div>
       <ActionFeedback {...action} />
       {result && (
-        <>
-          <dl className="my-3 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 [&_dt]:text-muted-foreground [&_dd]:min-w-0 [&_dd]:wrap-anywhere @max-[640px]/analysis-tool:grid-cols-1 @max-[640px]/analysis-tool:gap-y-1 @max-[640px]/analysis-tool:[&_dd]:mb-3">
-            <div>
-              <dt>DEX 版本</dt>
-              <dd>{result.version}</dd>
-            </div>
-            <div>
-              <dt>文件字节</dt>
-              <dd>{result.file_size}</dd>
-            </div>
-            {Object.entries(result.counts).map(([key, count]) => (
-              <div key={key}>
-                <dt>{countLabels[key] ?? key}</dt>
-                <dd>{count}</dd>
-              </div>
-            ))}
-          </dl>
+        <div className="mt-5 min-w-0 space-y-4 wrap-anywhere">
           {'findings' in result &&
             result.findings.map((finding) => (
               <div className="space-y-2 rounded-lg border border-border p-3" key={finding.rule.name}>
@@ -143,7 +154,7 @@ function DexSection({ services, artifactId }: { services: AnalysisServices; arti
               </div>
             ))}
           <JsonResult value={result} />
-        </>
+        </div>
       )}
     </div>
   );
@@ -202,11 +213,8 @@ function MsgpackSection({
     });
   };
   return (
-    <div className="mt-4 min-w-0 space-y-4">
-      <h2 className="hidden">MessagePack</h2>
-      <details className="mb-4 text-xs text-muted-foreground"><summary>格式与精度</summary><p className="text-xs text-muted-foreground">
-        标准格式转换与服务器分页；宽整数查询会按现有精度规则拒绝，旧私有 DLL 格式没有兼容保证。
-      </p></details>
+    <div className="min-w-0 space-y-4 wrap-anywhere">
+      <h2 className="sr-only">MessagePack</h2>
       <div className="flex flex-wrap gap-2">
         <Button
           disabled={!artifactId || !encode || action.pending}
@@ -389,22 +397,44 @@ export function AnalysisPage({ services }: { services: AnalysisServices }) {
   const upload = useAction();
   return (
     <div className="@container/analysis-page h-full min-h-0 min-w-0 w-full overflow-hidden">
-    <section className="@container/analysis mx-auto flex h-full min-h-0 min-w-0 w-full max-w-[1648px] flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-6 pb-7 pt-[22px] text-[15px] @max-[900px]/analysis-page:px-4 @max-[900px]/analysis-page:pb-6 @max-[900px]/analysis-page:pt-4" data-product-page="analysis">
-      <PageTitle
-        eyebrow="离线文件工具"
-        title="分析与数据"
-        description="DEX 与 MessagePack 使用服务器产物，本页面不使用所选设备。"
-      />
-      <div className="grid min-h-0 min-w-0 shrink-0 items-start gap-x-8 gap-y-6 @min-[800px]/analysis:grid-cols-[17.5rem_minmax(0,1fr)]">
-      <aside className="grid min-w-0 gap-3 border-b border-border pb-6 @min-[800px]/analysis:border-r @min-[800px]/analysis:border-b-0 @min-[800px]/analysis:pr-7" aria-label="分析文件来源">
-        <Label htmlFor={uploadId}>上传待分析文件</Label>
+    <section className="@container/analysis mx-auto h-full min-h-0 w-full min-w-0 max-w-[1648px] overflow-y-auto overscroll-contain px-studio-compact pb-7 text-[15px] text-studio-black @min-[960px]/analysis-page:px-studio-gutter" data-product-page="analysis">
+      <h1 className="sr-only">DEX / MessagePack</h1>
+      <div className="relative flex flex-wrap items-center justify-between border-b border-studio-tag">
+        <Tabs value={tool} onValueChange={setTool}>
+          <TabsList className="mb-0 border-0">
+            <TabsTrigger className={`${tabClass} min-w-[74px]`} value="dex">DEX 分析</TabsTrigger>
+            <TabsTrigger className={tabClass} value="msgpack">MessagePack 工具</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <details key={tool} className="group ml-auto text-[14px] text-muted-foreground">
+          <summary className="flex cursor-pointer list-none items-center gap-3 py-3 @min-[440px]/analysis:pr-8">
+            {tool === 'dex' ? '分析范围' : '格式与精度'}
+            <span aria-hidden="true" className="size-1.5 rotate-45 border-r border-b group-open:rotate-225" />
+          </summary>
+          <p className="absolute top-full right-0 z-10 w-80 max-w-full rounded-lg border border-studio-tag bg-background p-4 leading-6 shadow-md">
+            {tool === 'dex'
+              ? '分析仅检查文件内容。SDK 规则命中表示文件中存在匹配的类，实际运行情况需另行确认。'
+              : '支持标准 MessagePack 格式和分页查询。超出安全精度的整数会导致查询失败，旧版私有 DLL 格式可能无法读取。'}
+          </p>
+        </details>
+      </div>
+      <div className="mt-7 grid min-w-0 items-start gap-x-10 gap-y-6 @min-[800px]/analysis:grid-cols-[17.5rem_minmax(0,1fr)] @min-[820px]/analysis:grid-cols-[300px_minmax(0,1fr)] @min-[1024px]/analysis:grid-cols-[364px_minmax(0,1fr)]">
+      <aside className="min-w-0 border-b border-studio-tag pb-6 @min-[800px]/analysis:mt-2 @min-[800px]/analysis:min-h-[486px] @min-[800px]/analysis:border-r @min-[800px]/analysis:border-b-0 @min-[800px]/analysis:pr-[31px]" aria-label="分析文件来源">
+        <h2 className="text-[22px] leading-[30px] font-bold">{tool === 'dex' ? 'Android DEX 文件' : 'JSON 或 MessagePack 文件'}</h2>
+        <p className="mt-2 mb-5 text-sm leading-6 text-muted-foreground">
+          {tool === 'dex'
+            ? '查看类和方法数量，按包路径或类名检查 SDK。'
+            : '在 JSON 和 MessagePack 之间转换，或按字段和 ID 查询 MessagePack 记录。'}
+        </p>
         <Input
           id={uploadId}
+          className="peer sr-only"
           type="file"
-          accept=".dex,.json,.msgpack"
+          accept={tool === 'dex' ? '.dex' : '.json,.msgpack'}
           disabled={upload.pending}
           onChange={(event) => {
             const file = event.target.files?.[0];
+            event.target.value = '';
             if (file)
               void upload.run(async (signal) => {
                 const response = await services.artifacts.upload(file.name, file, signal);
@@ -416,23 +446,20 @@ export function AnalysisPage({ services }: { services: AnalysisServices }) {
               });
           }}
         />
-        {filename && <p>{filename}</p>}
-        <Field label="产物 ID" value={artifactId} onChange={setArtifactId} />
+        <Label htmlFor={uploadId} className="flex h-[42px] cursor-pointer items-center justify-center rounded-lg bg-studio-action-soft text-[14px] font-bold hover:bg-studio-selected peer-disabled:cursor-wait peer-disabled:opacity-50 peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+          {tool === 'dex' ? '上传 .dex 文件' : '上传 .json 或 .msgpack 文件'}
+        </Label>
+        {filename && <p className="mt-[19px] font-mono text-[17px] leading-6 font-bold wrap-anywhere">{filename}</p>}
+        <div className="mt-6">
+          <Field label="产物 ID" placeholder="或粘贴服务器文件的产物 ID" value={artifactId} onChange={(next) => {
+            upload.cancel();
+            setFilename('');
+            setArtifactId(next);
+          }} />
+        </div>
         <ActionFeedback {...upload} />
       </aside>
       <div className="@container/analysis-tool min-w-0">
-      <Tabs value={tool} onValueChange={setTool}>
-        <TabsList>
-          <TabsTrigger value="dex">DEX</TabsTrigger>
-          <TabsTrigger value="msgpack">MessagePack</TabsTrigger>
-        </TabsList>
-      </Tabs>
-      {!artifactId && (
-        <EmptyState
-          title="选择输入文件"
-          description="上传文件或输入产物 ID。"
-        />
-      )}
       {tool === 'dex' && <DexSection services={services} artifactId={artifactId} />}
       {tool === 'msgpack' && <MsgpackSection services={services} artifactId={artifactId} />}
       </div>

@@ -87,6 +87,8 @@ export function TerminalPage({ services, instance }: { services: TerminalService
   const [profilesError, setProfilesError] = useState<string | null>(null);
   const [profile, setProfile] = useState<string | null>(services.draft.profile);
   const [raw, setRaw] = useState(services.draft.raw);
+  const [pausedId, setPausedId] = useState<string | null>(null);
+  const [drawer, setDrawer] = useState<'history' | 'keys' | null>(null);
   useEffect(() => { services.draft.profile = profile; }, [services, profile]);
   useEffect(() => { services.draft.raw = raw; }, [services, raw]);
   const viewport = useRef<TerminalViewportHandle | null>(null);
@@ -96,6 +98,7 @@ export function TerminalPage({ services, instance }: { services: TerminalService
     snapshot.definitions?.sessions.some((item) => item.id === 'plugin.terminal.open') ?? false;
   // 路由隐藏时保留当前会话；刷新前的其他终端通过真实记录列表显式回收，不自动接回输入。
   const live = !!session && session.status !== 'finished';
+  const paused = !!session && pausedId === session.id && session.status !== 'stopping';
   const writable =
     !!session &&
     session.status !== 'finished' &&
@@ -135,15 +138,16 @@ export function TerminalPage({ services, instance }: { services: TerminalService
 
   // 关闭收据可能只有Stopping，继续读取到真实终态才能确认清理和允许新建。
   useEffect(() => {
-    if (!session || !visible) return;
+    if (!session || !visible || paused) return;
     if (session.status === 'finished') return;
     void reader.run((signal) => terminal.pollOutput({}, signal), { quiet: true });
     return () => reader.cancel();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.id, session?.status, terminal, visible]);
+  }, [session?.id, session?.status, terminal, visible, paused]);
 
   const openWith = (name: string) => {
     if (!name || live) return;
+    setPausedId(null);
     setProfile(name);
     void action.run(
       async (signal) => {
@@ -169,34 +173,27 @@ export function TerminalPage({ services, instance }: { services: TerminalService
   return (
     <div className="@container/terminal-page h-full min-h-0 min-w-0 w-full overflow-hidden">
     <section
-      className="terminal-page @container/terminal flex h-full min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain text-[15px] w-full px-6 pb-7 pt-[22px] @max-[900px]/terminal-page:px-4 @max-[900px]/terminal-page:pb-6 @max-[900px]/terminal-page:pt-4"
+      className="terminal-page @container/terminal flex h-full min-h-0 min-w-0 w-full flex-col overflow-y-auto overscroll-contain px-studio-compact pb-5 text-[15px] text-studio-black @min-[1000px]/terminal-page:px-studio-gutter"
       data-product-page="terminal"
       aria-label="终端"
     >
-      <header className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h1 className="shrink-0 text-[24px] font-semibold text-[color:var(--text-strong)]">终端</h1>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5 font-mono text-[12px] text-[color:var(--text-faint)]">
+      <header className="flex min-h-[66px] min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-1 py-2">
+        <div className="flex min-w-0 flex-[1_1_240px] items-center gap-5">
+          <h1 className="truncate font-mono text-[28px] font-bold tracking-tight" title={profile ?? undefined}>{profile || '终端'}</h1>
+          <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
             <span
               className={`size-1.5 rounded-full ${dotTone(session?.status)}`}
               aria-hidden="true"
             />
             {session ? (stateText[session.status] ?? session.status) : '未打开'}
-            {profile && (
-              <>
-                <span aria-hidden="true" className="text-[color:var(--text-ghost)]">
-                  ·
-                </span>
-                <span className="break-all text-[color:var(--text-ghost)]">{profile}</span>
-              </>
-            )}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 @min-[600px]/terminal:gap-x-7 [&_button]:h-10 [&_button]:bg-transparent [&_button]:text-[15px] [&_button]:shadow-none [&_button:hover]:bg-studio-action-soft">
           <div className="flex items-stretch">
             <Button
               size="sm"
-              className="rounded-r-none text-[13px]"
+              variant="ghost"
+              className="rounded-r-none px-2 text-studio-black"
               disabled={!terminalAvailable || !profile || live || action.pending}
               title={live ? '先关闭当前会话' : '用当前档案开新会话'}
               onClick={() => profile && openWith(profile)}
@@ -207,7 +204,8 @@ export function TerminalPage({ services, instance }: { services: TerminalService
               <DropdownMenuTrigger asChild>
                 <Button
                   size="sm"
-                  className="rounded-l-none border-l border-black/15 px-2"
+                  variant="ghost"
+                  className="rounded-l-none px-2 text-studio-black"
                   disabled={!terminalAvailable || live || action.pending}
                   aria-label="选择终端档案"
                   title="选择终端档案"
@@ -250,7 +248,7 @@ export function TerminalPage({ services, instance }: { services: TerminalService
             </DropdownMenu>
           </div>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
             className="text-[13px]"
             disabled={action.pending}
@@ -268,10 +266,10 @@ export function TerminalPage({ services, instance }: { services: TerminalService
             刷新目录
           </Button>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="text-[13px] text-[color:var(--destructive)]"
-            disabled={!session || session.status === 'finished'}
+            className="text-studio-black hover:text-destructive"
+            disabled={!live || session?.status === 'stopping'}
             onClick={() => void action.run((signal) => terminal.cancel(signal), { success: null })}
           >
             <Power size={13} aria-hidden="true" />
@@ -285,50 +283,37 @@ export function TerminalPage({ services, instance }: { services: TerminalService
         <p className="text-xs text-muted-foreground">打开结果未确认，请刷新服务器记录核对；不会自动重试打开。</p>
       )}
 
-      <div className="flex min-w-0 grow shrink-0 basis-auto flex-col overflow-hidden rounded-xl border border-white/10 bg-[color:var(--media-background)]" data-terminal-console>
-        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-white/10 bg-white/[0.03] px-3.5 font-mono text-[12px] text-[color:var(--media-muted)]">
-          <span
-            className={`size-1.5 rounded-full ${dotTone(session?.status)}`}
-            aria-hidden="true"
-          />
-          <span className="shrink-0 text-[13px] text-[color:var(--media-foreground)]">
-            {session ? shortId(session.id) : '未打开'}
-          </span>
-          {session && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="min-w-0 truncate">{session.operation}</span>
-              <span aria-hidden="true">·</span>
-              <span className="min-w-0 truncate">{profile ?? '—'}</span>
-            </>
-          )}
+      <div className="flex min-w-0 grow shrink-0 basis-auto flex-col overflow-hidden rounded-xl bg-studio-black text-white" data-terminal-console>
+        <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 border-b border-white/15 px-3 text-sm @min-[600px]/terminal:gap-x-6 @min-[600px]/terminal:px-6">
+          <span className="hidden font-mono text-white/75 @sm/terminal:inline" title={session?.id}>{session ? shortId(session.id) : '交互终端'}</span>
+          <span role="status">{!live ? (session ? '已结束' : '未打开') : reader.error ? '读取失败' : paused ? '读取已暂停' : reader.pending ? '正在读取' : '读取已停止'}</span>
+          {live && <span className="hidden text-white/70 @min-[680px]/terminal:inline">{inputText[snapshot.inputState]}</span>}
           <span className="min-w-0 flex-1" />
-          <span className="hidden shrink-0 @sm/terminal:inline">交互终端</span>
           {session && (
-            <span className="hidden shrink-0 opacity-70 @md/terminal:inline">游标 {snapshot.cursor}</span>
+            <span className="hidden shrink-0 font-mono text-white/75 @md/terminal:inline">游标 {snapshot.cursor}</span>
           )}
           <button
             type="button"
             aria-label={reader.pending ? '暂停读取输出' : '继续读取输出'}
             title={reader.pending ? '暂停读取（不会停止服务器会话）' : '继续读取输出'}
-            disabled={!session}
-            onClick={() =>
-              reader.pending
-                ? reader.cancel()
-                : void reader.run((signal) => terminal.pollOutput({}, signal), {
-                    quiet: true,
-                  })
-            }
-            className="grid size-6 shrink-0 place-items-center rounded-md text-[color:var(--media-muted)] hover:bg-white/10 hover:text-[color:var(--media-foreground)] disabled:opacity-40"
+            disabled={!live || session?.status === 'stopping'}
+            onClick={() => {
+              if (!session) return;
+              if (reader.pending) setPausedId(session.id);
+              else if (paused) setPausedId(null);
+              else void reader.run((signal) => terminal.pollOutput({}, signal), { quiet: true });
+            }}
+            className="flex h-10 shrink-0 items-center gap-2 rounded-md px-2 hover:bg-white/10 disabled:opacity-40"
           >
             {reader.pending ? <Pause size={14} /> : <Play size={14} />}
+            <span className="hidden @min-[380px]/terminal:inline">{reader.pending ? '暂停读取输出' : '继续读取输出'}</span>
           </button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
                 aria-label="更多会话操作"
-                className="grid size-6 shrink-0 place-items-center rounded-md text-[color:var(--media-muted)] hover:bg-white/10 hover:text-[color:var(--media-foreground)]"
+                className="grid size-9 shrink-0 place-items-center rounded-md hover:bg-white/10"
               >
                 <MoreHorizontal size={15} />
               </button>
@@ -402,8 +387,18 @@ export function TerminalPage({ services, instance }: { services: TerminalService
           </div>
         )}
 
-        <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 bg-white/[0.03] px-3.5 py-2 text-[12px] text-[color:var(--media-muted)]">
-          <span>{session ? inputText[snapshot.inputState] : '选择档案并打开新会话'}</span>
+        {!session && <p className="px-6 pb-5 text-sm text-white/75">{profilesError || '选择档案并打开新会话'}</p>}
+      </div>
+      <div className="flex min-h-[56px] shrink-0 items-center justify-between text-sm font-medium">
+        <button type="button" className="flex h-10 items-center gap-2" aria-expanded={drawer === 'history'} onClick={() => setDrawer(drawer === 'history' ? null : 'history')}>
+          会话记录 <ChevronDown className={drawer === 'history' ? 'rotate-180' : ''} size={16} />
+        </button>
+        <button type="button" className="flex h-10 items-center gap-2" aria-expanded={drawer === 'keys'} onClick={() => setDrawer(drawer === 'keys' ? null : 'keys')}>
+          快捷键 <ChevronDown className={drawer === 'keys' ? 'rotate-180' : ''} size={16} />
+        </button>
+      </div>
+      <div hidden={drawer !== 'keys'}>
+        <div className="flex flex-wrap items-center gap-3 border-t border-border py-3 text-sm text-muted-foreground">
           <span>
             点击终端输入 · Tab 补全 · ↑↓ 历史 · Ctrl+C 中断 · Ctrl+Shift+C 复制 · 浏览器粘贴 /
             Ctrl+Shift+V
@@ -417,12 +412,10 @@ export function TerminalPage({ services, instance }: { services: TerminalService
             聚焦终端
           </button>
         </div>
-        <p className="shrink-0 border-t border-white/10 px-3.5 py-2 text-xs text-[color:var(--media-muted)]">
-          切换功能页可继续保留；停用插件或关闭本工作区实例时，将按已确认归属尝试释放会话。
-        </p>
       </div>
-
-      <TerminalHistory terminal={terminal} records={snapshot.records} currentId={session?.id} />
+      <div hidden={drawer !== 'history'}>
+        <TerminalHistory terminal={terminal} records={snapshot.records} currentId={session?.id} />
+      </div>
 
       {raw && session && (
         <div className="flex max-h-64 shrink-0 flex-col gap-2 overflow-auto rounded-xl border border-[color:var(--hairline)] bg-[color:var(--card)] p-3">

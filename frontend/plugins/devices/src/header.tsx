@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { Dispose, HostContext } from '@deviceforge/plugin-sdk';
 import {
@@ -8,10 +8,11 @@ import {
 import { deviceIdentity } from './contracts.ts';
 import { createDeviceHeader } from './header-model.ts';
 import type { DeviceHeaderModel } from './header-model.ts';
-import { DeviceHeaderPreview, DeviceHeaderRow, HeaderBadge, HeaderIcon, headerRows, stateDot } from './header-presentation.tsx';
+import { DeviceHeaderPreview, DeviceHeaderRow, HeaderIcon, headerRows, stateDot } from './header-presentation.tsx';
 import type { HeaderPreview, HeaderRow } from './header-presentation.tsx';
+import type { WorkbenchControls } from './workbench-controls.ts';
 
-/** 还原原顶栏设备胶囊；设备选择和发现只通过所属插件的公开模型。 */
+/** 顶栏选择与发现设备，工作台使用独立的切换面板。 */
 export function DeviceHeader({ model }: { readonly model: DeviceHeaderModel }) {
   const { Button } = hostUi();
   const state = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
@@ -37,26 +38,29 @@ export function DeviceHeader({ model }: { readonly model: DeviceHeaderModel }) {
   return <div data-slot="device-context" className="inline-flex h-full min-w-0 max-w-full items-center">
     <DropdownMenu open={open} onOpenChange={(next) => { setOpen(next); if (!next) setPreview(null); }}>
       <DropdownMenuTrigger asChild><button type="button" aria-label="选择当前设备"
-        className={`group inline-flex h-[26px] min-w-0 max-w-full items-center gap-1.5 rounded-full border bg-surface-sunken px-2.5 text-[12.5px] text-body outline-none hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary/55 data-[state=open]:border-hairline-strong data-[state=open]:bg-card ${current ? 'border-transparent' : 'border-dashed border-hairline-strong font-medium'}`}>
-        {current && <HeaderBadge row={current} small />}
+        className="group inline-flex h-[38px] min-w-0 max-w-full items-center gap-2 rounded-full bg-studio-action-soft px-3.5 text-[14px] text-ink outline-none hover:bg-studio-selected focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-studio-selected">
+        <HeaderIcon name="phone" className="size-[18px] shrink-0" />
         <span className="min-w-0 truncate font-semibold text-ink">{current ? current.device.model ?? current.device.reference.localId : '选择设备'}</span>
         {current && <span aria-hidden="true" className={`size-[5px] shrink-0 rounded-full ${stateDot(current.device.state)}`} />}
-        <HeaderIcon name="down" className="size-2.5 shrink-0 text-faint transition-transform group-data-[state=open]:rotate-180" />
+        <HeaderIcon name="down" className="size-4 shrink-0 text-faint transition-transform group-data-[state=open]:rotate-180" />
       </button></DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={8} collisionPadding={12}
-        className="flex w-[372px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[14px] border border-hairline bg-card p-0 shadow-pop">
-        <div className="flex h-[46px] shrink-0 items-center justify-between gap-3 border-b border-hairline px-4">
-          <span className="text-[11px] font-semibold tracking-[0.02em] text-faint">切换设备</span>
-          <span className="font-mono text-[11px] text-ghost">{rows.length} 台{rows.length > 0 ? ` · ${online.length} 在线` : ''}</span>
+        className="flex w-[340px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-hairline bg-card p-0 shadow-pop">
+        <div className="flex h-12 shrink-0 items-center justify-between gap-3 px-5">
+          <span className="text-[15px] font-semibold text-ink">切换设备</span>
+          <span className="flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
+            <span className={`size-1.5 rounded-full ${online.length ? 'bg-success' : 'bg-ghost'}`} />
+            {rows.length} 台{rows.length > 0 ? ` · ${online.length} 在线` : ''}
+          </span>
         </div>
         {rows.length === 0 ? <div className="flex flex-col items-center gap-2 px-6 py-5 text-center">
           <span className="grid size-10 place-items-center rounded-full bg-surface-sunken text-faint"><HeaderIcon name="phone" className="size-[18px]" /></span>
           <strong className="text-[13px] font-semibold text-ink">尚未发现设备</strong>
           <p className="max-w-[240px] text-[11.5px] leading-relaxed text-faint">连接设备后点下方「发现设备」，或直接在设备页输入连接地址。</p>
           <Button size="sm" asChild className="mt-1 min-w-28"><a href="#/devices" onClick={() => setOpen(false)}>去设备页</a></Button>
-        </div> : <div className="min-h-0 flex-1 overflow-y-auto py-1" onScroll={() => setPreview(null)}>
+        </div> : <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2" onScroll={() => setPreview(null)}>
           <DropdownMenuRadioGroup value={selectedKey} onValueChange={choose}>
-            {online.length > 0 && <DropdownMenuGroup><DropdownMenuLabel className="px-4 pb-1 pt-1.5 text-[11px] font-medium text-ghost">在线</DropdownMenuLabel>{online.map(renderRow)}</DropdownMenuGroup>}
+            {online.length > 0 && <DropdownMenuGroup><DropdownMenuLabel className="sr-only">在线</DropdownMenuLabel>{online.map(renderRow)}</DropdownMenuGroup>}
             {rest.length > 0 && <DropdownMenuGroup><DropdownMenuSeparator className="mx-4 my-1.5 h-px bg-hairline" />
               <DropdownMenuLabel className="px-4 pb-1 pt-1.5 text-[11px] font-medium text-ghost">离线与待授权</DropdownMenuLabel>{rest.map(renderRow)}</DropdownMenuGroup>}
           </DropdownMenuRadioGroup>
@@ -67,14 +71,14 @@ export function DeviceHeader({ model }: { readonly model: DeviceHeaderModel }) {
           {state.feedback.logId && <p className="select-all break-all font-mono text-[10px] text-faint">日志 {state.feedback.logId}</p>}
           {state.feedback.details.map((failure) => <p key={failure.provider} className="break-words text-warning">{failure.provider}：{failure.message}{failure.logId ? ` · ${failure.logId}` : ''}</p>)}
         </div>}
-        <div className="flex shrink-0 flex-wrap items-center gap-0.5 border-t border-hairline p-1">
-          <DropdownMenuItem disabled={state.pending} className="gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-primary data-[disabled]:text-ghost"
+        <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-hairline p-2">
+          <DropdownMenuItem disabled={state.pending} className="h-9 cursor-pointer gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-ink data-[disabled]:text-ghost"
             onSelect={(event) => { event.preventDefault(); void model.discover(); }}>
-            <HeaderIcon name="refresh" className={`size-3 ${state.pending ? 'animate-spin' : ''}`} />发现设备
+            <HeaderIcon name="refresh" className={`size-4 ${state.pending ? 'animate-spin' : ''}`} />发现设备
           </DropdownMenuItem>
           {state.pending && <DropdownMenuItem className="rounded-md px-2.5 py-1.5 text-[11.5px] text-faint" onSelect={(event) => { event.preventDefault(); model.cancel(); }}>取消等待</DropdownMenuItem>}
-          {current && <DropdownMenuItem className="rounded-md px-2.5 py-1.5 text-[11.5px] text-faint" onSelect={() => { model.select(null); }}>清除选择</DropdownMenuItem>}
-          <DropdownMenuItem asChild className="ml-auto gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-primary"><a href="#/devices" onClick={() => setOpen(false)}>在设备页里选择<HeaderIcon name="right" /></a></DropdownMenuItem>
+          {current && <DropdownMenuItem className="h-9 cursor-pointer rounded-lg px-2 text-[13px] text-muted-foreground" onSelect={() => { model.select(null); }}>清除选择</DropdownMenuItem>}
+          <DropdownMenuItem asChild className="ml-auto h-9 cursor-pointer gap-1 rounded-lg px-2 text-[13px] font-medium text-ink"><a href="#/devices" onClick={() => setOpen(false)}>设备页<HeaderIcon name="right" className="size-4" /></a></DropdownMenuItem>
         </div>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -82,11 +86,57 @@ export function DeviceHeader({ model }: { readonly model: DeviceHeaderModel }) {
   </div>;
 }
 
-export function mountDeviceHeader(target: HTMLElement, context: HostContext): Dispose {
+function ConnectedHeader({ controls, model }: { readonly controls: WorkbenchControls; readonly model: DeviceHeaderModel }) {
+  const header = useSyncExternalStore(controls.subscribe, controls.snapshot, controls.snapshot);
+  if (!header) return <DeviceHeader model={model} />;
+  const { actions } = header;
+  if (!actions) return null;
+  return <div data-slot="device-context" className="flex flex-wrap items-center gap-2">
+    <button type="button" aria-expanded={actions.initial ? undefined : actions.expanded} aria-label={actions.initial ? '选择设备' : actions.expanded ? '收起设备选择' : '切换设备'}
+      onClick={(event) => actions.toggle(event.currentTarget)}
+      className="group flex h-[38px] items-center justify-center gap-2.5 rounded-full bg-studio-action-soft px-3.5 text-[14px] font-medium text-studio-black hover:bg-studio-selected focus-visible:outline-primary aria-expanded:bg-studio-selected">
+      <HeaderIcon name="phone" className="size-5" />{actions.initial ? '选择设备' : '切换设备'}
+      {!actions.initial && <HeaderIcon name="down" className="size-[18px] transition-transform duration-[180ms] group-aria-expanded:rotate-180 motion-reduce:transition-none" />}
+    </button>
+  </div>;
+}
+
+function ConnectDevice({ controls }: { readonly controls: WorkbenchControls }) {
+  const actions = useSyncExternalStore(controls.subscribe, controls.snapshot, controls.snapshot)?.actions;
+  if (!actions) return null;
+  return <button type="button" title="连接设备" aria-label="连接设备" onClick={actions.connect} className="grid h-10 w-[46px] place-items-center rounded-[10px] bg-studio-black text-studio-white hover:bg-studio-divider focus-visible:outline-primary">
+    <HeaderIcon name="connect" className="size-5" />
+  </button>;
+}
+
+function DiscoverDevices({ model, controls }: { readonly model: DeviceHeaderModel; readonly controls: WorkbenchControls }) {
+  const state = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
+  const [notice, setNotice] = useState('');
+  const label = state.pending ? '取消等待设备发现' : '重新发现设备';
+  const discover = async () => {
+    if (model.snapshot().pending) { model.cancel(); return; }
+    setNotice('');
+    await model.discover();
+    const feedback = model.snapshot().feedback;
+    if (!feedback) return;
+    if (!await controls.message(feedback.outcome === 'completed' ? 'success' : 'error', feedback.message)) setNotice(feedback.message);
+  };
+  useEffect(() => controls.registerDiscovery(discover), [controls, model]);
+  return <div className="flex items-center gap-1">
+    <button type="button" title={label} aria-label={label} onClick={discover} className="grid size-10 place-items-center rounded-lg hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring">
+      <HeaderIcon name="refresh" className={`size-[18px] ${state.pending ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+    </button>
+    {notice && <span role="status" className="max-w-44 text-xs">{notice}</span>}
+  </div>;
+}
+
+export function mountDeviceHeader(target: HTMLElement, context: HostContext, controls?: WorkbenchControls, placement: 'context' | 'tools' | 'primary' = 'context'): Dispose {
+  if (placement === 'primary' && controls) return hostUi().mountReact(target, <ConnectDevice controls={controls} />);
   const model = createDeviceHeader(context);
   const releaseModel = context.onDispose(model.dispose);
   let releaseUi: Dispose;
-  try { releaseUi = hostUi().mountReact(target, <DeviceHeader model={model} />); }
+  try { releaseUi = hostUi().mountReact(target, controls && placement === 'tools' ? <DiscoverDevices controls={controls} model={model} />
+    : controls ? <ConnectedHeader controls={controls} model={model} /> : <DeviceHeader model={model} />); }
   catch (error) { void releaseModel(); throw error; }
   let released = false;
   return async () => {

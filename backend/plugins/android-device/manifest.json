@@ -1,6 +1,6 @@
 {
   "id": "android-device",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "protocol_version": 4,
   "args": [],
   "performance": {
@@ -83,6 +83,14 @@
         "execution_timeout_ms": 30000
       },
       {
+        "id": "app.recents",
+        "version": 1,
+        "operation": "app.recents",
+        "scope": "device",
+        "access": "read",
+        "execution_timeout_ms": 30000
+      },
+      {
         "id": "app.start",
         "version": 1,
         "operation": "app.start",
@@ -94,6 +102,30 @@
         "id": "app.stop",
         "version": 1,
         "operation": "app.stop",
+        "scope": "device",
+        "access": "write",
+        "execution_timeout_ms": 30000
+      },
+      {
+        "id": "app.reset",
+        "version": 1,
+        "operation": "app.reset",
+        "scope": "device",
+        "access": "write",
+        "execution_timeout_ms": 30000
+      },
+      {
+        "id": "logcat",
+        "version": 1,
+        "operation": "logcat",
+        "scope": "device",
+        "access": "read",
+        "execution_timeout_ms": 30000
+      },
+      {
+        "id": "wifi",
+        "version": 1,
+        "operation": "wifi",
         "scope": "device",
         "access": "write",
         "execution_timeout_ms": 30000
@@ -427,7 +459,54 @@
           "input": {
             "type": "object",
             "additionalProperties": false,
-            "properties": {},
+            "properties": {
+              "launcher": {
+                "type": "boolean",
+                "description": "仅列出当前用户可启动的应用，附带名称和 WebP 图标"
+              }
+            },
+            "required": []
+          }
+        },
+        "required": [
+          "device_id",
+          "input"
+        ]
+      }
+    },
+    {
+      "name": "app.recents",
+      "title": "读取当前用户最近应用",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^-]",
+            "not": {
+              "anyOf": [
+                {
+                  "pattern": "^\\s*$"
+                },
+                {
+                  "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+                }
+              ]
+            },
+            "description": "保留原文；运行时另校最多200个UTF-8字节"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "known": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
             "required": []
           }
         },
@@ -520,6 +599,132 @@
             },
             "required": [
               "package"
+            ]
+          }
+        },
+        "required": [
+          "device_id",
+          "input"
+        ]
+      }
+    },
+    {
+      "name": "app.reset",
+      "title": "重置Android应用数据",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^-]",
+            "not": {
+              "anyOf": [
+                {
+                  "pattern": "^\\s*$"
+                },
+                {
+                  "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+                }
+              ]
+            },
+            "description": "保留原文；运行时另校最多200个UTF-8字节，不以ASCII字符集收紧"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "package": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 200,
+                "pattern": "^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+$"
+              }
+            },
+            "required": [
+              "package"
+            ]
+          }
+        },
+        "required": [
+          "device_id",
+          "input"
+        ]
+      }
+    },
+    {
+      "name": "logcat",
+      "title": "导出Android缓存日志",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^-]",
+            "not": {
+              "anyOf": [
+                {
+                  "pattern": "^\\s*$"
+                },
+                {
+                  "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+                }
+              ]
+            },
+            "description": "保留原文；运行时另校最多200个UTF-8字节"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {},
+            "required": []
+          }
+        },
+        "required": [
+          "device_id",
+          "input"
+        ]
+      }
+    },
+    {
+      "name": "wifi",
+      "title": "控制Android Wi-Fi",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^-]",
+            "not": {
+              "anyOf": [
+                {
+                  "pattern": "^\\s*$"
+                },
+                {
+                  "pattern": "[\\u0000-\\u001F\\u007F-\\u009F]"
+                }
+              ]
+            },
+            "description": "保留原文；运行时另校最多200个UTF-8字节"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "enabled"
             ]
           }
         },

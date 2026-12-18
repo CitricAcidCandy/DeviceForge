@@ -4,11 +4,16 @@ import { HostError } from '../src/plugin-sdk/index.ts';
 import type { Dispose, HostContext, UiAccess, WorkspaceMount } from '../src/plugin-sdk/index.ts';
 import { createWorkspaceRegistry } from '../src/plugins/workspace/index.ts';
 import { createMountPool } from '../plugins/default-shell/src/mount-pool.ts';
-import { createShellController } from '../plugins/default-shell/src/controller.ts';
+import { createShellController, normalizeRoute } from '../plugins/default-shell/src/controller.ts';
 import { dom } from './dom-fixtures.ts';
 import { deferred } from './fixtures.ts';
 
 const forever = () => new Promise<never>(() => undefined);
+
+test('市场依赖深链只按路径匹配页面，参数留给市场处理', () => {
+  assert.equal(normalizeRoute('#/marketplace?dependencies=mirroring'), '/marketplace');
+  assert.equal(normalizeRoute('#/devices/?share=example'), '/devices');
+});
 const mount: WorkspaceMount = async () => () => {};
 function fixture(render?: NonNullable<UiAccess['mount']>) {
   const target = dom(), document = target.ownerDocument;

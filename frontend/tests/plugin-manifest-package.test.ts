@@ -30,7 +30,8 @@ test('清单规则真实 TGZ 在独立工程消费，不要求宿主源码或不
       files.set(name, content);
       await mkdir(dirname(target), { recursive: true }); await writeFile(target, content);
     }
-    assert.equal(files.size, 12);
+    assert.equal(files.size, 13);
+    assert.ok(files.has('contributions.mjs'));
     for (const [name, content] of files) {
       assert.deepEqual(content, await readFile(join(built.root, name)), `归档必须来自当前公开源码：${name}`);
       if (name.endsWith('.mjs') || name.endsWith('.d.ts'))
@@ -62,6 +63,16 @@ test('清单规则真实 TGZ 在独立工程消费，不要求宿主源码或不
     assert.equal(normalized.components[0]?.entrypoints.any.path, 'dist/index.js');
     assert.ok(actual.componentMetadata(normalized, normalized.components[0], normalized.release.dependencies)
       .has('.deviceforge-entry.js'));
+    const sample = actual.normalizeManifest({
+      manifest_version: 1, id: 'guide_sample', version: '1.0.0', name: '贡献预检示例', description: '只验证公开归档',
+      components: [{ kind: 'browser', files: ['entry.js'], entrypoints: { any: { runtime: 'browser', path: 'entry.js' } },
+        contributions: { commands: ['guide_sample.commands.read'], services: ['guide_sample.services.read'] } }],
+    });
+    const generated = actual.componentMetadata(sample, sample.components[0], sample.release.dependencies);
+    assert.deepEqual(JSON.parse(generated.get('.deviceforge-contributions.json')), {
+      schema_version: 1, plugin_id: 'guide_sample',
+      contributions: { commands: ['guide_sample.commands.read'], services: ['guide_sample.services.read'] },
+    });
     assert.match(createHash('sha256').update(bytes).digest('hex'), /^[a-f0-9]{64}$/);
   } finally {
     const checked = resolve(temporary);

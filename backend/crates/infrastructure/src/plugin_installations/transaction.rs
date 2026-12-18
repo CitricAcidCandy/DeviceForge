@@ -1,7 +1,9 @@
 //! 可恢复发布事务；活动文件逐个原子替换，以发布状态记录作为提交点。
+mod migration;
 pub(super) mod successful;
 use super::{FilePluginInstallations, content, paths, prepare::Prepared, repository, storage};
 use apk_domain::{Error, Result, plugin_installations::*};
+pub(super) use migration::rollback_migration;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -30,6 +32,10 @@ struct Journal {
     #[serde(default)]
     target: Option<InstalledRelease>,
     files: BTreeMap<String, Option<Vec<u8>>>,
+    #[serde(default)]
+    previous_owners: Vec<InstalledRelease>,
+    #[serde(default)]
+    migration: bool,
 }
 
 fn active_paths(record: &InstalledRelease) -> Vec<String> {
@@ -48,7 +54,7 @@ fn active_paths(record: &InstalledRelease) -> Vec<String> {
         })
         .collect()
 }
-fn capture(
+pub(super) fn capture(
     root: &Path,
     current: Option<&InstalledRelease>,
     next: Option<&InstalledRelease>,
@@ -129,6 +135,11 @@ fn restore(root: &Path, journal: &Journal) -> Result<()> {
             }
         }
     }
+    for previous in &journal.previous_owners {
+        if previous.id != journal.id {
+            paths::write(&storage::record_path(root, &previous.id), previous)?;
+        }
+    }
     Ok(())
 }
 fn validate_journal(journal: &Journal) -> Result<()> {
@@ -148,6 +159,16 @@ fn validate_journal(journal: &Journal) -> Result<()> {
             return Err(Error::Invalid("事务目标发布身份不符".into()));
         }
     }
+    if journal.previous_owners.len() > 32 {
+        return Err(Error::TooLarge);
+    }
+    let mut owners = std::collections::BTreeSet::new();
+    for owner in &journal.previous_owners {
+        storage::validate_record(owner)?;
+        if !owners.insert(&owner.id) {
+            return Err(Error::Invalid("迁移事务旧归属重复".into()));
+        }
+    }
     if journal.files.len() > 256 {
         return Err(Error::count_limit(
             "安装事务备份文件数量",
@@ -155,13 +176,14 @@ fn validate_journal(journal: &Journal) -> Result<()> {
             256,
         ));
     }
+    migration::validate(journal)?;
     let mut total = 0usize;
     for (relative, bytes) in &journal.files {
         validate_release_path(relative)?;
         let parts: Vec<_> = relative.split('/').collect();
         if parts.len() != 3
             || !["plugins", "browser-plugins"].contains(&parts[0])
-            || !ACTIVE.contains(&parts[2])
+            || (!ACTIVE.contains(&parts[2]) && parts[2] != ".deviceforge-package.json")
         {
             return Err(Error::Invalid("事务恢复路径越界".into()));
         }
@@ -199,6 +221,13 @@ fn block_journal(root: &Path, journal: &Journal, phase: &str, reason: &str) -> R
     if let Some(previous) = &journal.previous {
         record.enabled = previous.enabled;
     }
+    for previous in &journal.previous_owners {
+        if previous.id != journal.id && phase.starts_with("transaction_rollback") {
+            let current =
+                storage::read_optional(root, &previous.id)?.unwrap_or_else(|| previous.clone());
+            storage::block(root, current, phase, reason)?;
+        }
+    }
     storage::block(root, record, phase, reason)?;
     Ok(())
 }
@@ -225,6 +254,7 @@ pub(super) fn retained_records(root: &Path) -> Result<Vec<InstalledRelease>> {
             let journal: Journal = paths::read(&path, JOURNAL_LIMIT)?;
             validate_journal(&journal)?;
             records.extend(journal.previous);
+            records.extend(journal.previous_owners);
         }
     }
     for (count, entry) in fs::read_dir(installations.join("transactions"))
@@ -241,6 +271,7 @@ pub(super) fn retained_records(root: &Path) -> Result<Vec<InstalledRelease>> {
         validate_journal(&journal)?;
         records.extend(journal.previous);
         records.extend(journal.target);
+        records.extend(journal.previous_owners);
     }
     Ok(records)
 }
@@ -263,7 +294,12 @@ pub(super) fn recover(root: &Path) -> Result<()> {
             .as_ref()
             .and_then(|record| record.failure.as_ref())
             .is_some_and(|failure| failure.phase.starts_with("transaction_rollback"));
-        if rollback_blocked
+        let migration_rollback = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("migration-rollback-"));
+        if migration_rollback
+            || rollback_blocked
             || current.as_ref().map(|record| &record.revision) != journal.revision.as_ref()
         {
             if restore(root, &journal).is_err() {
@@ -276,6 +312,21 @@ pub(super) fn recover(root: &Path) -> Result<()> {
                 continue;
             }
         } else if let Some(target) = &journal.target {
+            if journal
+                .previous_owners
+                .iter()
+                .filter(|previous| previous.id != journal.id)
+                .try_for_each(|previous| super::migration::remove_record(root, &previous.id))
+                .is_err()
+            {
+                block_journal(
+                    root,
+                    &journal,
+                    "transaction_cleanup",
+                    "迁移已提交但旧归属清理失败，保留日志隔离恢复",
+                )?;
+                continue;
+            }
             // 提交点已存在时补齐上一版保护，再清除仅由文件事务产生的阻断。
             let snapshot = root
                 .join("installations")
@@ -322,10 +373,52 @@ pub(super) fn recover(root: &Path) -> Result<()> {
 
 pub(super) fn commit(
     store: &FilePluginInstallations,
-    mut prepared: Prepared,
+    prepared: Prepared,
     expected: Option<String>,
 ) -> Result<InstalledRelease> {
+    commit_inner(store, prepared, expected, None, Default::default())
+}
+
+pub(super) fn commit_migration(
+    store: &FilePluginInstallations,
+    prepared: Prepared,
+    plan: MigrationPlan,
+    context: apk_domain::ExecutionContext,
+) -> Result<InstalledRelease> {
+    let expected = plan
+        .sources
+        .iter()
+        .find(|source| {
+            source.kind == MigrationSourceKind::Installation && source.id == prepared.info.id
+        })
+        .map(|source| source.revision.clone());
+    commit_inner(store, prepared, expected, Some(plan), context)
+}
+
+fn commit_inner(
+    store: &FilePluginInstallations,
+    mut prepared: Prepared,
+    expected: Option<String>,
+    migration: Option<MigrationPlan>,
+    context: apk_domain::ExecutionContext,
+) -> Result<InstalledRelease> {
+    let check = || {
+        if context
+            .deadline
+            .is_some_and(|deadline| deadline <= std::time::Instant::now())
+        {
+            return Err(Error::Timeout);
+        }
+        Ok(())
+    };
+    let repository_check = || check().map_err(|_| deviceforge_tool_repository::Error::Timeout);
+    check()?;
     let _keep_stage = &prepared.stage;
+    let previous_owners = if let Some(plan) = &migration {
+        super::migration::check(store, &prepared.info, plan)?
+    } else {
+        Vec::new()
+    };
     let current = storage::optional(store, &prepared.info.id)?;
     if current
         .as_ref()
@@ -334,6 +427,9 @@ pub(super) fn commit(
         return Err(Error::Conflict("恢复受阻的发布不能更新".into()));
     }
     prepared.info.enabled = current.as_ref().is_none_or(|record| record.enabled);
+    if let Some(plan) = &migration {
+        prepared.info.enabled = plan.enabled;
+    }
     if current.as_ref().map(|record| record.revision.as_str()) != expected.as_deref() {
         return Err(Error::Conflict("安装修订已变化，未覆盖旧发布".into()));
     }
@@ -360,6 +456,7 @@ pub(super) fn commit(
     for component in &prepared.info.components {
         if releases.iter().any(|release| {
             release.id != prepared.info.id
+                && !previous_owners.iter().any(|owner| owner.id == release.id)
                 && release
                     .components
                     .iter()
@@ -368,7 +465,10 @@ pub(super) fn commit(
             return Err(Error::Conflict("组件已由另一发布管理".into()));
         }
         let root = storage::component_root(&store.root, component.kind, &component.id);
-        if root.join("manifest.json").exists() && !root.join("installation.json").exists() {
+        if migration.is_none()
+            && root.join("manifest.json").exists()
+            && !root.join("installation.json").exists()
+        {
             return Err(Error::Conflict("组件目录已有非托管部署".into()));
         }
     }
@@ -376,6 +476,7 @@ pub(super) fn commit(
     let writer = repository.write().map_err(repository::error)?;
     repository::sync(store, &writer, std::slice::from_ref(&prepared.info))?;
     for tool in &prepared.tools {
+        check()?;
         let key = repository
             .key_for_entry(&tool.destination.join("__entry__"))
             .map_err(repository::error)?;
@@ -384,16 +485,17 @@ pub(super) fn commit(
         fs::rename(&tool.staged, &payload)
             .map_err(|_| Error::Storage("共享工具暂存移交失败".into()))?;
         writer
-            .publish(&key, &payload, &|| Ok(()))
+            .publish(&key, &payload, &repository_check)
             .map_err(repository::error)?;
     }
     // 准备与提交之间复用内容可能变化；提交点前在同一写锁下重新验证所有工具。
     for tool in &prepared.info.tools {
         writer
-            .verify(&repository::key(tool), &|| Ok(()))
+            .verify(&repository::key(tool), &repository_check)
             .map_err(repository::error)?;
     }
     for identity in &prepared.identities {
+        check()?;
         let relative = format!(
             "installations/identities/{}/{}/{}",
             identity.kind, identity.id, identity.version
@@ -417,6 +519,7 @@ pub(super) fn commit(
         }
     }
     for component in &prepared.components {
+        check()?;
         let parent = if component.info.kind == apk_domain::plugin_packages::PackageKind::Server {
             "plugins"
         } else {
@@ -426,10 +529,16 @@ pub(super) fn commit(
         let revisions = paths::create_directory(&store.root, &relative)?;
         let destination = revisions.join(&prepared.info.revision);
         if destination.exists() {
-            content::verify(&destination)?;
+            if context.deadline.is_some() {
+                content::verify_checked(&destination, &check)?;
+            } else {
+                content::verify(&destination)?;
+            }
         } else {
-            fs::rename(&component.staged, &destination)
-                .map_err(|_| Error::Storage("组件版本发布失败".into()))?;
+            crate::atomic_publish::retry("组件版本发布", || {
+                fs::rename(&component.staged, &destination)
+            })
+            .map_err(|_| Error::Storage("组件版本发布失败".into()))?;
         }
     }
     paths::write(
@@ -446,13 +555,21 @@ pub(super) fn commit(
             &serde_json::json!({"format_version":1,"base_url":base}),
         )?;
     }
+    let mut files = capture(&store.root, current.as_ref(), Some(&prepared.info))?;
+    if migration.is_some() {
+        migration::capture_metadata(&store.root, &prepared.info, &mut files)?;
+    }
     let journal = Journal {
         id: prepared.info.id.clone(),
         revision: Some(prepared.info.revision.clone()),
         previous: current.clone(),
         target: Some(prepared.info.clone()),
-        files: capture(&store.root, current.as_ref(), Some(&prepared.info))?,
+        files,
+        previous_owners,
+        migration: migration.is_some(),
     };
+    validate_journal(&journal)?;
+    check()?;
     let journal_path = journal_path(&store.root);
     paths::write_bounded(&journal_path, &journal, JOURNAL_LIMIT)?;
     let outcome = (|| {
@@ -467,6 +584,7 @@ pub(super) fn commit(
             }
         }
         for component in &prepared.components {
+            check()?;
             let root =
                 storage::component_root(&store.root, component.info.kind, &component.info.id);
             let version = root.join("revisions").join(&prepared.info.revision);
@@ -474,12 +592,28 @@ pub(super) fn commit(
                 if ["dependencies.json", ".deviceforge-runtime.json"].contains(&name)
                     && !version.join(name).exists()
                 {
+                    if migration.is_some() && root.join(name).exists() {
+                        paths::file(&root.join(name))?;
+                        fs::remove_file(root.join(name))
+                            .map_err(|_| Error::Storage("旧组件活动声明撤销失败".into()))?;
+                    }
                     continue;
                 }
                 let bytes = fs::read(paths::existing(&version, name)?)
                     .map_err(|_| Error::Storage("组件活动视图读取失败".into()))?;
                 paths::write_bytes(&root.join(name), &bytes)?;
             }
+            if migration.is_some() {
+                let metadata = root.join(".deviceforge-package.json");
+                if metadata.exists() {
+                    paths::file(&metadata)?;
+                    fs::remove_file(metadata)
+                        .map_err(|_| Error::Storage("旧单组件元数据撤销失败".into()))?;
+                }
+            }
+        }
+        for previous in &journal.previous_owners {
+            super::migration::remove_record(&store.root, &previous.id)?;
         }
         paths::write(
             &storage::record_path(&store.root, &prepared.info.id),
@@ -596,6 +730,8 @@ pub(super) fn delete(store: &FilePluginInstallations, record: &InstalledRelease)
         previous: Some(record.clone()),
         target: None,
         files: capture(&store.root, Some(record), None)?,
+        previous_owners: Vec::new(),
+        migration: false,
     };
     let path = journal_path(&store.root);
     paths::write_bounded(&path, &journal, JOURNAL_LIMIT)?;
@@ -658,6 +794,11 @@ pub(super) fn restore_previous(
         .join(format!("previous-{id}.json"));
     let journal: Journal = paths::read(&path, JOURNAL_LIMIT)?;
     validate_journal(&journal)?;
+    if journal.migration {
+        return Err(Error::Conflict(
+            "共同迁移不能按单一发布恢复，请使用整组迁移回滚".into(),
+        ));
+    }
     let previous = journal
         .previous
         .as_ref()
@@ -674,6 +815,8 @@ pub(super) fn restore_previous(
         previous: Some(current.clone()),
         target: Some(previous.clone()),
         files: capture(&store.root, Some(&current), Some(&previous))?,
+        previous_owners: Vec::new(),
+        migration: false,
     };
     let recovery_path = journal_path(&store.root);
     paths::write_bounded(&recovery_path, &reversal, JOURNAL_LIMIT)?;

@@ -3,11 +3,12 @@ import type { JobDto, JobEventDto } from '../src/services/api/index.ts';
 
 export function dependency(overrides: Partial<PluginDependency> = {}): PluginDependency {
   return { id: 'adb', name: 'ADB 工具', version_requirement: '>=1.0.0', required: true,
-    status: 'missing', source: null, version: null, installable: true, message: null, ...overrides };
+    status: 'missing', source: null, version: null, policy: 'auto',
+    has_user_override: false, using_user_override: false, installable: true, message: null, ...overrides };
 }
 export function dependenciesView(overrides: Partial<PluginDependenciesView> = {}): PluginDependenciesView {
   return { target: { kind: 'release', id: 'example' }, revision: 'revision-1',
-    dependencies: [dependency()], ready: false, ...overrides };
+    dependencies: [dependency()], ready: false, repair_plan: { issues: [], actions: [] }, ...overrides };
 }
 export function noBrowserDependencies(): PluginDependenciesView {
   return dependenciesView({ target: { kind: 'browser', id: 'example' }, dependencies: [], ready: true });

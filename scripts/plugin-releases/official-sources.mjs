@@ -9,7 +9,61 @@ export const windowsCompanions = {
   },
 };
 
+const videoTools = {
+  url: 'https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip',
+  platform: 'win32-x64',
+  version: '7.1.1',
+  format: 'zip',
+  sha256: '04861d3339c5ebe38b56c19a15cf2c0cc97f5de4fa8910e4d47e5e6404e4a2d4',
+  size: 92234348
+};
+const legacyServer = {
+  url: 'https://github.com/Genymobile/scrcpy/releases/download/v3.3.1/scrcpy-server-v3.3.1',
+  platform: 'win32-x64',
+  version: '3.3.1',
+  format: 'file',
+  sha256: 'a0f70b20aa4998fbf658c94118cd6c8dab6abbb0647a3bdab344d70bc1ebcbb8',
+  size: 90788,
+  entries: {
+    server: 'payload'
+  }
+};
 const verified = {
+  bundletool: {
+    url: 'https://github.com/google/bundletool/releases/download/1.3.0/bundletool-all-1.3.0.jar',
+    platform: 'win32-x64',
+    version: '1.3.0',
+    format: 'file',
+    sha256: 'b2ad86d5ee298e9b64dd5955243fee584124434eedbe3c6401607b5ebb4e2dc5',
+    size: 24788267,
+    entries: {
+      jar: 'payload'
+    }
+  },
+  apktool: {
+    url: 'https://github.com/iBotPeaches/Apktool/releases/download/v2.9.0/apktool_2.9.0.jar',
+    platform: 'win32-x64',
+    version: '2.9.0',
+    format: 'file',
+    sha256: 'e5ecf759297b845be64a3a5145ccc372db905b15a801a22ea1c91ee03c4c7a65',
+    size: 23256540,
+    entries: {
+      jar: 'payload'
+    }
+  },
+  ffmpeg: { ...videoTools, entries: { ffmpeg: 'ffmpeg-7.1.1-essentials_build/bin/ffmpeg.exe' } },
+  ffprobe: { ...videoTools, entries: { ffprobe: 'ffmpeg-7.1.1-essentials_build/bin/ffprobe.exe' } },
+  adb: {
+    url: 'https://dl.google.com/android/repository/platform-tools_r36.0.0-win.zip',
+    platform: 'win32-x64', version: '36.0.0', format: 'zip',
+    sha256: '12c2841f354e92a0eb2fd7bf6f0f9bf8538abce7bd6b060ac8349d6f6a61107c',
+    size: 7138784,
+    entries: {
+      adb: 'platform-tools/adb.exe',
+      adb_win_api: 'platform-tools/AdbWinApi.dll',
+      adb_win_usb_api: 'platform-tools/AdbWinUsbApi.dll',
+    },
+  },
   // 三项原包 URL 与下载身份来自 official-tools/download-report-1792668991093.json。
   node: {
     url: 'https://nodejs.org/dist/v24.14.0/node-v24.14.0-win-x64.zip',
@@ -41,6 +95,13 @@ const verified = {
   },
 };
 
-export function verifiedOfficialSources(id) {
-  return verified[id] ? [{ kind: 'official', ...structuredClone(verified[id]) }] : [];
+verified['scrcpy-server'] = {
+  ...verified.scrcpy,
+  entries: { server: 'scrcpy-win64-v3.3.4/scrcpy-server' },
+};
+
+export function verifiedOfficialSources(id, requirement) {
+  if (id === 'scrcpy-server' && requirement === '=3.3.1')
+    return [{ kind: 'official', ...structuredClone(legacyServer) }];
+  return Object.hasOwn(verified, id) ? [{ kind: 'official', ...structuredClone(verified[id]) }] : [];
 }

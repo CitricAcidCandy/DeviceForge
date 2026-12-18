@@ -1,5 +1,11 @@
 # 共享 UI 入口生成与测试串行
 
+## 2026-12-16 生产宿主兼容独立插件的 JSX 调用
+
+完整包 0.1.4 的默认工作区组件调用 `react/jsx-dev-runtime` 的 `jsxDEV`，但生产版 React 将它导出为 `undefined`。这是宿主与独立插件构建模式不一致导致的挂载错误，与随附插件缺少工具依赖、配置或启动信息顺序无关。
+
+`src/app/public-ui.ts` 在原生 `jsxDEV` 可用时保留原模块，否则按静态子节点标志转给宿主的 `jsxs` 或 `jsx`，保留元素类型、属性和键。`deviceforge-host` 与 `react/jsx-dev-runtime` 两个入口使用同一函数，不引入另一份 React。已装插件无需为此重新安装；运行时需使用包含本修复的新宿主。
+
 日期：2026-10-27。范围：共享 UI 契约、浏览器 ESM 入口与测试调度，不改变产品界面、插件管理器或后端。
 
 ## 契约与职责
@@ -67,4 +73,4 @@ node scripts/generate-public-ui.ts --check
 }
 ```
 
-将只读产物检查纳入 check；dev/build 已由 Vite 自动生成，无需重复添加前置生成。若需要从 SDK 总入口显式导出 `HostUiComponentProps`、图表类型或表单控制类型，由主代理修改 SDK index；现有 `HostUi` 的 `ComponentProps` 提取已可使用。主代理还需集成 todo/文档索引并在冻结工作区后运行全量门禁及实际生产浏览器 ESM 验收。
+将只读产物检查纳入 check；dev/build 已由 Vite 自动生成，无需重复添加前置生成。若需要从 SDK 总入口显式导出 `HostUiComponentProps`、图表类型或表单控制类型，由主代理修改 SDK index；现有 `HostUi` 的 `ComponentProps` 提取已可使用。

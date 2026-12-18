@@ -108,7 +108,7 @@ AI 开发 DeviceForge 插件前，调用只读工具 `deviceforge.get_plugin_dev
 
 历史记录：2026-10-23 第二版有限收口时，Node 定点测试 4/4 通过，宿主 smoke 仅语法检查通过，当时生产代码与十四篇嵌入文档未修改。该记录不代表第三版或当前构建通过；统一依赖管理的实际证据与未通过项见 `backend/docs/verification/市场插件依赖验收-20261026.md`，不能将 Node 归档验证计为真实 MCP、网页、设备或正式分发通过。
 
-具体通过结果记录于根 `todo.md`；命令存在不表示已经执行。该功能不扩展 MCP Resources、Prompts、在线安装或设备调用权限。
+命令存在不表示已经执行。该功能不扩展 MCP Resources、Prompts、在线安装或设备调用权限。
 
 ## 2026-10-29 开放组合知识接线
 
@@ -143,4 +143,4 @@ AI 开发 DeviceForge 插件前，调用只读工具 `deviceforge.get_plugin_dev
 - 两端 `validation` 仅更新 Debugger 章节，按当前真实代码同步公共 `host.debugger@1` 八个动作、重新连接确认、服务器 operation/service 原 Job、浏览器可选结果、日志双来源和持久分页、报告 `export=none/json/markdown` 与 `{report,artifact}`、冻结快照经 `ui_tree` 续页，以及换代后显式重新选择。实现核对结束时并行后端已向 HTTP/MCP 注入真实日志适配器；运行中发行版和真实联调证据仍未由本轮验证，不再沿用“只有元数据事件／不支持报告产物”的旧说明。
 - 2026-10-28 Node v24.14.0，仅执行示例内四个明确文件：`node --test --test-isolation=none --test-concurrency=1 tests/browser.test.mjs tests/server.test.mjs tests/package.test.mjs tests/debugger-client.test.mjs`，21/21 通过。覆盖可选 debug、独立挂载清理、失败回滚、取消晚到、原 Job 与日志、调试服务／快照续页、真实协议 stdin/stdout、标准 CRC、ZIP 闭包及复制后独立打包。五个自有协议子进程均已确认退出，临时目录已回收。
 - 归档在单元测试临时目录内实际生成并核对；固定交付包可在该独立目录执行 `npm run pack` 生成 `dist/browser.zip`、`dist/server.zip`、`dist/debugger-demo.zip`、`dist/checksums.json`。本轮未执行此固定目录打包命令，不把测试临时归档写成现存发布文件。
-- 保留 `production_acceptance_complete=false`。未追加 Cargo、全仓、浏览器、设备、完整构建或用户服务操作；未改官方面板及 Debugger 宿主实现，未执行指南宿主嵌入／路由验证或真实安装。根 todo 与总体发布记录由主代理集成，本角色遵守独占写集不重复接手。此前维护记录及其他并行更新保留。
+- 保留 `production_acceptance_complete=false`。未追加 Cargo、全仓、浏览器、设备、完整构建或用户服务操作；未改官方面板及 Debugger 宿主实现，未执行指南宿主嵌入／路由验证或真实安装。总体发布记录由主代理集成，本角色遵守独占写集不重复接手。此前维护记录及其他并行更新保留。

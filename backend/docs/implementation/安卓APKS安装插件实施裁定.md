@@ -103,7 +103,7 @@ failure, failed, error, unable, cannot, offline, unauthorized, no devices, incom
 
 拆分优先：APKS 编排放独立 Session 子模块，诊断规则放纯规则模块；不继续把归档、配置和多工具流程塞入现 `Session::run` 或通用路由。公共 `android-package-core`、`tool-process`、`plugin-runtime`、SDK、domain、前端和生成文件保持现合同。Cargo.lock 仅由主代理集成时更新；新增公共库消费不建立宿主反向生产依赖。
 
-后端代理生产写集限定 `plugins/android-device/` 的生产源码、元数据和说明；测试助手独占该插件 `tests/` 与指定模拟/服务夹具。主代理独占宿主撤除、workspace/Cargo.lock、格式化、构建、服务、分发、根 todo 和交接记录。生产写集释放前仅允许本文更新，不能自行 Cargo 或接手其它代理文件。
+后端代理生产写集限定 `plugins/android-device/` 的生产源码、元数据和说明；测试助手独占该插件 `tests/` 与指定模拟/服务夹具。主代理独占宿主撤除、workspace/Cargo.lock、格式化、构建、服务、分发和交接记录。生产写集释放前仅允许本文更新，不能自行 Cargo 或接手其它代理文件。
 
 ## 验证顺序与通过标准
 

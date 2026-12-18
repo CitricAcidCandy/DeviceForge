@@ -114,6 +114,11 @@ export async function completedPluginRelease(directory: string, project: Release
   const payload = delivered[`blobs/${variant.sha256}`];
   if (!payload || payload.length !== variant.size || hash(payload) !== variant.sha256)
     throw new Error('最终 ZIP 的真实组件与资源摘要不匹配');
+  if (JSON.stringify(await readObject(join(directory, 'release.json'))) !== JSON.stringify(release))
+    throw new Error('发布目录清单与最终 ZIP 不一致');
+  const blob = await readFile(join(directory, variant.path));
+  if (blob.length !== variant.size || hash(blob) !== variant.sha256)
+    throw new Error('可发现组件 blob 与最终 ZIP 不一致');
   const closure = await auditBrowserBundle(join(buildRoot, 'dist'));
   const expected = new Map(closure.files.filter((file) => file.name !== 'plugin-build.json')
     .map((file) => [`package/dist/${file.name}`, file.sha256]));
@@ -130,5 +135,8 @@ export async function completedPluginRelease(directory: string, project: Release
     expected.delete(entry.header.name);
   }
   if (expected.size) throw new Error('旧发布组件缺少本次构建资源');
-  return { id: project.id, version: project.version, archive: report.archive, bytes: bytes.length, sha256: report.sha256 };
+  return { id: project.id, version: project.version, archive: report.archive, bytes: bytes.length, sha256: report.sha256,
+    directory, manifest: join(directory, 'release.json'), components: [{ id: packaged.id, version: packaged.version,
+      kind: 'browser', platform: 'any', archive: join(directory, 'components', `${project.id}.tgz`),
+      blob: join(directory, variant.path), path: variant.path, bytes: payload.length, sha256: variant.sha256 }] };
 }

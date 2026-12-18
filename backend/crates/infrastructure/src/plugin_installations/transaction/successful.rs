@@ -57,6 +57,8 @@ fn read(root: &Path, id: &str) -> Result<History> {
             previous: Some(release.clone()),
             target: None,
             files: snapshot.files.clone(),
+            previous_owners: Vec::new(),
+            migration: false,
         })?;
     }
     Ok(history)
@@ -247,6 +249,8 @@ pub(in crate::plugin_installations) fn restore_successful(
         previous: Some(current.clone()),
         target: Some(target.clone()),
         files: capture(&store.root, Some(&current), Some(&target))?,
+        previous_owners: Vec::new(),
+        migration: false,
     };
     let mut files: BTreeMap<_, _> = active_paths(&current)
         .into_iter()
@@ -259,6 +263,8 @@ pub(in crate::plugin_installations) fn restore_successful(
         previous: Some(target.clone()),
         target: None,
         files,
+        previous_owners: Vec::new(),
+        migration: false,
     };
     check(context)?;
     let recovery_path = journal_path(&store.root);

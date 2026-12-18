@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { useAction, useSnapshot } from './hooks.ts';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { errorLogId, useAction, useSnapshot } from './hooks.ts';
 import type { MarketplaceServices } from './services.ts';
 import type { MarketplaceEntry, MarketplaceQuery, MarketplaceSnapshot } from '../model/index.ts';
 import type { PackageMediaType } from './api/index.ts';
@@ -10,12 +10,39 @@ import { isReleaseEntry, marketInstallationSource, ownedInstallationComponents, 
 import { useInstalledMetadata } from './use-installed-metadata.ts';
 import { installationBrowserStatus } from './browser-state.ts';
 
-export function useMarketplace(services: MarketplaceServices, active: boolean, installedTab: boolean) {
+export interface EnabledOperation {
+  readonly phase: 'pending' | 'unknown';
+  readonly previous?: boolean;
+  readonly target?: boolean;
+  readonly checking?: boolean;
+  readonly message?: string;
+  readonly logId?: string | null;
+}
+
+function waitForEnabled<T>(task: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const aborted = () => { signal.removeEventListener('abort', aborted); reject(signal.reason ?? new Error('已停止等待，请检查当前状态。')); };
+    signal.addEventListener('abort', aborted, { once: true });
+    void task.then(resolve, reject).finally(() => signal.removeEventListener('abort', aborted));
+    if (signal.aborted) aborted();
+  });
+}
+
+export function useMarketplace(services: MarketplaceServices, active: boolean, installedTab: boolean, localInstalledSearch = false) {
   const [query, setQuery] = useState<MarketplaceQuery>({ limit: 24 });
   const [catalog, setCatalog] = useState<MarketplaceSnapshot>({ entries: [], total: 0, offset: 0, limit: 24 });
-  const [loading, setLoading] = useState(false), [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true), [error, setError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
   const [cleanupResult, setCleanupResult] = useState<{ readonly data: unknown; readonly logId: string | null; readonly dryRun: boolean } | null>(null);
+  const [enabledOperations, setEnabledOperations] = useState<ReadonlyMap<string, EnabledOperation>>(new Map());
+  const enabledSequences = useRef(new Map<string, number>());
+  const enabledInFlight = useRef(new Map<string, AbortController>());
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; for (const controller of enabledInFlight.current.values()) controller.abort(); };
+  }, []);
+  useEffect(() => { if (!active) for (const controller of enabledInFlight.current.values()) controller.abort(); }, [active]);
   const source = useSyncExternalStore(
     services.marketplace.subscribe, services.marketplace.currentUrl, services.marketplace.currentUrl,
   );
@@ -30,8 +57,10 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
   const installations = state.browser?.installations ?? [], clients = state.browser?.clients ?? [];
   const packages = [...state.serverPackages, ...(state.browser?.packages ?? [])];
   const owned = ownedInstallationComponents(installations);
+  const browseInstalledLocally = installedTab && localInstalledSearch;
   useEffect(() => {
     if (!active) { action.cancel(); return; }
+    if (browseInstalledLocally) { setLoading(false); return; }
     const controller = new AbortController(), signal = AbortSignal.any([controller.signal, services.context.signal]);
     setLoading(true); setError(null);
     setCatalog({ entries: [], total: 0, offset: query.offset ?? 0, limit: query.limit ?? 24 });
@@ -43,7 +72,7 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
       }).finally(() => { if (!signal.aborted) setLoading(false); });
     }, 200);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [services, active, query, source, generation]);
+  }, [services, active, query, source, generation, browseInstalledLocally]);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
@@ -51,6 +80,69 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
     return () => controller.abort();
   }, [services, active, generation]);
   const refresh = () => setGeneration((value) => value + 1);
+  function observedEnabled(key: string): boolean | undefined {
+    const snapshot = services.installed.snapshot();
+    if (!snapshot.browser?.known || snapshot.browser.pending) return undefined;
+    if (key.startsWith('release:')) return snapshot.browser.installations.find((item) => `release:${item.id}` === key)?.enabled;
+    const bundled = snapshot.browser.bundled.find((item) => `bundled:${item.id}` === key);
+    return bundled?.phase === 'loaded' ? true : bundled?.phase === 'disabled' ? false : undefined;
+  }
+  function setEnabled(key: string, previous: boolean, target: boolean, command: (signal: AbortSignal) => Promise<unknown>) {
+    if (action.pending || enabledInFlight.current.has(key) || enabledOperations.get(key)?.phase === 'pending') return;
+    const controller = new AbortController();
+    enabledInFlight.current.set(key, controller);
+    const signal = AbortSignal.any([controller.signal, services.context.signal]);
+    const deadline = setTimeout(() => controller.abort(new Error('启停确认等待超时，请检查当前状态。')), 30_000);
+    const sequence = (enabledSequences.current.get(key) ?? 0) + 1;
+    enabledSequences.current.set(key, sequence);
+    setEnabledOperations((current) => new Map(current).set(key, { phase: 'pending', previous, target }));
+    void (async () => {
+      try {
+        await waitForEnabled(command(signal), signal);
+        await waitForEnabled(services.installed.refreshBrowser(signal), signal);
+        signal.throwIfAborted();
+        if (observedEnabled(key) !== target) throw new Error('启停结果尚未确认，请检查该插件状态。');
+        if (mounted.current && enabledSequences.current.get(key) === sequence)
+          setEnabledOperations((current) => { const next = new Map(current); next.delete(key); return next; });
+      } catch (reason) {
+        if (mounted.current && enabledSequences.current.get(key) === sequence) setEnabledOperations((current) => new Map(current).set(key, {
+          phase: 'unknown', previous, target,
+          message: signal.aborted ? '等待已结束，请检查当前状态。' : reason instanceof Error ? reason.message : '启停结果尚未确认。',
+          logId: errorLogId(reason),
+        }));
+      } finally {
+        clearTimeout(deadline);
+        if (enabledSequences.current.get(key) === sequence) enabledInFlight.current.delete(key);
+      }
+    })();
+  }
+  function checkEnabledState(key: string) {
+    if (action.pending || enabledInFlight.current.has(key)) return;
+    const previous: EnabledOperation = enabledOperations.get(key) ?? { phase: 'unknown' };
+    const controller = new AbortController();
+    enabledInFlight.current.set(key, controller);
+    const signal = AbortSignal.any([controller.signal, services.context.signal]);
+    const deadline = setTimeout(() => controller.abort(new Error('状态检查等待超时。')), 30_000);
+    const sequence = (enabledSequences.current.get(key) ?? 0) + 1;
+    enabledSequences.current.set(key, sequence);
+    setEnabledOperations((current) => new Map(current).set(key, { ...previous, checking: true }));
+    void (async () => {
+      try {
+        await waitForEnabled(services.installed.refreshBrowser(signal), signal);
+        signal.throwIfAborted();
+        if (observedEnabled(key) === undefined) throw new Error('当前启用状态仍未确认，请稍后再次检查。');
+        if (mounted.current && enabledSequences.current.get(key) === sequence)
+          setEnabledOperations((current) => { const next = new Map(current); next.delete(key); return next; });
+      } catch (reason) {
+        if (mounted.current && enabledSequences.current.get(key) === sequence) setEnabledOperations((current) => new Map(current).set(key, {
+          ...previous, checking: false, message: signal.aborted ? '检查已结束，状态仍待确认。' : reason instanceof Error ? reason.message : '当前状态仍未确认。', logId: errorLogId(reason),
+        }));
+      } finally {
+        clearTimeout(deadline);
+        if (enabledSequences.current.get(key) === sequence) enabledInFlight.current.delete(key);
+      }
+    })();
+  }
   function download(entry: MarketplaceEntry) {
     void action.run(async (signal) => {
       if (!entry.resource_id) throw new Error('条目没有资源摘要');
@@ -108,11 +200,11 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
       installed: { version: entry.version }, removable: false, removeDisabled: false,
       entry: {
         metadata_version: 1, id: entry.id, kind: 'plugin' as const, name: entry.title, version: entry.version,
-        summary: entry.error ?? '官方随附能力，按当前偏好启用；停用后仍可从恢复入口重新启用。',
+        summary: entry.summary ?? '',
         description: '', keywords: [], categories: ['function'], applies_to: ['deviceforge'],
         supports_mcp: 'none' as const, supports_agent: false, restart_policy: 'none' as const,
         platforms: [], architectures: [], source: '', sourceName: '官方随附',
-        details: { plugin_kind: 'browser', bundled: true },
+        details: { plugin_kind: 'browser', bundled: true, ...(entry.error ? { bundled_error: entry.error } : {}) },
       },
     }));
   return {
@@ -126,12 +218,20 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
         state.browser?.known && !state.browser.pending ? state.browser.runtime : null);
     },
     cleanupWarnings: state.serverPlugins.filter((entry) => entry.cleanup_failed).map((entry) => entry.id),
-    bundledEnabled: (id: string) => state.browser?.bundled.find((entry) => entry.id === id)?.phase === 'loaded',
+    enabledOperations, checkEnabledState, enabledKnown: state.browser?.known === true,
+    cancelEnabled(key: string) { enabledInFlight.current.get(key)?.abort(); },
+    bundledEnabled: (id: string) => {
+      if (!state.browser?.known) return undefined;
+      const phase = state.browser?.bundled.find((entry) => entry.id === id)?.phase;
+      return phase === 'loaded' ? true : phase === 'disabled' ? false : undefined;
+    },
     setBundledEnabled(id: string, enabled: boolean) {
-      void action.run(async (signal) => {
-        await services.management.request({ action: 'setEnabled', source: 'bundled', id, enabled }, signal);
-        await services.installed.refresh(signal);
-      });
+      if (!state.browser?.known) return;
+      const phase = state.browser?.bundled.find((entry) => entry.id === id)?.phase;
+      const previous = phase === 'loaded' ? true : phase === 'disabled' ? false : undefined;
+      if (previous === undefined) return;
+      setEnabled(`bundled:${id}`, previous, enabled, (signal) =>
+        services.management.request({ action: 'setEnabled', source: 'bundled', id, enabled }, signal));
     },
     action, download, install,
     remove(kind: 'server' | 'browser', id: string) {
@@ -141,7 +241,10 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
       void action.run(async (signal) => { await services.installations.uninstall(id, revision, signal); await services.installed.refresh(signal); });
     },
     setInstallationEnabled(id: string, revision: string, enabled: boolean) {
-      void action.run(async (signal) => { await services.installations.setEnabled(id, revision, enabled, signal); await services.installed.refresh(signal); });
+      if (!state.browser?.known) return;
+      const current = installations.find((item) => item.id === id && item.revision === revision);
+      if (!current) return;
+      setEnabled(`release:${id}`, current.enabled, enabled, (signal) => services.installations.setEnabled(id, revision, enabled, signal));
     },
     retryInstallationBrowser(id: string, revision: string) {
       void action.run(async (signal) => { await services.installations.retryBrowser(id, revision, signal); await services.installed.refresh(signal); });

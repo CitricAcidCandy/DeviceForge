@@ -21,4 +21,9 @@ export interface SampleBoardProps {
   readonly onSelect: (index: number) => void;
   readonly frameNote: string;
   readonly stackNote: string;
+  readonly session?: {
+    readonly running: boolean;
+    readonly following: boolean;
+    readonly follow: () => void;
+  };
 }

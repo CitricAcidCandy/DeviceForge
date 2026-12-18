@@ -10,6 +10,17 @@ pub(super) fn contribute(document: &mut Value) {
         ("DependencyTargetKind", schema::<DependencyTargetKind>()),
         ("DependencyChange", schema::<DependencyChange>()),
         ("DependencyRequest", schema::<DependencyRequest>()),
+        ("DependencyRepairChange", schema::<DependencyRepairChange>()),
+        ("DependencyRepairRequest", schema::<DependencyRepairRequest>()),
+        ("DependencyRepairPlan", schema::<DependencyRepairPlan>()),
+        ("DependencyRepairAction", schema::<DependencyRepairAction>()),
+        (
+            "DependencyRepairActionKind",
+            schema::<DependencyRepairActionKind>(),
+        ),
+        ("DependencyIssueView", schema::<DependencyIssueView>()),
+        ("DependencyIssueCode", schema::<DependencyIssueCode>()),
+        ("DependencyPolicy", schema::<DependencyPolicy>()),
         ("DependencyView", schema::<DependencyView>()),
         ("DependencyStatus", schema::<DependencyStatus>()),
         ("DependencyOrigin", schema::<DependencyOrigin>()),
@@ -28,12 +39,13 @@ pub(super) fn contribute(document: &mut Value) {
     );
     unavailable(&mut query);
     document["paths"][path] = json!({"parameters":parameters.clone(),"get":v2_endpoint(query)});
-    for (action, summary) in [
-        ("scan", "提交依赖检测与自动配置任务"),
-        ("install", "提交缺失依赖安装与自动配置任务"),
+    for (action, summary, body_schema) in [
+        ("scan", "提交依赖检测与自动配置任务", schema::<DependencyChange>()),
+        ("install", "提交缺失依赖安装与自动配置任务", schema::<DependencyChange>()),
+        ("repair", "提交按修复计划切换依赖策略或安装的任务", schema::<DependencyRepairChange>()),
     ] {
         let mut operation = endpoint(summary, "202", schema::<apk_domain::Job>());
-        operation["requestBody"] = json!({"required":true,"content":{"application/json":{"schema":schema::<DependencyChange>()}}});
+        operation["requestBody"] = json!({"required":true,"content":{"application/json":{"schema":body_schema}}});
         for (status, description) in [
             ("413", "请求超过 256 KiB"),
             ("415", "请求媒体类型无效"),
@@ -59,8 +71,12 @@ mod tests {
         for name in [
             "PluginDependencies",
             "DependencyChange",
+            "DependencyRepairChange",
+            "DependencyRepairPlan",
+            "DependencyPolicy",
             "DependencyTarget",
             "DependencyRequest",
+            "DependencyRepairRequest",
         ] {
             assert!(document["components"]["schemas"][name].is_object());
         }
@@ -68,6 +84,7 @@ mod tests {
             ("", "get", "200"),
             ("/scan", "post", "202"),
             ("/install", "post", "202"),
+            ("/repair", "post", "202"),
         ] {
             let path = format!("/api/v2/plugin-dependencies/{{target_kind}}/{{id}}{suffix}");
             let operation = &document["paths"][path][method];

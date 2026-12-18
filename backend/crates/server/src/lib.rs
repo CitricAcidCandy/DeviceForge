@@ -455,12 +455,24 @@ fn build_router_with_dependencies(
             post(plugin_dependencies::install),
         )
         .route(
+            "/api/v2/plugin-dependencies/{target_kind}/{id}/repair",
+            post(plugin_dependencies::repair),
+        )
+        .route(
             "/api/v2/plugin-installations",
             get(plugin_installations::list).post(plugin_installations::install),
         )
         .route(
             "/api/v2/plugin-installations/plan",
             post(plugin_installations::plan),
+        )
+        .route(
+            "/api/v2/plugin-installations/migration-plan",
+            post(plugin_installations::migration_plan),
+        )
+        .route(
+            "/api/v2/plugin-installations/migrate",
+            post(plugin_installations::migrate),
         )
         .route(
             "/api/v2/plugin-installations/cleanup",

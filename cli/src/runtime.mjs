@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { loadBundledPlugins } from './bundled-plugins.mjs';
 
 export async function sha256(path) {
   const hash = createHash('sha256');
@@ -28,11 +29,15 @@ export async function loadRuntime(packageRoot = fileURLToPath(new URL('../../', 
   const web = packagePath(root, manifest.web);
   if (!(await lstat(web)).isDirectory()) throw new Error('前端运行资源缺失');
   await regularFile(web, 'index.html');
+  const bundledPlugins = await loadBundledPlugins(root, manifest.bundled_plugins);
   return {
     binary,
     validator,
     web: await realpath(web),
     version: manifest.version,
-    dependencyPreparation: Array.isArray(manifest.capabilities) && manifest.capabilities.includes('plugin_dependencies_v1'),
+    bundledPlugins,
+    dependencyPreparation:
+      Array.isArray(manifest.capabilities) &&
+      manifest.capabilities.includes('plugin_dependencies_v1'),
   };
 }

@@ -78,7 +78,7 @@ test('真实市场工作区经纯平台管理契约挂载后标题按钮跨查�
     };
     unit.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
-      if (url.origin !== 'http://127.0.0.1:7040' || url.pathname !== '/api/v1/catalog' ||
+      if (url.origin !== 'http://192.168.50.41:7040' || url.pathname !== '/api/v1/catalog' ||
           (init?.method ?? 'GET') !== 'GET') return forbidden(`不允许的市场请求：${init?.method} ${url.pathname}`);
       marketRequests.push(url.pathname + url.search);
       assert.ok(init?.signal);

@@ -18,12 +18,15 @@ use webrtc::{
         RTCPFeedback,
         rtp_codec::{RTCRtpCodecCapability, RTCRtpCodecParameters, RTPCodecType},
     },
-    track::track_local::track_local_static_sample::TrackLocalStaticSample,
+    track::track_local::{
+        track_local_static_rtp::TrackLocalStaticRTP,
+        track_local_static_sample::TrackLocalStaticSample,
+    },
 };
 
 pub(super) struct Peer {
     pub connection: Arc<RTCPeerConnection>,
-    pub video: Arc<TrackLocalStaticSample>,
+    pub video: Arc<TrackLocalStaticRTP>,
     pub audio: Option<Arc<TrackLocalStaticSample>>,
     pub(crate) states: mpsc::Receiver<RTCPeerConnectionState>,
     pub video_sender: Arc<webrtc::rtp_transceiver::rtp_sender::RTCRtpSender>,
@@ -127,7 +130,7 @@ impl Peer {
                 }
             })
         }));
-        let video = Arc::new(TrackLocalStaticSample::new(
+        let video = Arc::new(TrackLocalStaticRTP::new(
             RTCRtpCodecCapability {
                 mime_type: MIME_TYPE_H264.into(),
                 clock_rate: 90_000,

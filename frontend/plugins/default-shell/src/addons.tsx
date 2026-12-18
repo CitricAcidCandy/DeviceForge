@@ -9,16 +9,31 @@ export function viewReference(value: unknown): WorkspaceViewRef | null {
     'viewId' in value && typeof value.viewId === 'string' && value.viewId.length > 0
     ? { pluginId: value.pluginId, viewId: value.viewId } : null;
 }
-export function ChromeAddons({ context, region, pool, state }: {
-  readonly context: HostContext; readonly region: 'header' | 'sidebar' | 'footer';
+export function ChromeAddons({ context, region, pool, state, placement = 'context' }: {
+  readonly placement?: 'context' | 'tools' | 'primary';
+  readonly context: HostContext; readonly region: 'header' | 'sidebar' | 'footer' | 'page';
   readonly pool: MountPool; readonly state: ShellState;
 }) {
   const points = context.extensions?.points;
   const point = { id: `deviceforge_shell.${region}`, version: '1' };
   useSyncExternalStore(points?.subscribe ?? (() => () => {}), () => points?.catalog(), () => points?.catalog());
-  const entries = points?.list(point).filter((entry) => entry.state === 'active' && entry.mode === 'append') ?? [];
-  return <>{entries.map((entry) => <ChromeAddon key={`${entry.provider.pluginId}:${entry.id}:${entry.provider.generation}`}
-    context={context} entry={entry} region={region} pool={pool} state={state} />)}</>;
+  const pageId = state.available ? state.current?.page.id : undefined;
+  const entries = points?.list(point).flatMap((entry) => {
+    if (entry.state !== 'active' || entry.mode !== 'append') return [];
+    const data = entry.data;
+    const options = data && typeof data === 'object' && !Array.isArray(data) ? data : undefined;
+    if (region === 'header' && (options?.placement ?? 'context') !== placement) return [];
+    const scope = options?.pageId;
+    if (scope === undefined ? region === 'page' : scope !== pageId) return [];
+    const provider = viewReference(entry.payload) ?? viewReference(data);
+    const key = JSON.stringify([entry.provider.pluginId, entry.provider.generation, entry.id, scope, provider]);
+    return [<ChromeAddon key={key} context={context} entry={entry} region={region} pool={pool} state={state} />];
+  });
+  if (!entries?.length) return null;
+  if (region !== 'page') return <>{entries}</>;
+  return <div role="region" aria-label="页面扩展" className="flex max-h-[30%] min-h-0 min-w-0 shrink-0 flex-wrap items-center gap-2 overflow-auto border-b border-hairline bg-card px-4 py-2 empty:hidden">
+    {entries}
+  </div>;
 }
 function ChromeAddon({ context, entry, region, pool, state }: {
   readonly context: HostContext; readonly entry: LocalPointContribution;
@@ -54,12 +69,12 @@ function ChromeAddon({ context, entry, region, pool, state }: {
       void pool.prepare(id).catch(() => undefined);
       return () => { void detach(); };
     } catch (failure) { setError(failure instanceof Error ? failure.message : '扩展暂时无法显示'); }
-  }, [id, instance?.generation, pool]);
+  }, [id, instance?.generation, instance?.state, pool]);
   const status = id ? pool.status(id) : null;
   const message = error ?? status?.error;
-  return <div className="min-w-0" aria-label={`扩展来源 ${entry.provider.pluginId}`}>
-    {message && <div className="text-xs text-[#A65D0D]" role="status">{message}
-      {id && instance?.state === 'ready' && <button type="button" className="ml-2 rounded border border-[#E6EAF3] px-2 py-1"
+  return <div className="min-w-0 max-w-full" aria-label={`扩展来源 ${entry.provider.pluginId}`}>
+    {message && <div className="wrap-anywhere text-xs text-warning" role="status">{message}
+      {id && instance?.state === 'ready' && <button type="button" className="ml-2 rounded border border-hairline px-2 py-1 text-primary hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => {
           setError(null);
           try {
@@ -67,7 +82,6 @@ function ChromeAddon({ context, entry, region, pool, state }: {
           } catch (failure) { setError(failure instanceof Error ? failure.message : '扩展暂时无法显示'); }
         }}>重新打开扩展</button>}
     </div>}
-    <div ref={target} hidden={!!message} className={region === 'header'
-      ? 'h-8 min-h-0 min-w-0 max-w-64 overflow-auto' : 'min-h-0 min-w-0'} />
+    <div ref={target} hidden={!!message} className="min-h-0 min-w-0 max-w-full" />
   </div>;
 }

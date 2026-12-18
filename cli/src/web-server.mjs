@@ -126,6 +126,7 @@ export async function startWebServer({
   ip = '127.0.0.1',
   allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`],
   mcpOnly = false,
+  bootstrapStatus,
 }) {
   const server = createServer((request, response) => {
     // 允许实际网卡地址；仍拒绝与监听端点无关的 Host。
@@ -147,6 +148,15 @@ export async function startWebServer({
     if (mcpOnly) {
       if (url.pathname === '/mcp') proxy(request, response, backendPort);
       else failure(response, 404, '此端口仅提供 /mcp');
+      return;
+    }
+    if (url.pathname === '/__deviceforge/bootstrap') {
+      if (!bootstrapStatus) { failure(response, 404, '当前宿主不提供随附初始化状态'); return; }
+      if (!['GET', 'HEAD'].includes(request.method)) { failure(response, 405, '初始化状态只支持 GET/HEAD'); return; }
+      const bytes = Buffer.from(JSON.stringify(bootstrapStatus()));
+      response.writeHead(200, { 'content-type': 'application/json; charset=utf-8',
+        'content-length': bytes.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+      response.end(request.method === 'HEAD' ? undefined : bytes);
       return;
     }
     if (url.pathname === '/mcp' || url.pathname.startsWith('/api/'))

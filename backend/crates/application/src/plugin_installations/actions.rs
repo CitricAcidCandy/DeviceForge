@@ -419,7 +419,7 @@ impl InstallationService {
         Ok(())
     }
 
-    async fn dependencies_ready(
+    pub(super) async fn dependencies_ready(
         &self,
         release: &InstalledRelease,
         cancel: &CancellationToken,
@@ -488,7 +488,7 @@ impl InstallationService {
         Ok(())
     }
 
-    async fn enable_bounded(
+    pub(super) async fn enable_bounded(
         &self,
         plugins: &PluginService,
         release: &InstalledRelease,

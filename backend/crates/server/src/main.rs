@@ -73,12 +73,13 @@ async fn run(
     );
     let installation_artifact_worker =
         installation_artifacts.spawn_retention_worker(shutdown.clone());
+    let markets = market_sources::from_environment().await?;
     let installation_store =
         apk_infrastructure::plugin_installations::FilePluginInstallations::open_with_sources(
             &user_home,
             installation_artifacts.clone(),
             std::env::var_os("DEVICEFORGE_NODE").map(PathBuf::from),
-            market_sources::from_environment().await?,
+            markets.clone(),
         )
         .await?;
     let managed_plugins = user_home.join("plugins");
@@ -86,12 +87,14 @@ async fn run(
         .map(PathBuf::from)
         .unwrap_or_else(|| data.join("browser-plugins"));
     tokio::fs::create_dir_all(&browser_directory).await?;
-    let dependency_store = apk_infrastructure::plugin_dependencies::FilePluginDependencies::open(
-        &user_home,
-        vec![managed_plugins.clone(), plugin_directory.clone()],
-        vec![user_home.join("browser-plugins"), browser_directory.clone()],
-    )
-    .await?;
+    let dependency_store =
+        apk_infrastructure::plugin_dependencies::FilePluginDependencies::open_with_sources(
+            &user_home,
+            vec![managed_plugins.clone(), plugin_directory.clone()],
+            vec![user_home.join("browser-plugins"), browser_directory.clone()],
+            &markets,
+        )
+        .await?;
     let configuration_root = user_home.join("plugin-configurations");
     let configuration_store =
         apk_infrastructure::plugin_configurations::FilePluginConfigurations::open_with_deployments(
@@ -219,6 +222,7 @@ async fn run(
         configuration_store.clone(),
         plugin_service.clone(),
     );
+    configurations.bind_dependencies(dependencies.clone())?;
     let browser_configuration_store =
         apk_infrastructure::browser_configurations::FileBrowserConfigurations::open(
             &configuration_root.join("browser"),

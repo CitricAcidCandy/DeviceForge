@@ -53,7 +53,9 @@ test('数据修订冲突保留用户草稿，读取最新值只进入比较且�
   try {
     await act(async () => { viewRoot.render(createElement(DataView, { state, controller, narrow: false })); });
     const sourceButton = [...root.querySelectorAll('button')].find(button => button.textContent?.includes('别名设置')); assert.ok(sourceButton);
+    assert.equal(sourceButton.classList.contains('bg-[var(--studio-selected)]'), false);
     await act(async () => sourceButton.click());
+    assert.ok(sourceButton.classList.contains('bg-[var(--studio-selected)]'));
     const field = document.querySelector('input:not([type="checkbox"])'); assert.ok(field instanceof dom.window.HTMLInputElement);
     await act(async () => {
       const descriptor = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value'); assert.ok(descriptor?.set);

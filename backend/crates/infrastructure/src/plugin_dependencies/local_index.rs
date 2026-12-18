@@ -113,7 +113,10 @@ pub(super) fn candidates(
         }
         match contents(&record.selection, cancel, deadline) {
             Ok(current) if current == record.contents => candidates.push(Candidate {
-                selection: record.selection,
+                selection: Selection {
+                    from_user_config: false,
+                    ..record.selection
+                },
                 lease: None,
                 stage: None,
             }),
