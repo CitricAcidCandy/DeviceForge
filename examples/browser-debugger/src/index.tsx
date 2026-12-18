@@ -6,10 +6,14 @@ import { createDebuggerController } from './controller.ts';
 import { array, object, text } from './protocol.ts';
 
 const plugin: WebPlugin = {
-  id: 'deviceforge_debugger', version: '0.1.0', apiVersion: 2, panels: [],
+  id: 'deviceforge_debugger', version: '0.1.1', apiVersion: 2, panels: [],
   contributions: { components: [{
     id: 'deviceforge_debugger.floating', title: 'DeviceForge 调试器', slot: 'developer.tools', mode: 'append',
     async mount(target, context) {
+      // 市场安装的调试器与随附入口保持相同的回环访问范围。
+      const host = target.ownerDocument.location?.hostname;
+      if (!host || !(['localhost', '[::1]', '[::ffff:7f00:1]'].includes(host) || /^127(?:\.\d{1,3}){3}$/.test(host)))
+        return () => {};
       const element = target.ownerDocument.createElement('div');
       element.setAttribute('data-deviceforge-debugger', '');
       element.setAttribute('data-deviceforge-debugger-internal', '');

@@ -1,4 +1,4 @@
-use super::{FILE_LIMIT, Session, files};
+use super::{Session, files};
 use crate::{Error, Result};
 use apk_plugin_sdk::Request;
 use sha2::{Digest, Sha256};
@@ -56,7 +56,7 @@ impl Session {
                 }
                 count = count
                     .checked_add(read as u64)
-                    .filter(|count| *count <= artifact.size && *count <= FILE_LIMIT)
+                    .filter(|count| *count <= artifact.size)
                     .ok_or(Error::TooLarge)?;
                 hash.update(&buffer[..read]);
                 check()?;

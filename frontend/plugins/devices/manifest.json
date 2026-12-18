@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "deviceforge_devices",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "name": "设备工作区",
   "description": "通过公开设备能力与工作区契约组合设备视图和插件功能。",
   "market": {

@@ -51,10 +51,10 @@ fn installation_uses_exclusive_closed_private_copy_and_does_not_require_output_r
 }
 
 #[test]
-fn installation_accepts_uppercase_sha256_and_64_mib_exact_boundary() {
+fn installation_accepts_uppercase_sha256_above_old_64_mib_boundary() {
     let mut fixture = Fixture::new("install-size-equal");
     let scratch = artifacts::configure_scratch(&mut fixture);
-    let bytes = vec![0x5a; FILE_LIMIT];
+    let bytes = vec![0x5a; FILE_LIMIT + 1];
     let mut request = artifacts::installation(&fixture, &bytes);
     let hash = request["artifacts"]["inputs"][0]["sha256"]
         .as_str()
@@ -70,7 +70,7 @@ fn installation_accepts_uppercase_sha256_and_64_mib_exact_boundary() {
         fs::metadata(fixture.root.join("call-01/install-input.bin"))
             .unwrap()
             .len(),
-        FILE_LIMIT as u64
+        (FILE_LIMIT + 1) as u64
     );
     artifacts::empty(&scratch);
 }

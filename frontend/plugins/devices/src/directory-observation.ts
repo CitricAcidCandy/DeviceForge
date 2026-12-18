@@ -30,7 +30,8 @@ export function subscribeDirectoryObservation(context: HostContext, notify: () =
 
 /** 后发读取取得提示归属；旧取消、超时与晚到结果都不能覆盖它。 */
 export function beginDirectoryObservation(context: HostContext, status: DirectoryReadStatus = 'pending') {
-  const requestId = crypto.randomUUID();
+  // 局域网 HTTP 不提供 randomUUID，读取标识只用于区分并发请求。
+  const requestId = crypto.getRandomValues(new Uint32Array(4)).join('-');
   if (!context.signal.aborted)
     context.extensions?.setState(key, { requestId, status, message: null, logId: null });
   return {

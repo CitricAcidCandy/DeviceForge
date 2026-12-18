@@ -1,6 +1,6 @@
 {
   "id": "android-device",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "protocol_version": 4,
   "args": [],
   "performance": {

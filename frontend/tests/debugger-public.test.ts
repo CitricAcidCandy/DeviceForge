@@ -5,7 +5,7 @@ import { createFrontendRuntime } from '../src/app/runtime.ts';
 import type { JsonValue } from '../src/plugin-sdk/index.ts';
 import { createDebuggerBuildDirectory } from '../src/app/debugger-builds.ts';
 import { createApiClient } from '../src/services/api/index.ts';
-import { installedPackage, requestUrl, signal, success } from './fixtures.ts';
+import { failure, installedPackage, requestUrl, signal, success } from './fixtures.ts';
 
 function object(value: JsonValue): { [key: string]: JsonValue } {
   assert.ok(value !== null && typeof value === 'object' && !Array.isArray(value));
@@ -18,6 +18,8 @@ test('公开服务显式重连更换实例、不重放旧调用，未确认不�
     debugger: { document: new JSDOM('<body/>').window.document },
     transport: async input => {
       const path = requestUrl(input).pathname;
+      // 这个夹具模拟只提供 HTTP 调试桥的旧宿主。
+      if (path === '/api/v2/realtime/capabilities') return failure('not_found', 404);
       if (path.endsWith('/register')) return success({ instance_id: `instance-${++registered}`, plugins: [], active_sessions: 0, idle_ttl_ms: 60000 });
       if (path.endsWith('/heartbeat')) return success({ instance_id: `instance-${registered}`, active_sessions: [], targets: [] });
       if (path.endsWith('/disconnect')) { disconnected++; return success({ disconnected: true }); }
@@ -87,7 +89,7 @@ test('市场调试请求带入成套组件而不自动选择其他插件，未�
     candidates: [{ target_kind: 'browser', plugin_id: 'alias_browser' }, { target_kind: 'server', plugin_id: 'alias_server' }] } };
   let received: JsonValue | undefined;
   try {
-    await assert.rejects(runtime.extensions.callService('host.debugger', '1', request, signal()), /导入并启用官方 Debugger/);
+    await assert.rejects(runtime.extensions.callService('host.debugger', '1', request, signal()), /已安装列表启用 DeviceForge 调试器/);
     runtime.webPlugins.register({ id: 'deviceforge_debugger', trusted: true, plugin: {
       id: 'deviceforge_debugger', version: '0.1.0', apiVersion: 2, panels: [],
       contributions: { components: [{ id: 'deviceforge_debugger.tools', slot: 'developer.tools', title: '调试器', mount: async () => () => {} }] },

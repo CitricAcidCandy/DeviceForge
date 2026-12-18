@@ -13,7 +13,16 @@ pub fn from_environment() -> Result<ArtifactStoreConfig, String> {
         Ok(_) | Err(std::env::VarError::NotPresent) => None,
         Err(error) => return Err(format!("读取 APK_ARTIFACT_RETENTION_SECONDS 失败: {error}")),
     };
+    let install_max_size = parse_bytes(
+        "APK_INSTALL_MAX_SIZE",
+        if std::env::var_os("APK_ARTIFACT_MAX_SIZE").is_some() {
+            max_size
+        } else {
+            max_total_bytes
+        },
+    )?;
     let config = ArtifactStoreConfig {
+        install_max_size: Some(install_max_size),
         max_size,
         max_total_bytes,
         retention_seconds,
