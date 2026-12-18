@@ -85,6 +85,56 @@ fn selected_access(fields: &[&str], pointers: &[&str]) -> ArtifactAccess {
         outputs: false,
     }
 }
+#[tokio::test]
+async fn large_apk_is_streamed_only_for_install_and_obeys_explicit_upload_limits() {
+    use std::io::{Cursor, Write};
+    let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    archive
+        .start_file(
+            "classes.dex",
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
+    for _ in 0..65 {
+        archive.write_all(&vec![0; 1024 * 1024]).unwrap();
+    }
+    let bytes = archive.finish().unwrap().into_inner();
+    let data = || -> ArtifactStream { Box::pin(stream::iter(vec![Ok(bytes.clone().into())])) };
+    let (_directory, store, _files) = setup().await;
+    let small = tempfile::tempdir().unwrap();
+    let limited = FileArtifacts::with_limit(small.path(), LIMIT)
+        .await
+        .unwrap();
+    assert!(matches!(
+        limited.put("x.apk".into(), data()).await,
+        Err(Error::TooLarge)
+    ));
+    assert!(matches!(
+        store.put("x.zip".into(), data()).await,
+        Err(Error::TooLarge)
+    ));
+    let item = store.put("x.APK".into(), data()).await.unwrap();
+    let access = selected_access(&[], &["/input/artifact_id"]);
+    let input = json!({"input":{"artifact_id":item.id}});
+    let prepare = |operation| {
+        InvocationFiles::prepare_operation(
+            Some(store.as_ref()),
+            Some(&access),
+            &input,
+            CancellationToken::new(),
+            None,
+            operation,
+        )
+    };
+    assert!(matches!(
+        prepare("plugin.other.app.install").await,
+        Err(Error::TooLarge)
+    ));
+    let files = prepare("plugin.android-device.app.install").await.unwrap();
+    assert_eq!(files.context.inputs[0].size, bytes.len() as u64);
+}
+
 async fn stored_png(store: &dyn ArtifactStore) -> Artifact {
     let bytes = include_bytes!("../device_artifacts/fixtures/pixel.png").to_vec();
     store

@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { Image as ImageIcon, LayoutGrid, PanelsTopLeft, X } from 'lucide-react';
+import { Image as ImageIcon, LayoutGrid, ListX, PanelsTopLeft, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import { useAction } from '../../../app/product/hooks.ts';
+import { isCancelledAction, useAction } from '../../../app/product/hooks.ts';
+import { RecentTaskButton } from './RecentTaskButton.tsx';
 import type { ProductServices } from '../../../app/product/services.ts';
 import type { DeviceRef } from '../../../plugin-sdk/index.ts';
 import {
@@ -26,6 +27,7 @@ interface Props {
   services: ProductServices;
   listing: CapabilityGate;
   start: CapabilityGate;
+  stop: CapabilityGate;
   apps: AppList['applications'];
   launched: (name: string) => void;
 }
@@ -77,7 +79,7 @@ function thumbnail(canvas: HTMLCanvasElement | null) {
   } catch { return; }
 }
 
-export function RecentTasks({ ref, frame, landscape, screen, target, services, listing, start, apps, launched, loadApps, renderIcon }: Props) {
+export function RecentTasks({ ref, frame, landscape, screen, target, services, listing, start, stop, apps, launched, loadApps, renderIcon }: Props) {
   const [names, setNames] = useState<readonly string[]>([]);
   const [icons, setIcons] = useState(() => {
     try { return window.localStorage.getItem(displayKey) === 'icons'; }
@@ -151,6 +153,8 @@ export function RecentTasks({ ref, frame, landscape, screen, target, services, l
   }
   const current = useRef<string | null>(null);
   const previews = useRef(new Map<string, string>());
+  const stopped = useRef(new Set<string>());
+  const knownRevision = useRef<string | null>(null);
   const switching = useAction();
   const refresh = useRef<(() => void) | null>(null);
   const generation = useRef(0);
@@ -161,6 +165,7 @@ export function RecentTasks({ ref, frame, landscape, screen, target, services, l
     const image = previous && thumbnail(screen);
     return (name: string) => {
       generation.current++;
+      stopped.current.delete(name);
       if (previous && image) previews.current.set(previous, image);
       current.current = name;
       setNames((old) => [...new Set([...(previous ? [previous] : []), ...old])].filter((id) => id !== name).slice(0, 8));
@@ -173,15 +178,17 @@ export function RecentTasks({ ref, frame, landscape, screen, target, services, l
   useEffect(() => {
     if (icons && names.length) ensureApps();
   }, [icons, names.length]);
-  const query = useEffectEvent((signal: AbortSignal, known: string | null) =>
-    executeDeviceTask(services, 'app.recents', deviceAction(target, listing, known ? { known } : {}), signal, decodeRecents));
+  function readTasks(signal: AbortSignal, known: string | null) {
+    return executeDeviceTask(services, 'app.recents', deviceAction(target, listing, known ? { known } : {}), signal, decodeRecents);
+  }
+  const query = useEffectEvent(readTasks);
   useEffect(() => {
     const doc = frame.ownerDocument;
     const controller = new AbortController();
     let timer: number | undefined;
     let reading = false;
     let changed = false;
-    let revision: string | null = null;
+    knownRevision.current = null;
     let candidate: { name: string; image: string } | undefined;
     function remember(name: string | null) {
       const image = name && thumbnail(screen);
@@ -198,12 +205,16 @@ export function RecentTasks({ ref, frame, landscape, screen, target, services, l
       const version = generation.current;
       let delay = 10_000;
       try {
-        const { data } = await query(controller.signal, revision);
+        const { data } = await query(controller.signal, knownRevision.current);
         if (controller.signal.aborted || generation.current !== version) return;
         const last = current.current;
-        const others = data.names.filter((name) => name !== data.current);
-        if (revision !== data.revision || !revision) {
-          revision = data.revision;
+        // Android 可能在应用已停止后仍暂存任务快照。重新进入前台时恢复显示。
+        for (const name of stopped.current) {
+          if (name === data.current || !data.names.includes(name)) stopped.current.delete(name);
+        }
+        const others = data.names.filter((name) => name !== data.current && !stopped.current.has(name));
+        if (knownRevision.current !== data.revision || !knownRevision.current) {
+          knownRevision.current = data.revision;
           setLabels(data.labels);
           if (others.some((name) => !data.labels.has(name))) ensureApps();
           for (const [name, image] of data.snapshots) previews.current.set(name, image);
@@ -259,6 +270,37 @@ export function RecentTasks({ ref, frame, landscape, screen, target, services, l
     }, { success: null });
   }
 
+  function stopTasks(requested: readonly string[]) {
+    if (switching.pending || !stop.capability) return;
+    void switching.run(async (signal) => {
+      const failures: string[] = [];
+      try {
+        for (const name of requested) {
+          signal.throwIfAborted();
+          if (name === current.current || stopped.current.has(name)) continue;
+          // 对手机上的手动切换也生效，只停止点击或拖动时列表里的后台应用。
+          const { data } = await readTasks(signal, knownRevision.current);
+          if (name === data.current || name === current.current || !data.names.includes(name)) continue;
+          try {
+            const action = deviceAction(target, stop, appIdentifierInput(stop, name));
+            await executeDeviceTask(services, 'app.stop', action, signal, decodeDeviceBusinessResult);
+            signal.throwIfAborted();
+            generation.current++;
+            stopped.current.add(name);
+            previews.current.delete(name);
+            setNames((old) => old.filter((id) => id !== name));
+          } catch (error) {
+            if (isCancelledAction(error) || requested.length === 1) throw error;
+            failures.push(labels.get(name) || name);
+          }
+        }
+        if (failures.length) throw new Error(`未能停止：${failures.join('、')}`);
+      } finally {
+        refresh.current?.();
+      }
+    }, { pending: requested.length > 1 ? '正在清理后台应用' : '正在停止应用', success: null });
+  }
+
   if (!area || !names.length) return null;
   return createPortal(<nav ref={rail} className="studio-recents" aria-label="最近任务" data-mode={icons ? 'icons' : 'previews'}
     data-overlay={compact && expanded || undefined} onKeyDown={(event) => { if (event.key === 'Escape') setExpanded(false); }}>
@@ -266,23 +308,26 @@ export function RecentTasks({ ref, frame, landscape, screen, target, services, l
       title={expanded ? '收起最近任务' : '展开最近任务'} aria-label={expanded ? '收起最近任务' : '展开最近任务'}
       onClick={() => setExpanded(!expanded)}>{expanded ? <X size={16} /> : <PanelsTopLeft size={16} />}</button>}
     {visible && <>
-      <button type="button" className="studio-recents-toggle" title={toggleLabel} aria-label={toggleLabel} onClick={toggleDisplay}>
-        {icons ? <ImageIcon size={16} /> : <LayoutGrid size={16} />}
-      </button>
+      <div className="studio-recents-actions">
+        <button type="button" className="studio-recents-toggle" title={toggleLabel} aria-label={toggleLabel} onClick={toggleDisplay}>
+          {icons ? <ImageIcon size={16} /> : <LayoutGrid size={16} />}
+        </button>
+        {stop.capability && <button type="button" className="studio-recents-toggle studio-recents-clear"
+          aria-label="一键清除后台任务" title={`停止列表中的 ${names.length} 个后台应用，保留前台应用`}
+          disabled={switching.pending} onClick={() => stopTasks(names)}><ListX size={17} /></button>}
+      </div>
       <div ref={list} className="studio-recents-list">
         {names.map((name) => {
           const app = apps?.find((item) => item.identifier === name);
           const label = app?.label || labels.get(name) || name;
           const preview = previews.current.get(name);
-          return <button key={name} type="button" title={`${label} · ${name}`} aria-label={`切换到 ${label}`}
-            disabled={switching.pending} onClick={() => activate(name)}>
-            <span className="studio-recent-card">
-              {icons ? renderIcon(app ?? { identifier: name, label, icon: undefined }) :
-                preview ? <img alt="" draggable={false} className="studio-recent-window" src={preview} /> :
-                  <span className="studio-recent-window" />}
-              <span className="studio-recent-label">{label}</span>
-            </span>
-          </button>;
+          return <RecentTaskButton key={name} name={name} label={label} landscape={landscape}
+            disabled={switching.pending} activate={() => activate(name)}
+            stop={stop.capability ? () => stopTasks([name]) : undefined}>
+            {icons ? renderIcon(app ?? { identifier: name, label, icon: undefined }) :
+              preview ? <img alt="" draggable={false} className="studio-recent-window" src={preview} /> :
+                <span className="studio-recent-window" />}
+          </RecentTaskButton>;
         })}
       </div>
     </>}

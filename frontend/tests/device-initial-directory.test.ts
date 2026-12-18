@@ -68,6 +68,25 @@ test('空目录只读初始化已开始时页面仍完成登记，慢读取不�
   } finally { await current.dispose(); devices.dispose(); registry.dispose(); }
 });
 
+test('局域网 HTTP 缺少 randomUUID 时仍可初始化设备目录', async () => {
+  const source = gateway(async () => ({ data: [provider], logId: 'lan-provider-log' }));
+  const devices = createDevices(source.value), current = fixture(devices);
+  const original = Object.getOwnPropertyDescriptor(crypto, 'randomUUID');
+  try {
+    Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: undefined });
+    const dispose = startInitialDirectoryRead(current.context);
+    try {
+      await turn();
+      assert.deepEqual(devices.snapshot().providers, [provider]);
+      assert.deepEqual(source.calls, { providers: 1, directories: 1, discoveries: 0, actions: 0 });
+    } finally { await dispose(); }
+  } finally {
+    if (original) Object.defineProperty(crypto, 'randomUUID', original);
+    else Reflect.deleteProperty(crypto, 'randomUUID');
+    await current.dispose(); devices.dispose();
+  }
+});
+
 test('已有提供者观测时不发重复初始化读取，不变更当前选择', async () => {
   const source = gateway(async () => ({ data: [provider], logId: 'provider-log' }));
   const devices = createDevices(source.value), current = fixture(devices);

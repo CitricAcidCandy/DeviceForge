@@ -1,3 +1,4 @@
+import { windowsInstaller } from './distribution.ts';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { errorLogId, useAction, useSnapshot } from './hooks.ts';
 import type { MarketplaceServices } from './services.ts';
@@ -143,6 +144,10 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
       }
     })();
   }
+  function installer(entry: MarketplaceEntry) {
+    const script = windowsInstaller(entry);
+    if (script) services.download(new Blob([script], { type: 'application/octet-stream' }), 'DeviceForge-' + entry.version + '-setup.cmd');
+  }
   function download(entry: MarketplaceEntry) {
     void action.run(async (signal) => {
       if (!entry.resource_id) throw new Error('条目没有资源摘要');
@@ -233,7 +238,7 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
       setEnabled(`bundled:${id}`, previous, enabled, (signal) =>
         services.management.request({ action: 'setEnabled', source: 'bundled', id, enabled }, signal));
     },
-    action, download, install,
+    action, download, installer, install,
     remove(kind: 'server' | 'browser', id: string) {
       void action.run(async (signal) => { await services.packages.remove(kind, id, signal); await services.installed.refresh(signal); });
     },

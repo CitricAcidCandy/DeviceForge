@@ -102,6 +102,14 @@ pub(crate) fn media_type(filename: &str) -> Result<&'static str> {
         )),
     }
 }
+fn is_install_package(filename: &str) -> bool {
+    filename.rsplit_once('.').is_some_and(|(_, ext)| {
+        ["apk", "apks", "aab"]
+            .iter()
+            .any(|suffix| ext.eq_ignore_ascii_case(suffix))
+    })
+}
+
 impl FileArtifacts {
     pub async fn open(root: impl AsRef<Path>) -> Result<Self> {
         Self::with_config(root, ArtifactStoreConfig::default()).await
@@ -111,6 +119,7 @@ impl FileArtifacts {
             root,
             ArtifactStoreConfig {
                 max_size,
+                install_max_size: None,
                 ..ArtifactStoreConfig::default()
             },
         )
@@ -126,6 +135,7 @@ impl FileArtifacts {
             root,
             ArtifactStoreConfig {
                 max_size,
+                install_max_size: None,
                 max_total_bytes,
                 retention_seconds,
             },
@@ -308,6 +318,11 @@ impl FileArtifacts {
     async fn persist(&self, filename: String, mut stream: ArtifactStream) -> Result<Artifact> {
         let media_type = media_type(&filename)?;
         let max_size = match media_type {
+            "application/zip" if is_install_package(&filename) => self
+                .config
+                .install_max_size
+                .unwrap_or(self.config.max_size)
+                .min(self.config.max_total_bytes),
             "application/json" | "application/msgpack" => self
                 .config
                 .max_size

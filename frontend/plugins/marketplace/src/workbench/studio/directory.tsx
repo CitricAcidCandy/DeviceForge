@@ -1,3 +1,4 @@
+import { windowsInstaller } from '../distribution.ts';
 import { useState, type RefObject } from 'react';
 import { ArrowRight, Package } from 'lucide-react';
 import type { MarketplaceEntry } from '../../model/index.ts';
@@ -6,6 +7,7 @@ import { dependencyTarget } from '../components/PluginDependencies/target.ts';
 import { installationRequiresRecovery, isLegacyCleanupWarning, isReleaseEntry } from '../installations.ts';
 import { categoryLabels, entryConfigurationTargets, installBlock, kindLabels, pluginKind, restartLabels } from '../presentation.ts';
 import { installedIdentity, type InstalledCatalogueEntry, type StudioRowState, type StudioStateInput } from './installed-catalogue.ts';
+import { StudioToggle } from './toggle.tsx';
 import { StudioPreview } from './preview.tsx';
 
 export interface DirectoryActions {
@@ -15,14 +17,16 @@ export interface DirectoryActions {
 }
 
 function Cover({ entry }: { entry: MarketplaceEntry }) {
-  return <div className="relative flex min-h-[176px] flex-col overflow-hidden bg-studio-black p-5 text-white @min-[1100px]/studio:min-h-[200px]">
-    <span className="truncate font-mono text-sm text-studio-lime">{entry.author || entry.sourceName}</span>
-    <h2 className="mt-2 text-[32px] leading-tight font-bold">{entry.name}</h2>
-    {entry.id === 'deviceforge_performance' ? <svg viewBox="0 0 360 88" className="mt-auto w-full" role="img" aria-label="性能采样与栈帧示意">
-      <path fill="none" stroke="var(--studio-lime)" strokeWidth="3" d="M0 38H30L42 19L52 49L64 3L76 38H126L144 22L154 39H184L200 6L212 44L230 19L244 38H288L302 13L318 38H360" />
-      <path stroke="white" strokeWidth="6" d="M0 62H125M130 62H294M299 62H360M26 73H86M91 73H136M146 73H260M190 84H244" />
-    </svg> : <div className="mt-auto flex items-end justify-between gap-3"><span className="truncate font-mono text-xs text-white/75">{entry.id}</span><Package className="size-14 shrink-0 text-studio-lime" strokeWidth={1.2} aria-hidden /></div>}
-  </div>;
+  return <header className="mb-5 border-b border-studio-selected pb-5">
+    <div className="mb-3 flex items-center gap-2 text-xs font-medium text-studio-legend">
+      <Package className="size-4 shrink-0" aria-hidden />
+      <span className="truncate">{entry.author || entry.sourceName}</span>
+      <span className="ml-auto shrink-0">{kindLabels[entry.kind]}</span>
+    </div>
+    <h2 className="text-2xl leading-tight font-semibold tracking-tight">{entry.name}</h2>
+    <p className="mt-1 font-mono text-xs text-studio-legend">{entry.id}</p>
+    {(entry.summary || entry.description) && <p className="mt-3 line-clamp-4 text-sm leading-6">{entry.summary || entry.description}</p>}
+  </header>;
 }
 
 export function Directory({ viewport, market, discover, installedPage, stateFor, onOpen, onDependencies, onConfigure }: DirectoryActions & {
@@ -50,7 +54,15 @@ export function Directory({ viewport, market, discover, installedPage, stateFor,
       : actionable && installation?.status === 'configuration_required' && onConfigure && entryConfigurationTargets(entry, market.installations).length
         ? { title: '去配置', open: () => onConfigure(entry) } : null;
     const install = entry.kind === 'plugin' && (!installed || state.update);
-    return { entry, key, installed, label, issue, cleanup, attention: state.attention, install, blocked };
+    const operation = market.enabledOperations.get(identity);
+    const toggle = entry.kind === 'plugin' && (bundled || installation) && <StudioToggle
+      name={entry.name} enabled={market.directoryKnown ? state.enabled : undefined}
+      busy={market.action.pending || market.directoryPending} pending={operation?.phase === 'pending'}
+      checking={operation?.checking ?? false} disabled={!!recovery && !state.enabled}
+      onChange={value => bundled ? market.setBundledEnabled(entry.id, value)
+        : installation && market.setInstallationEnabled(installation.id, installation.revision, value)}
+      onCheck={() => market.checkEnabledState(identity)} />;
+    return { entry, key, installed, toggle, label, issue, cleanup, attention: state.attention, install, blocked };
   });
   const current = rows.find(row => row.key === selection) ?? rows[0];
   if (!current) return null;
@@ -64,12 +76,14 @@ export function Directory({ viewport, market, discover, installedPage, stateFor,
           className="flex min-h-20 items-center gap-4 border-b border-l-4 border-b-studio-selected border-l-transparent px-4 transition-colors duration-[120ms] hover:bg-studio-action-soft data-[current=true]:border-l-studio-black data-[current=true]:bg-studio-selected motion-reduce:transition-none @max-[980px]/studio:gap-2 @max-[980px]/studio:px-2">
           <StudioPreview entry={row.entry} compact onOpen={button => onOpen(row.entry, 'preview', button)} />
           <button type="button" aria-pressed={row === current} aria-label={`选择 ${row.entry.name}`} className="min-w-0 flex-1 py-3 text-left" onClick={() => setSelection(row.key)}>
-            <span className="block truncate text-lg font-semibold">{row.entry.name}</span>
-            <span className="block truncate text-studio-note text-studio-legend @max-[480px]/studio:hidden">{row.cleanup || row.entry.summary || row.entry.id}</span>
+            <span className="block truncate text-lg font-semibold" data-resource-title>{row.entry.name}</span>
+            <span className="block truncate text-studio-note text-studio-legend @max-[480px]/studio:hidden">{row.cleanup || (row.entry.details['bundled'] ? row.entry.id : row.entry.summary || row.entry.id)}</span>
+            {typeof row.entry.details['bundled_error'] === 'string' && row.entry.details['bundled_error'] && <span className="block truncate text-xs text-warning" role="alert">{row.entry.details['bundled_error']}</span>}
             <span className={`block text-studio-note @min-[480px]/studio:hidden ${row.attention ? 'text-warning' : 'text-studio-legend'}`}>{row.label}</span>
           </button>
           <span className={`shrink-0 text-studio-note @max-[480px]/studio:hidden ${row.attention ? 'text-warning' : 'text-studio-legend'}`}>{row.label}</span>
-          <div className="flex min-w-20 justify-end text-sm font-semibold [&_button]:min-h-9 [&_button]:rounded-lg [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-ring">
+          {row.toggle}
+          <div className="flex min-w-16 justify-end text-sm font-semibold [&_button]:min-h-9 [&_button]:rounded-lg [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-ring">
             {row.issue ? <button type="button" aria-label={`${row.issue.title} · ${row.entry.name}`} disabled={market.action.pending} onClick={() => { setSelection(row.key); row.issue?.open(); }}>{row.issue.title}</button>
               : row.install && !row.installed ? <button type="button" className="bg-studio-action-soft px-3 py-2 disabled:opacity-50" title={row.blocked ?? undefined} disabled={!!row.blocked || market.action.pending || !market.directoryKnown} onClick={event => onOpen(row.entry, 'install', event.currentTarget)}>安装</button>
               : <button type="button" aria-label={row.installed ? `管理 ${row.entry.name}` : `${row.entry.name} 详情入口`} onClick={event => onOpen(row.entry, row.installed ? 'manage' : 'detail', event.currentTarget)}>{row.installed ? '管理' : '详情'} →</button>}
@@ -77,25 +91,32 @@ export function Directory({ viewport, market, discover, installedPage, stateFor,
         </article>)}
       </div>
     </div>
-    <aside key={current.key} aria-label="当前资源" className="min-w-0 overflow-y-auto [overflow-wrap:anywhere] @max-[720px]/studio:shrink-0">
+    <aside key={current.key} aria-label="当前资源" className="min-w-0 overflow-y-auto border-l border-studio-selected pl-6 pt-3 [overflow-wrap:anywhere] @max-[720px]/studio:border-l-0 @max-[720px]/studio:pl-0 @max-[720px]/studio:shrink-0">
       <Cover entry={entry} />
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 bg-studio-action-soft px-4 py-3 text-sm">
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-xl bg-studio-action-soft px-4 py-3 text-sm">
         {['已安装', '市场版本'].map((title, index) => <div key={title} className={index ? 'col-start-3 row-start-1' : ''}>{title}
-          <strong className="mt-1 block font-mono text-[clamp(18px,2.4cqw,30px)]">{index ? discover || (entry.source && !entry.details['bundled']) ? entry.version : '—' : installed?.version ?? '—'}</strong>
+          <strong className="mt-1 block font-mono text-[clamp(16px,1.6cqw,22px)]">{index ? discover || (entry.source && !entry.details['bundled']) ? entry.version : '—' : installed?.version ?? '—'}</strong>
         </div>)}
         <ArrowRight className="col-start-2 row-start-1" aria-hidden />
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 py-4 text-sm [&_dd]:text-right [&_dd]:font-medium [&_dt]:text-studio-legend">
         {current.attention && <><dt>当前状态</dt><dd className="text-warning">{current.label}</dd></>}
+        <dt>来源</dt><dd>{entry.sourceName || entry.source}</dd>
+        {!!entry.platforms.length && <><dt>运行环境</dt><dd>{[...entry.platforms, ...entry.architectures].join(' · ')}</dd></>}
         <dt>用途分类</dt><dd>{entry.categories.map(value => categoryLabels[value] ?? value).join(' / ') || '—'}</dd>
         <dt>组件类型</dt><dd>{component}</dd><dt>更新影响</dt><dd>{restartLabels[entry.restart_policy]}</dd>
       </dl>
+      {installed && dependencyTarget(entry) && !issue && entry.details['bundled'] !== true && <button type="button" disabled={market.action.pending} onClick={() => onDependencies(entry)} className="mb-3 text-sm font-semibold underline-offset-4 hover:underline">管理依赖 →</button>}
       {current.cleanup && <p className="mb-2 text-sm text-warning">{current.cleanup}</p>}
       {install && blocked && <p className="mb-2 text-sm">{blocked}</p>}
+      {windowsInstaller(entry) && <div className="mb-3 rounded-lg bg-studio-action-soft p-3 text-sm">
+        <button type="button" className="font-semibold hover:underline" onClick={() => market.installer(entry)}>下载 Windows 安装器 ↓</button>
+        <p className="mt-1 text-xs leading-5 text-studio-legend">需 Node.js 22.18+。停止旧服务后双击 .cmd，在同目录安装并启动。保留原配置和插件数据。</p>
+      </div>}
       <div className="sticky bottom-0 flex gap-2 border-t bg-card py-3 [&_button]:min-h-11 [&_button]:rounded-lg [&_button]:px-3">
         <button type="button" className="flex-1 bg-studio-black font-semibold text-studio-white disabled:opacity-50" disabled={market.action.pending || (!issue && install && (!!blocked || !market.directoryKnown)) || (entry.kind !== 'plugin' && !entry.resource_id)}
           onClick={event => issue ? issue.open() : entry.kind !== 'plugin' ? market.download(entry) : onOpen(entry, install ? 'install' : 'manage', event.currentTarget)}>
-          {issue ? issue.title : entry.kind !== 'plugin' ? '下载' : install ? `${installed ? '更新至' : '安装'} ${entry.version}` : '管理插件'}
+          {issue ? issue.title : entry.kind !== 'plugin' ? windowsInstaller(entry) ? '下载原始包' : '下载' : install ? `${installed ? '更新至' : '安装'} ${entry.version}` : '管理插件'}
         </button>
         <button type="button" className="bg-studio-action-soft" aria-label={`查看 ${entry.name} 详情`} onClick={event => onOpen(entry, 'detail', event.currentTarget)}>详情 →</button>
       </div>

@@ -181,7 +181,7 @@ impl Session {
                         if !metadata.is_file() {
                             return Err(Error::Invalid("工具输出不是普通文件"));
                         }
-                        if metadata.len() > limit.min(super::FILE_LIMIT) {
+                        if metadata.len() > limit {
                             return Err(Error::TooLarge);
                         }
                     } else if let Some(profile) = kind.1 {

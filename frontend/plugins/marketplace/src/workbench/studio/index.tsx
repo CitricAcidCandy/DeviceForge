@@ -2,22 +2,20 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import { useReducedMotion } from 'motion/react';
 import { AlertCircle, ArrowLeft, ArrowRight, CloudUpload, FolderInput, PackageCheck, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
-import type { MarketplaceEntry, MarketplaceKind, MarketplaceQuery } from '../../model/index.ts';
+import type { MarketplaceKind, MarketplaceQuery } from '../../model/index.ts';
 import { marketplaceCategories } from '../../model/index.ts';
 import type { useMarketplace } from '../use-marketplace.ts';
-import type { PackageInfo } from '../api/index.ts';
-import { categoryLabels, installedEntry, mcpLabels, restartLabels } from '../presentation.ts';
+import { categoryLabels, mcpLabels, restartLabels } from '../presentation.ts';
 import { isReleaseEntry } from '../installations.ts';
 import { StudioEntrance } from './opening.tsx';
 import { Directory, type DirectoryActions } from './directory.tsx';
 import { BlurFade } from './library/blur-fade.tsx';
-import { Card, CardFooter, CardHeader, CardTitle } from './library/card.tsx';
 import { studioTheme } from './theme.ts';
 import { StudioCoverTransition } from './cover-transition.tsx';
 import { studioContentWidth, studioScrollContent, studioScrollViewport } from './scroll.ts';
 import { describeStudioState, installedIdentity, installedPageSize, matchesInstalled, reconcileInstalledCatalogue, type InstalledCatalogueSelection, type InstalledSort, type InstalledStatusFilter, type StudioStateInput } from './installed-catalogue.ts';
 
-export interface MarketplaceStudioProps extends Partial<DirectoryActions> {
+export interface MarketplaceStudioProps extends DirectoryActions {
   market: ReturnType<typeof useMarketplace>;
   visible?: boolean;
   tab: string;
@@ -27,15 +25,11 @@ export interface MarketplaceStudioProps extends Partial<DirectoryActions> {
   onImport(): void;
   onUpload(): void;
   onResources(): void;
-  renderCard(entry: MarketplaceEntry, installed?: Pick<PackageInfo, 'version'>, removable?: boolean, removeDisabled?: boolean): ReactNode;
-  versionAction?: ReactNode;
   inspection?: ReactNode;
 }
 const kinds: readonly { value: MarketplaceKind | undefined; label: string }[] = [
   { value: undefined, label: '全部条目' }, { value: 'plugin', label: '插件' }, { value: 'tool', label: '工具' }, { value: 'config', label: '配置' }, { value: 'distribution', label: '分发包' },
 ];
-export const discoverCatalogueGrid = 'grid min-w-0 grid-cols-1 items-start gap-5 pt-1 @[560px]/catalogue:grid-cols-2 @[840px]/catalogue:grid-cols-3 @[1000px]/catalogue:grid-cols-4 @[1320px]/catalogue:grid-cols-5';
-export const installedCatalogueGrid = 'grid min-w-0 grid-cols-1 items-stretch gap-5 pt-1 @[560px]/catalogue:grid-cols-2 @[840px]/catalogue:grid-cols-3 @[1000px]/catalogue:grid-cols-4 @[1320px]/catalogue:grid-cols-5';
 
 function CatalogueSelect({ label, value, onChange, options, allLabel }: {
   label: string; value: string; onChange(value: string): void;
@@ -51,12 +45,11 @@ function CatalogueSelect({ label, value, onChange, options, allLabel }: {
   </Select>;
 }
 
-export function MarketplaceStudio({ market, visible = true, tab, onTabChange, onPatch, onClear, onImport, onUpload, onResources, renderCard, versionAction, inspection, onOpen, onDependencies, onConfigure }: MarketplaceStudioProps) {
+export function MarketplaceStudio({ market, visible = true, tab, onTabChange, onPatch, onClear, onImport, onUpload, onResources, inspection, onOpen, onDependencies, onConfigure }: MarketplaceStudioProps) {
   const { Alert, AlertDescription, Button, Input, Tabs, TabsList, TabsTrigger, TabsContent } = hostUi();
   const reducedMotion = useReducedMotion();
   const skipMotion = reducedMotion || !visible || !!inspection;
   const discover = tab === 'discover';
-  const [cards, setCards] = useState(false);
   const [moreFilters, setMoreFilters] = useState(false);
   const [installedStatus, setInstalledStatus] = useState<InstalledStatusFilter>('all');
   const [installedSort, setInstalledSort] = useState<InstalledSort>('directory');
@@ -153,8 +146,6 @@ export function MarketplaceStudio({ market, visible = true, tab, onTabChange, on
                 <AlertCircle aria-hidden="true" className="size-4 text-warning" />待处理 <span className="font-mono tabular-nums">{attentionCount}</span>
               </Button>}
             </>}
-          {onOpen && <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={() => setCards(!cards)}>{cards ? '列表' : '卡片'}</Button>}
-          {versionAction}
         </div>
         {filtered && <div className="mb-4 flex shrink-0 items-center justify-between gap-4 text-[12px] text-muted-foreground"><span aria-live="polite">{market.loading && discover ? '正在更新' : `${count} 个结果`}</span><Button type="button" variant="ghost" size="sm" onClick={discover ? () => market.setQuery({ limit: 24 }) : resetInstalled}><X className="size-3.5" />清空筛选</Button></div>}
         {discover && moreFilters && <BlurFade duration={0.16} offset={4} blur="2px" {...(skipMotion ? { initial: false, transition: { duration: 0, delay: 0 } } : {})} className="mb-4 grid shrink-0 grid-cols-3 gap-4 rounded-lg border bg-muted/30 p-4 @max-[640px]/studio:grid-cols-2 @max-[440px]/studio:grid-cols-1">
@@ -165,11 +156,11 @@ export function MarketplaceStudio({ market, visible = true, tab, onTabChange, on
         {!discover && market.installedMetadataError && <p role="status" className="mb-3 text-[12px] text-muted-foreground">市场描述暂不可用，仍可管理已安装插件。</p>}
       </div>
       <TabsContent value={tab} forceMount asChild><main className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
-        {!cards && onOpen && onDependencies && !waiting && (discover ? market.catalog.entries.length : pageEntries.length) > 0 ? <Directory viewport={viewport} market={market} discover={discover} installedPage={pageEntries} stateFor={stateFor} onOpen={onOpen} onDependencies={onDependencies} onConfigure={onConfigure} /> : <StudioEntrance pending={waiting} active={visible && !inspection}>
+        {!waiting && (discover ? market.catalog.entries.length : pageEntries.length) > 0 ? <Directory viewport={viewport} market={market} discover={discover} installedPage={pageEntries} stateFor={stateFor} onOpen={onOpen} onDependencies={onDependencies} onConfigure={onConfigure} /> : <StudioEntrance pending={waiting} active={visible && !inspection}>
           <div ref={viewport} data-marketplace-scroll className={studioScrollViewport}>
             <BlurFade key={resultKey} duration={0.18} offset={4} blur="2px" {...(skipMotion || waiting ? { initial: false, transition: { duration: 0, delay: 0 } } : {})} className={`@container/catalogue ${studioScrollContent} pb-4`}>
-            {discover && market.loading ? <div role="status" aria-label="正在加载市场资源" className={discoverCatalogueGrid}>{[0, 1, 2, 3, 4, 5].map((value) => <Card key={value} aria-hidden="true" className="min-h-[380px] min-w-0 gap-0 py-0"><CardHeader className="grid-rows-none gap-0 p-0"><div className="relative h-56 overflow-hidden rounded-t-xl bg-muted"><div className="absolute bottom-5 left-5 size-14 animate-pulse rounded-xl bg-card motion-reduce:animate-none" /><div className="absolute top-4 right-4 h-6 w-14 rounded bg-card/80" /></div><CardTitle className="min-h-[100px] px-5 py-5"><div className="h-6 w-3/4 rounded bg-muted" /></CardTitle></CardHeader><CardFooter className="mt-auto min-h-14 justify-between rounded-b-xl border-t border-border bg-card px-5"><div className="h-8 w-16 rounded bg-muted" /><div className="h-4 w-12 rounded bg-muted" /></CardFooter></Card>)}<span className="sr-only">正在加载市场资源</span></div> : <div data-marketplace-catalogue data-marketplace-cover-catalogue data-catalogue-layout={discover ? 'discover' : 'installed'} className={discover ? discoverCatalogueGrid : installedCatalogueGrid}>
-              {discover ? market.catalog.entries.map((entry) => renderCard(entry, installedEntry(entry, market.packages, market.installations))) : pageEntries.map(({ entry, installed, removable, removeDisabled }) => renderCard(entry, installed, removable, removeDisabled))}
+            {waiting && <div role="status" aria-label="正在加载市场资源" className="space-y-2">
+              {[1, 2, 3, 4].map(i => <div key={i} aria-hidden className="h-16 animate-pulse rounded-lg bg-studio-action-soft motion-reduce:animate-none" />)}
             </div>}
             {discover && !market.loading && !market.error && market.catalog.entries.length === 0 && <div className="grid min-h-56 content-center justify-items-center gap-3 text-center"><Search className="mb-1 size-7 stroke-1 text-faint" /><p className="text-[13px] text-muted-foreground">{filtered ? '没有找到匹配资源' : '市场还没有资源'}</p><Button type="button" variant="outline" size="sm" onClick={filtered ? () => market.setQuery({ limit: 24 }) : onImport}>{filtered ? '清空筛选' : '本地导入'}</Button></div>}
             {!discover && market.directoryKnown && !market.installedEntries.length && <div className="grid min-h-56 content-center justify-items-center gap-3"><PackageCheck className="size-7 stroke-1 text-faint" /><p className="text-[13px] text-muted-foreground">还没有安装插件</p><Button type="button" variant="outline" size="sm" onClick={() => onTabChange('discover')}>发现资源</Button></div>}

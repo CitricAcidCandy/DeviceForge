@@ -198,6 +198,7 @@ export function DeviceScreen({
   const keyAction = useAction();
   const wifiAction = useAction();
   const targetKey = JSON.stringify(device.selection);
+  const [progressTarget, setProgressTarget] = useState<HTMLDivElement | null>(null);
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [deviceFrame, setDeviceFrame] = useState<HTMLDivElement | null>(null);
   const [text, setText] = useState('');
@@ -1470,7 +1471,7 @@ export function DeviceScreen({
               )}
             </div>
           </div>
-          {!studio.panelOpen && <StudioActions shots={currentShots} target={studio.actionTarget} capture={shoot} toggle={activeSession ? releaseLive : startLive} running={activeSession} blocked={blocked} canCapture={!shareInfo && canScreenshot && !action.pending}
+          {!studio.panelOpen && <StudioActions progressRef={setProgressTarget} shots={currentShots} target={studio.actionTarget} capture={shoot} toggle={activeSession ? releaseLive : startLive} running={activeSession} blocked={blocked} canCapture={!shareInfo && canScreenshot && !action.pending}
             inspect={() => onPaneChange ? onPaneChange('params') : studio.setPanelOpen(true)} retry={checkLive} checking={action.pending} pluginBlocked={pluginBlocked} />}
         </>}
         {/* 只让画面层滚动：四角弧线长在画面外面，放大后要跟着画面走。留 10px 内边距给括弧站脚。 */}
@@ -1640,7 +1641,7 @@ export function DeviceScreen({
               if (!launcherOpen && missingOperations && workbenchActive) refreshCatalog();
               setLauncherOpen((open) => !open);
             }}
-            launcher={active && applicationPane && !shareInfo && <AppLauncher key={targetKey} open={launcherOpen}
+            launcher={active && applicationPane && !shareInfo && <AppLauncher progressTarget={progressTarget} key={targetKey} open={launcherOpen}
               services={services} target={device.selection} listing={packages} trigger={applicationTrigger}
               recents={capabilityGate(device, operations, 'app.recents')}
               frame={deviceFrame} landscape={orientation === 'landscape'}

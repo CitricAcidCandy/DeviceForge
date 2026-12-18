@@ -108,7 +108,8 @@ export function installationIssue(entry: PluginInstallation | undefined, label: 
   return null;
 }
 
-export function StudioActions({ shots, target, capture, toggle, running, blocked, canCapture, inspect, retry, checking, pluginBlocked }: {
+export function StudioActions({ progressRef, shots, target, capture, toggle, running, blocked, canCapture, inspect, retry, checking, pluginBlocked }: {
+  readonly progressRef?: (node: HTMLDivElement | null) => void;
   readonly shots: Capture[];
   readonly target: HTMLElement | null;
   readonly capture: () => void;
@@ -123,6 +124,7 @@ export function StudioActions({ shots, target, capture, toggle, running, blocked
 }) {
   const reasonId = useId();
   const actions = <div role="group" aria-label="设备画面操作" className="grid w-full grid-cols-2 gap-x-3 gap-y-2 text-sm font-semibold">
+    <div ref={progressRef} className="col-span-2 min-w-0 empty:hidden" />
     <CaptureStack key={shots[0]?.device} shots={shots} />
     {blocked && <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5">
       <span id={reasonId} role="status" className="mr-auto font-medium text-warning">{blocked}</span>

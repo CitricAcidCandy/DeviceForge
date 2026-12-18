@@ -432,6 +432,12 @@
   gap: 4px;
   color: var(--foreground);
 }
+.studio-recents-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+}
 .studio-recents-toggle {
   display: grid;
   place-items: center;
@@ -444,6 +450,11 @@
   cursor: pointer;
 }
 .studio-recents-toggle:hover { box-shadow: 0 2px 8px #10102333; }
+.studio-recents-clear:is(:hover, :focus-visible),
+.studio-recents-list button[data-release] .studio-recent-stop {
+  color: var(--destructive, #d73945);
+}
+.studio-recents button:disabled { cursor: wait; opacity: .65; }
 .studio-recents-list {
   --fade-direction: to bottom;
   display: flex;
@@ -462,11 +473,27 @@
 .studio-recents-list[data-before] { --start-color: transparent; }
 .studio-recents-list[data-after] { --end-color: transparent; }
 .studio-recents-list button {
+  position: relative;
   flex: none;
   padding: 5px 3px;
   border-radius: 12px;
   cursor: pointer;
+  user-select: none;
+  touch-action: pan-y pinch-zoom;
 }
+.studio-recent-stop {
+  position: absolute;
+  inset: 0 10% 0 auto;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+}
+.studio-recents-list button[data-dragging] .studio-recent-stop { opacity: .65; }
+.studio-recents-list button[data-release] .studio-recent-stop { opacity: 1; }
+.studio-recents-list button[data-dragging] { cursor: grabbing; }
+.studio-recents-list button[data-dragging] .studio-recent-card { transition: none; }
+.studio-recents-list button[data-release] .studio-recent-card { opacity: .48; }
 .studio-recent-card {
   display: flex;
   flex-direction: column;
@@ -476,7 +503,8 @@
   line-height: 20px;
   font-weight: 600;
   transform: perspective(420px) rotateY(24deg) scale(.92);
-  transition: transform .18s ease;
+  translate: var(--recent-drag, 0) 0;
+  transition: transform .18s ease, translate .18s ease, opacity .18s ease;
 }
 .studio-recent-label {
   display: -webkit-box;
@@ -532,13 +560,16 @@ span.studio-recent-window {
   padding: 4px;
 }
 .device-workbench[data-orientation='landscape'] .studio-recents-list button {
+  touch-action: pan-x pinch-zoom;
   min-width: 80px;
   max-width: var(--recent-width);
   padding: 4px 6px;
 }
 :where(.device-workbench[data-orientation='landscape']) .studio-recent-card {
+  translate: 0 var(--recent-drag, 0);
   transform: perspective(420px) rotateX(-20deg) scale(.93);
 }
+.device-workbench[data-orientation='landscape'] .studio-recent-stop { inset: auto 0 10%; }
 .studio-recents[data-mode='icons'] .studio-recent-card,
 .studio-recents-list button:is(:hover, :focus-visible) .studio-recent-card {
   transform: none;

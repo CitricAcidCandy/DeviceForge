@@ -444,20 +444,26 @@ test('应用抽屉缓存、搜索、悬浮工具、危险操作确认、日志�
   const initialList = deferred<void>();
   const backgroundList = deferred<void>();
   let packageReads = 0;
+  let foreground = 'org.demo.music';
+  let rejectStop = false;
   const devices = { ...services.runtime.devices, snapshot: () => directory,
     invoke: async ({ capability, input }: { capability: string; input: unknown }) => {
       calls.push([capability, input]);
+      if (capability === 'app.stop' && rejectStop) throw new Error('模拟设备拒绝停止应用');
       if (capability === 'packages') {
         packageReads++;
         if (packageReads === 1) await initialList.promise;
         if (packageReads === 2) await backgroundList.promise;
       }
       const result = capability === 'app.recents' ? {
-        output: 'org.demo.music\norg.demo.notes\norg.demo.chat', foreground: 'org.demo.music',
+        output: 'org.demo.music\norg.demo.notes\norg.demo.chat\norg.demo.mail\norg.demo.maps\norg.demo.books', foreground,
         revision: 'a'.repeat(64),
         applications: [
           { identifier: 'org.demo.notes', label: '笔记', preview: 'AAAA' },
           { identifier: 'org.demo.chat', label: '聊天' },
+          { identifier: 'org.demo.mail', label: '邮件' },
+          { identifier: 'org.demo.maps', label: '地图' },
+          { identifier: 'org.demo.books', label: '阅读' },
         ],
       } : capability === 'packages' ? {
         output: 'package:org.demo.photos\npackage:org.demo.music',
@@ -663,7 +669,8 @@ test('应用抽屉缓存、搜索、悬浮工具、危险操作确认、日志�
         [suffix === 'apk' ? 'app.install' : 'app.install_apks', { artifact_id: suffix === 'aab' ? builtId : uploadId }],
         ['packages', { launcher: true }],
       ]);
-      assert.match(element.textContent!, /安装完成/);
+      assert.doesNotMatch(element.textContent!, /安装完成|正在上传|正在安装到设备/);
+      assert.equal(element.querySelector('[aria-label="安装进度"], [aria-label$=" 更多操作"]'), null);
     }
     await act(async () => button('关闭应用列表').click());
     const dragOver = (node: Element, data: object) => {
@@ -713,6 +720,33 @@ test('应用抽屉缓存、搜索、悬浮工具、危险操作确认、日志�
     assert.equal(element.querySelector('[aria-label="切换到 音乐"]'), null);
     const area = element.querySelector<HTMLElement>('.media-canvas-area')!;
     const rail = area.querySelector<HTMLElement>('.studio-recents')!;
+    async function swipe(item: HTMLButtonElement, x: number, y: number, cancel = false) {
+      const pointer = (type: string, clientX: number, clientY: number) => item.dispatchEvent(
+        new browser.window.PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 3, clientX, clientY }));
+      await act(async () => {
+        pointer('pointerdown', 120, 120);
+        pointer('pointermove', 120 + x, 120 + y);
+        const ready = item.hasAttribute('data-release');
+        pointer(cancel ? 'pointercancel' : 'pointerup', 120 + x, 120 + y);
+        assert.equal(item.hasAttribute('data-dragging'), false);
+        if (!cancel) item.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true, detail: 1 }));
+        if (cancel) assert.ok(ready);
+      });
+    }
+    const previousCalls = calls.length;
+    await swipe(notes, -18, 0);
+    await swipe(notes, 90, 0);
+    await swipe(notes, -5, -90);
+    await swipe(notes, -90, 0, true);
+    assert.equal(calls.length, previousCalls, '短拖、反向拖、滚动和取消均不触发启动或停止');
+    rejectStop = true;
+    await swipe(notes, -90, 0);
+    assert.deepEqual(calls.at(-1), ['app.stop', { package: 'org.demo.notes' }]);
+    assert.equal(button('切换到 笔记'), notes, '停止失败时保留任务');
+    rejectStop = false;
+    await swipe(button('切换到 聊天'), -90, 2);
+    assert.deepEqual(calls.at(-1), ['app.stop', { package: 'org.demo.chat' }]);
+    assert.equal(rail.querySelector('[aria-label="切换到 聊天"]'), null);
     Object.defineProperties(area, { clientWidth: { value: 800 }, clientHeight: { value: 280 } });
     Object.defineProperty(area.querySelector('.media-frame')!, 'offsetWidth', { value: 360 });
     await act(async () => button('切换为应用图标').click());
@@ -745,6 +779,20 @@ test('应用抽屉缓存、搜索、悬浮工具、危险操作确认、日志�
     list.scrollLeft = 240;
     list.dispatchEvent(new browser.window.Event('scroll'));
     assert.equal(list.hasAttribute('data-after'), false);
+    foreground = 'org.demo.notes';
+    const mail = button('切换到 邮件');
+    const beforeScroll = calls.length;
+    await swipe(mail, -90, 0);
+    assert.equal(calls.length, beforeScroll);
+    await swipe(mail, 0, -90);
+    assert.deepEqual(calls.at(-1), ['app.stop', { package: 'org.demo.mail' }]);
+    assert.equal(rail.querySelector('[aria-label="切换到 邮件"]'), null);
+    const beforeClear = calls.length;
+    foreground = 'org.demo.maps';
+    await act(async () => button('一键清除后台任务').click());
+    assert.deepEqual(calls.slice(beforeClear).filter(call => Array.isArray(call) && call[0] === 'app.stop'), [
+      ['app.stop', { package: 'org.demo.music' }], ['app.stop', { package: 'org.demo.books' }],
+    ], '批量清理跳过刚切换到前台的应用和列表外应用');
   } finally {
     browser.window.localStorage.removeItem('deviceforge.studio.sampleOnLaunch');
     browser.window.localStorage.removeItem('deviceforge.studio.sampleOnLaunch.settings');

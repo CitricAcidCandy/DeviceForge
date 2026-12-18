@@ -355,26 +355,18 @@ impl ProcessPlugin {
             let prepare_deadline =
                 deadline.unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(120));
             Some(
-                execution_deadline::run(&cancel, Some(prepare_deadline), async {
-                    if deadline.is_some() {
-                        InvocationFiles::prepare_until(
-                            self.artifacts.as_deref(),
-                            artifact_access,
-                            &input,
-                            cancel.clone(),
-                            deadline,
-                        )
-                        .await
-                    } else {
-                        InvocationFiles::prepare(
-                            self.artifacts.as_deref(),
-                            artifact_access,
-                            &input,
-                            cancel.clone(),
-                        )
-                        .await
-                    }
-                })
+                execution_deadline::run(
+                    &cancel,
+                    Some(prepare_deadline),
+                    InvocationFiles::prepare_operation(
+                        self.artifacts.as_deref(),
+                        artifact_access,
+                        &input,
+                        cancel.clone(),
+                        deadline,
+                        operation,
+                    ),
+                )
                 .await?,
             )
         } else {

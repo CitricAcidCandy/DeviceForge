@@ -10,6 +10,7 @@ use serde_json::json;
 pub(super) async fn run(session: &Session, input: BuildInput) -> Result<Output> {
     let signing = session.signing().await?;
     let destination = session.root.join("built.apks");
+    let limit = session.input.size.saturating_mul(4).max(common::LIMIT);
     let args = vec![
         "build-apks".into(),
         format!("--bundle={}", session.input.path.display()),
@@ -27,7 +28,7 @@ pub(super) async fn run(session: &Session, input: BuildInput) -> Result<Output> 
             args,
             Watch::File {
                 path: destination.clone(),
-                limit: common::LIMIT,
+                limit,
             },
         )
         .await
@@ -38,12 +39,14 @@ pub(super) async fn run(session: &Session, input: BuildInput) -> Result<Output> 
     let mode = input.mode.core();
     let summary = session
         .work(move |control| {
-            let mut archive = common::archive(&destination, control)?;
-            Ok(deviceforge_android_package_core::android::validate_apks(
-                &mut archive,
-                mode,
-                control,
-            )?)
+            let mut archive = common::archive_with_limit(&destination, control, limit)?;
+            Ok(
+                deviceforge_android_package_core::android::validate_install_apks(
+                    &mut archive,
+                    mode,
+                    control,
+                )?,
+            )
         })
         .await?;
     let artifact = session.publish("built.apks").await?;
