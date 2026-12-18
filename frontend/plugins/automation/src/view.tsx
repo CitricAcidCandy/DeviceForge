@@ -2,14 +2,17 @@ import { hostUi } from '@deviceforge/plugin-sdk';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { HostContext, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
 import { createAutomationServices } from './services.ts';
-const { PageTitle } = hostUi();
 const { Tabs, TabsList, TabsTrigger, TabsContent } = hostUi();
 import type { AutomationServices } from './services.ts';
-import { DeviceAutomation } from './components/DeviceAutomation/index.tsx';
+import { DeviceAutomation, useAutomationDevice } from './components/DeviceAutomation/index.tsx';
 import { DesktopAutomation } from './components/DesktopAutomation/index.tsx';
 import { InputTraceAutomation } from './components/InputTraceAutomation/index.tsx';
 
+const tabStyle = 'h-[54px] flex-none border-b-[3px] px-4 text-[15px] text-muted-foreground data-[state=active]:border-studio-action-ink data-[state=active]:font-bold data-[state=active]:text-studio-action-ink @max-[420px]/automation:h-11 @max-[420px]/automation:px-1 @max-[420px]/automation:text-sm';
+
 export function AutomationPage({ services, instance }: { services: AutomationServices; instance?: WorkspaceViewContext }) {
+  const device = useAutomationDevice(services);
+  const { selected, selection } = device.snapshot;
   useEffect(() => {
     void services.operations.list(services.context.signal).catch(() => undefined);
   }, [services]);
@@ -24,20 +27,31 @@ export function AutomationPage({ services, instance }: { services: AutomationSer
     };
   }, [instance]);
   const readVisibility = useCallback(() => instance?.snapshot().visible ?? true, [instance]);
-  const visible = useSyncExternalStore(subscribeVisibility, readVisibility);
+  const visible = useSyncExternalStore(subscribeVisibility, readVisibility, readVisibility);
   return (
     <div hidden={!visible} inert={!visible} className="@container/automation-page h-full min-h-0 min-w-0 w-full overflow-hidden">
-    <section className="@container/automation mx-auto flex h-full min-h-0 min-w-0 w-full max-w-[1648px] flex-1 flex-col overflow-hidden px-6 pb-7 pt-[22px] text-sm @max-[900px]/automation-page:px-4 @max-[900px]/automation-page:pb-6 @max-[900px]/automation-page:pt-4" data-product-page="automation">
-      <PageTitle title="自动化" />
-      <Tabs className="mt-4 flex min-h-0 min-w-0 flex-1 flex-col gap-0" value={workspace} onValueChange={setWorkspace}>
-        {/* 标签栏不滚动：三个短标签用换行容纳，避免出现横向滚动条压掉下划线。 */}
-        <TabsList className="max-w-full shrink-0 flex-wrap" aria-label="自动化工作区">
-          <TabsTrigger value="device">设备步骤</TabsTrigger>
-          <TabsTrigger value="desktop">桌面操作</TabsTrigger>
-          <TabsTrigger value="trace">输入录制与回放</TabsTrigger>
-        </TabsList>
+    <section className="@container/automation mx-auto flex h-full min-h-0 min-w-0 w-full max-w-[1648px] flex-col overflow-hidden bg-card px-[30px] text-sm @max-[900px]/automation-page:px-5 @max-[480px]/automation-page:px-3" data-product-page="automation">
+      <h1 className="sr-only">自动化</h1>
+      <Tabs className="flex min-h-0 min-w-0 flex-1 flex-col gap-0" value={workspace} onValueChange={setWorkspace}>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 border-b border-studio-tag">
+          <TabsList className="-mb-px justify-start gap-[22px] border-0" aria-label="自动化工作区">
+            <TabsTrigger className={tabStyle} value="device">设备步骤</TabsTrigger>
+            <TabsTrigger className={tabStyle} value="desktop">桌面操作</TabsTrigger>
+            <TabsTrigger className={tabStyle} value="trace">输入录制与回放</TabsTrigger>
+          </TabsList>
+          {workspace === 'device' && (
+            <div role="status" className="flex min-w-0 items-center gap-2 py-2 @min-[720px]/automation:gap-8 @min-[720px]/automation:pr-6">
+              <span className="max-w-[26cqw] truncate font-mono text-[15px] font-bold text-studio-action-ink" title={selection?.localId}>
+                {selected?.model || selection?.localId || '未选择设备'}
+              </span>
+              <span className={device.ready ? 'text-success' : 'text-muted-foreground'}>
+                {device.ready ? '设备就绪' : '等待支持输入的在线设备'}
+              </span>
+            </div>
+          )}
+        </div>
         <TabsContent className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain data-[state=inactive]:hidden" value="device" forceMount hidden={workspace !== 'device'}>
-          <DeviceAutomation services={services} />
+          <DeviceAutomation services={services} {...device} />
         </TabsContent>
         <TabsContent className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain data-[state=inactive]:hidden" value="desktop" forceMount hidden={workspace !== 'desktop'}>
           <DesktopAutomation services={services} visible={visible && workspace === 'desktop'} />

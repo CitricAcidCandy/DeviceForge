@@ -31,6 +31,7 @@ fn external_state(
             "shared-runtime".into(),
             state::Selection {
                 origin: DependencyOrigin::Local,
+                from_user_config: false,
                 version: "unversioned".into(),
                 entries: BTreeMap::from([("program".into(), executable)]),
                 key: None,
@@ -60,6 +61,7 @@ async fn failed_second_snapshot_never_invalidates_previous_index_or_first_snapsh
     let mut resolved = store.resolve(target.clone()).unwrap();
     resolved.components.push(targets::Component {
         kind: DependencyTargetKind::Browser,
+        directory: store.browser_roots[0].join("second-component"),
         id: "second-component".into(),
         deployment_digest: "second-deployment".into(),
         runtime: None,
@@ -219,6 +221,48 @@ async fn runtime_dependency_without_configuration_bindings_is_in_snapshot_and_le
             .unwrap(),
         vec![key]
     );
+}
+
+#[tokio::test]
+async fn managed_release_precedes_legacy_copy_only_with_current_marker() {
+    let temporary = tempfile::tempdir().unwrap();
+    let home = temporary.path().join("user");
+    let store = FilePluginDependencies::open(
+        &home,
+        vec![home.join("plugins"), temporary.path().join("legacy")],
+        Vec::new(),
+    )
+    .await
+    .unwrap();
+    let target = tests::deploy(&store, "provider", vec![tests::dependency("*")]);
+    let legacy = store.server_roots[1].join(&target.id);
+    files::write(&legacy.join("manifest.json"), &serde_json::json!({"id":"provider"})).unwrap();
+    assert!(matches!(store.resolve(target.clone()), Err(Error::Conflict(_))));
+    let revision = "b".repeat(64);
+    files::write(
+        &store.root.join("installations/releases/feature.json"),
+        &serde_json::json!({
+            "id":"feature", "version":"1.0.0", "name":"设备能力", "description":"",
+            "revision":revision, "enabled":true, "status":"enabled", "installed_at":1,
+            "components":[{"id":"provider", "kind":"server", "version":"1.0.0",
+                "revision":revision, "entry_path":"bin/provider"}], "tools":[], "requirements":[]
+        }),
+    ).unwrap();
+    files::write(
+        &store.root.join("installations/manifests").join(format!("{revision}.json")),
+        &serde_json::json!({"id":"feature"}),
+    ).unwrap();
+    let marker = store.server_roots[0].join("provider/installation.json");
+    let mut identity = serde_json::json!({"format_version":1, "component_id":"provider",
+        "kind":"server", "release_id":"feature", "revision":revision});
+    files::write(&marker, &identity).unwrap();
+    let resolved = store.resolve(target.clone()).unwrap();
+    assert_eq!(resolved.target.id, "feature");
+    assert_eq!(resolved.manifest.dependencies.len(), 1);
+    assert_eq!(store.resolve(resolved.target).unwrap().revision, resolved.revision);
+    identity["revision"] = serde_json::Value::String("a".repeat(64));
+    files::write(&marker, &identity).unwrap();
+    assert!(matches!(store.resolve(target), Err(Error::Conflict(_))));
 }
 
 #[tokio::test]

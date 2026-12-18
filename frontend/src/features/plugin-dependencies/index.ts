@@ -1,8 +1,9 @@
 export { createPluginDependencies } from './models/dependencies.ts';
 export type { PluginDependenciesController } from './models/dependencies.ts';
 export { createPluginDependenciesHttp } from './services/http.ts';
-export { canInstallDependency, missingRequiredDependencies } from './utils/rules.ts';
+export { canInstallDependency, batchRequiredDependencies } from './utils/rules.ts';
 export type {
-  DependencyCommand, DependencyIssue, DependencyTarget, PluginDependency,
+  DependencyCommand, DependencyIssue, DependencyIssueView, DependencyPolicy, DependencyRepairAction,
+  DependencyRepairActionKind, DependencyRepairCommand, DependencyRepairPlan, DependencyTarget, PluginDependency,
   PluginDependenciesOptions, PluginDependenciesState, PluginDependenciesView,
 } from './types/index.ts';

@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "../src/app/composition/message-service.ts",
+    "../src/app/product/platform-services.ts",
+    "./composition-message-service.test.ts"
+  ]
+}

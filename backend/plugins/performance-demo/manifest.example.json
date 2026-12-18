@@ -1,6 +1,6 @@
 {
   "id": "performance_demo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "protocol_version": 2,
   "executable": "C:\\DeviceForge\\plugins\\performance_demo\\deviceforge-performance-demo-plugin.exe",
   "args": [],

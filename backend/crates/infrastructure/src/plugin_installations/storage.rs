@@ -125,6 +125,14 @@ pub(super) fn component_root(
 
 #[async_trait::async_trait]
 impl InstallationStore for FilePluginInstallations {
+    async fn migration_plan(&self, source: InstallSource) -> Result<MigrationPlan> {
+        super::migration::plan(self, source).await
+    }
+    async fn rollback_migration(&self, id: &str, expected: &str) -> Result<()> {
+        let (id, expected) = (id.to_owned(), expected.to_owned());
+        self.work(move |store| transaction::rollback_migration(store, &id, &expected))
+            .await
+    }
     async fn plan(&self, source: InstallSource) -> Result<InstallationPlan> {
         prepare::plan(self, source).await
     }

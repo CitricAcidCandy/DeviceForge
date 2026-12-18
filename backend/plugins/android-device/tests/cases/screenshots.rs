@@ -11,6 +11,24 @@ fn request(fixture: &Fixture) -> (serde_json::Value, std::path::PathBuf) {
 }
 
 #[test]
+fn logcat_exports_the_device_buffer_into_the_authorized_directory() {
+    let fixture = Fixture::new("logcat-success");
+    let (mut request, output_root) = request(&fixture);
+    request["operation"] = json!("logcat");
+    let data = b"--------- beginning of main\nsample\n";
+    let reply = artifacts::run(&fixture, request, data, b"", 0);
+    assert_eq!(
+        fixture.argv(1),
+        vec!["-s", support::SERIAL, "shell", "logcat", "-d"]
+    );
+    assert_eq!(
+        reply["response"]["outputs"],
+        json!([{"filename":"logcat.txt"}])
+    );
+    assert_eq!(fs::read(output_root.join("logcat.txt")).unwrap(), data);
+}
+
+#[test]
 fn screenshot_uses_fixed_argv_and_publishes_only_authorized_png() {
     let fixture = Fixture::new("screenshot-success");
     let (request, output_root) = request(&fixture);

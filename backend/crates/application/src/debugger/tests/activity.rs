@@ -11,6 +11,185 @@ fn activity_query(session: &DebugSession) -> ActivityQuery {
 }
 
 #[test]
+fn debugger_invoke_activity_browser_records_entry_without_business_input() {
+    let service = DebuggerService::new();
+    let instance = register(&service);
+    let session = open(&service, &instance);
+    for (kind, version) in [("command", None), ("service", Some("1"))] {
+        let mut parameters = json!({"kind":kind,"id":"test.plugin.open","input":{"business_value":"never-store-in-step"},
+            "confirmed":true,"allow_unknown_side_effects":true});
+        if let Some(version) = version {
+            parameters["version"] = json!(version);
+        }
+        service
+            .enqueue(DebugCommandRequest {
+                session_id: session.session_id.clone(),
+                tool: DebugTool::Invoke,
+                parameters,
+            })
+            .unwrap();
+        let page = service.activity(activity_query(&session)).unwrap();
+        assert_eq!(page.items[0].steps.len(), 1, "普通调用也应提供实际入口展示");
+        assert_eq!(page.items[0].steps[0].id, "test.plugin.open");
+        let label = page.items[0].steps[0].label.as_deref().unwrap();
+        assert!(label.contains(if kind == "command" {
+            "命令"
+        } else {
+            "服务"
+        }));
+        if version.is_some() {
+            assert!(label.contains("1"));
+        }
+        assert!(
+            !serde_json::to_string(&page)
+                .unwrap()
+                .contains("never-store-in-step")
+        );
+    }
+}
+
+fn server_session(service: &DebuggerService, generation: &str) -> DebugSession {
+    service
+        .open_session(SessionRequest {
+            target: DebugTarget {
+                target_kind: TargetKind::Server,
+                instance_id: None,
+                plugin_id: "test.server".into(),
+                generation: Some(generation.into()),
+                version: Some("1".into()),
+            },
+        })
+        .unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn debugger_invoke_activity_server_cancellation_and_original_session_are_isolated() {
+    let service = DebuggerService::new();
+    let agent = server_session(&service, "g1");
+    let observer = server_session(&service, "g1");
+    let next_generation = server_session(&service, "g2");
+    let step = invocation_activity_step("service", "test.server.read", Some("1"));
+    assert_eq!(
+        service
+            .begin_server_invocation(&agent.session_id, &next_generation.target, step.clone())
+            .unwrap_err()
+            .code,
+        ErrorCode::StaleTarget
+    );
+    let receipt = service
+        .begin_server_invocation(&agent.session_id, &agent.target, step)
+        .unwrap();
+    assert_eq!(receipt.state, CommandState::Delivered);
+    assert!(
+        service.state.lock().unwrap().commands[&receipt.command_id]
+            .parameters
+            .is_null()
+    );
+    assert_eq!(
+        service
+            .activity(activity_query(&observer))
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
+    assert!(
+        service
+            .activity(activity_query(&next_generation))
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    let mut wrong_receipt = receipt.clone();
+    wrong_receipt.session_id = observer.session_id.clone();
+    assert_eq!(
+        service
+            .finish_server_invocation(&wrong_receipt, CommandState::Succeeded, None)
+            .unwrap_err()
+            .code,
+        ErrorCode::WrongInstance
+    );
+    service.close_session(&agent.session_id).unwrap();
+    service
+        .finish_server_invocation(
+            &receipt,
+            CommandState::Succeeded,
+            Some(json!({"job_id":"late-job"})),
+        )
+        .unwrap();
+    let old = service.command_result(&receipt.command_id).unwrap();
+    assert_eq!(old.state, CommandState::CancelledUnconfirmed);
+    assert!(old.response.is_none(), "旧取消终态不能被晚到结果改写");
+    let next = service
+        .begin_server_invocation(
+            &next_generation.session_id,
+            &next_generation.target,
+            invocation_activity_step("operation", "test.server.run", None),
+        )
+        .unwrap();
+    service
+        .finish_server_invocation(
+            &next,
+            CommandState::Succeeded,
+            Some(json!({"job_id":"new-job"})),
+        )
+        .unwrap();
+    assert_eq!(
+        service.command_result(&next.command_id).unwrap().state,
+        CommandState::Succeeded
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn debugger_invoke_activity_server_deadline_releases_capacity_and_history_is_bounded() {
+    let service = DebuggerService::with_config(DebuggerConfig {
+        max_sessions: 1,
+        max_command_history: 1,
+        action_timeout: Duration::from_millis(10),
+        ..DebuggerConfig::default()
+    })
+    .unwrap();
+    let agent = server_session(&service, "g1");
+    let step = invocation_activity_step("operation", "test.server.run", None);
+    let first = service
+        .begin_server_invocation(&agent.session_id, &agent.target, step.clone())
+        .unwrap();
+    assert_eq!(
+        service
+            .begin_server_invocation(&agent.session_id, &agent.target, step.clone())
+            .unwrap_err()
+            .code,
+        ErrorCode::Capacity
+    );
+    tokio::time::advance(Duration::from_millis(11)).await;
+    let second = service
+        .begin_server_invocation(&agent.session_id, &agent.target, step)
+        .unwrap();
+    assert_eq!(
+        service.command_result(&first.command_id).unwrap().state,
+        CommandState::TimedOutUnconfirmed
+    );
+    service
+        .finish_server_invocation(&first, CommandState::Succeeded, None)
+        .unwrap();
+    assert_eq!(
+        service.command_result(&first.command_id).unwrap().state,
+        CommandState::TimedOutUnconfirmed
+    );
+    service
+        .finish_server_invocation(
+            &second,
+            CommandState::Succeeded,
+            Some(json!({"job_id":"second"})),
+        )
+        .unwrap();
+    let page = service.activity(activity_query(&agent)).unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].command_id, second.command_id);
+    assert!(page.gap);
+}
+
+#[test]
 fn debugger_automation_labels_are_optional_bounded_unicode_display_only() {
     let valid = json!({"steps":[{"id":"read","label":"读取当前配置","tool":"data_read","parameters":{"source_id":"aliases"}}],"confirmed":false});
     assert!(validate_debug_command(DebugTool::AutomationRun, &valid).is_ok());

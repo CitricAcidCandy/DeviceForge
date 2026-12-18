@@ -93,13 +93,24 @@ async function fixture(id: string) {
 test('设置多实例所有分类的标签和控件只属于自身，固定入口不重复身份', async () => {
   const first = await fixture('first'), second = await fixture('second');
   try {
-    const expected = ['服务地址', '可选令牌', '市场地址', '界面主题', '配置归属', '归属 ID', '配置区',
-      '配置内容 · JSON', '配置区集合 · JSON', '旧工程备份 · 可选择多个 JSON 文件', '兼容配置区',
+    const expected = ['要连接的服务器', '访问令牌', '市场地址', '配置范围', '归属 ID', '配置区',
+      '配置内容（JSON）', '配置区集合 · JSON', '旧工程备份 · 可选择多个 JSON 文件', '兼容配置区',
       '远端内容 · JSON 原值', '保存远端时更新本地备份'];
     for (const root of [first.root, second.root]) {
       for (const text of expected) control(root, text);
       for (const label of root.querySelectorAll<HTMLLabelElement>('label[for]'))
         assert.equal(root.contains(document.getElementById(label.htmlFor)), true, '所有分类的标签应指向所属实例');
+      const themes = root.querySelector('[role="group"][aria-label="界面主题"]');
+      assert.ok(themes && root.contains(themes), '主题组选项必须带可访问名称并属于当前实例');
+      const themeButtons = [...themes.querySelectorAll<HTMLButtonElement>('button')];
+      assert.equal(themeButtons.length, 1);
+      assert.match(themeButtons[0]?.textContent ?? '', /^默认外观/);
+      assert.equal(themeButtons[0]?.getAttribute('aria-pressed'), 'true');
+      for (const category of root.querySelectorAll<HTMLButtonElement>('nav[aria-label="设置任务"] button')) {
+        const target = document.getElementById(category.getAttribute('aria-controls') ?? '');
+        assert.ok(target && root.contains(target), '分类按钮必须关联所属实例的内容区');
+        assert.equal(target.getAttribute('aria-label'), category.textContent?.trim());
+      }
     }
     const identities = [...document.querySelectorAll<HTMLElement>('[id]')].map((element) => element.id);
     assert.equal(new Set(identities).size, identities.length, '并存设置工作区不得重复控件及关联标识');
@@ -112,30 +123,30 @@ test('设置第二实例远端备份标签只控制自身，JSON草稿切换分�
   try {
     await act(async () => { button(first.root, '工具配置').click(); button(second.root, '工具配置').click(); });
     for (const root of [first.root, second.root]) {
-      const summary = [...root.querySelectorAll('summary')].find((element) => element.textContent?.trim() === '导入与远端配置');
-      assert.ok(summary);
-      await act(async () => { summary.click(); });
-      assert.equal(summary.parentElement?.hasAttribute('open'), true);
+      await act(async () => { button(root, '远端与备份').click(); });
+      assert.equal(button(root, '远端与备份').getAttribute('aria-pressed'), 'true');
     }
     const firstBackup = control(first.root, '保存远端时更新本地备份');
     const secondBackup = control(second.root, '保存远端时更新本地备份');
     await act(async () => { secondBackup.label.click(); });
     assert.equal(firstBackup.element.getAttribute('aria-checked'), 'true');
     assert.equal(secondBackup.element.getAttribute('aria-checked'), 'false');
-    const firstDraft = textarea(first.root, '配置内容 · JSON'), secondDraft = textarea(second.root, '配置内容 · JSON');
+    await act(async () => { button(first.root, '编辑内容').click(); button(second.root, '编辑内容').click(); });
+    const firstDraft = textarea(first.root, '配置内容（JSON）'), secondDraft = textarea(second.root, '配置内容（JSON）');
     await edit(firstDraft, '{"first":1}'); await edit(secondDraft, '{"second":2}');
+    await act(async () => { button(second.root, '远端与备份').click(); });
     const secondRemote = textarea(second.root, '远端内容 · JSON 原值');
     await edit(secondRemote, '{"remote":"second"}');
-    await act(async () => { button(second.root, '服务连接').click(); });
+    await act(async () => { button(second.root, '服务器').click(); });
     await act(async () => { button(second.root, '工具配置').click(); });
-    assert.equal(textarea(first.root, '配置内容 · JSON') === firstDraft, true);
-    assert.equal(textarea(second.root, '配置内容 · JSON') === secondDraft, true);
+    assert.equal(textarea(first.root, '配置内容（JSON）') === firstDraft, true);
+    assert.equal(textarea(second.root, '配置内容（JSON）') === secondDraft, true);
     assert.equal(textarea(second.root, '远端内容 · JSON 原值') === secondRemote, true);
     assert.equal(firstDraft.value, '{"first":1}'); assert.equal(secondDraft.value, '{"second":2}');
     assert.equal(secondRemote.value, '{"remote":"second"}');
     await first.dispose();
     assert.equal(second.root.isConnected, true);
-    assert.equal(textarea(second.root, '配置内容 · JSON') === secondDraft, true);
+    assert.equal(textarea(second.root, '配置内容（JSON）') === secondDraft, true);
     assert.equal(secondDraft.value, '{"second":2}');
     assert.equal(control(second.root, '保存远端时更新本地备份').element.getAttribute('aria-checked'), 'false');
     assert.equal(first.requests(), 0); assert.equal(second.requests(), 0);

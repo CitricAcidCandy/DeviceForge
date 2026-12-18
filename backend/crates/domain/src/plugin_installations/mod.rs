@@ -1,5 +1,7 @@
 //! 统一发布清单、安装状态与可替换存储端口；不依赖 HTTP 和本机路径操作。
+mod migration;
 mod validation;
+pub use migration::*;
 pub use validation::{validate_release_digest, validate_release_path};
 #[cfg(test)]
 mod tests;
@@ -331,6 +333,16 @@ pub struct ResourceCleanupReport {
 pub trait PreparedInstallation: Send {
     fn info(&self) -> &InstalledRelease;
     fn operations(&self) -> &[Operation];
+    async fn commit_migration(self: Box<Self>, _plan: MigrationPlan) -> Result<InstalledRelease> {
+        Err(crate::Error::Conflict("安装存储不支持共同迁移事务".into()))
+    }
+    async fn commit_migration_with_context(
+        self: Box<Self>,
+        plan: MigrationPlan,
+        _context: crate::ExecutionContext,
+    ) -> Result<InstalledRelease> {
+        self.commit_migration(plan).await
+    }
     /// 全部资源先验证，调用方在生命周期门禁中提交并再次核对旧修订。
     async fn commit(self: Box<Self>, expected_revision: Option<String>)
     -> Result<InstalledRelease>;
@@ -338,6 +350,12 @@ pub trait PreparedInstallation: Send {
 
 #[async_trait]
 pub trait InstallationStore: Send + Sync {
+    async fn migration_plan(&self, _source: InstallSource) -> Result<MigrationPlan> {
+        Err(crate::Error::Conflict("安装存储不支持迁移预检".into()))
+    }
+    async fn rollback_migration(&self, _id: &str, _expected: &str) -> Result<()> {
+        Err(crate::Error::Conflict("安装存储不支持共同迁移回滚".into()))
+    }
     async fn plan(&self, source: InstallSource) -> Result<InstallationPlan>;
     async fn prepare(&self, source: InstallSource) -> Result<Box<dyn PreparedInstallation>>;
     async fn prepare_with_progress(

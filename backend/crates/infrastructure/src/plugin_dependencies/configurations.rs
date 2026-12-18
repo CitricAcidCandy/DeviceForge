@@ -45,8 +45,7 @@ pub(super) fn saved(
         let configuration: Saved = files::json(&path)?;
         if configuration.source != "defaults" {
             let mut original = configuration.values;
-            let path = super::targets::component_root(store, component.kind, &component.id)?
-                .join("manifest.json");
+            let path = component.directory.join("manifest.json");
             if path.is_file() {
                 let manifest: Value = files::json(&path)?;
                 if let Some(defaults) = manifest.pointer("/configuration/defaults") {
@@ -83,6 +82,20 @@ pub(super) fn has_override(dependency: &Dependency, values: &BTreeMap<String, Va
             .and_then(Value::as_str)
             .is_some_and(|value| !value.trim().is_empty())
     })
+}
+
+pub(super) fn effective_policy(
+    dependency: &Dependency,
+    policies: &BTreeMap<String, DependencyPolicy>,
+    values: &BTreeMap<String, Value>,
+) -> DependencyPolicy {
+    if let Some(policy) = policies.get(&dependency.id) {
+        *policy
+    } else if has_override(dependency, values) {
+        DependencyPolicy::Pinned
+    } else {
+        DependencyPolicy::Auto
+    }
 }
 
 pub(super) fn candidates(
@@ -143,6 +156,7 @@ pub(super) fn candidates(
         .map(|entries| Candidate {
             selection: Selection {
                 origin: DependencyOrigin::Local,
+                from_user_config: true,
                 version: String::new(),
                 entries,
                 key: None,

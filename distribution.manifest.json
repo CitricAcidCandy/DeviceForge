@@ -1,0 +1,18 @@
+{
+  "metadata_version": 1,
+  "id": "device_forge",
+  "kind": "distribution",
+  "name": "DeviceForge 设备工坊",
+  "summary": "设备工坊宿主与命令行启动入口。",
+  "description": "提供设备工坊宿主、网页工作台和命令行入口。完整发行附带官方插件，设备操作及扩展能力由插件提供。",
+  "keywords": ["设备工坊", "CLI", "设备管理"],
+  "categories": ["runtime"],
+  "applies_to": ["deviceforge"],
+  "supports_mcp": "server",
+  "supports_agent": true,
+  "restart_policy": "service_restart",
+  "author": "DeviceForge",
+  "license": "MIT",
+  "homepage": "https://github.com/CitricAcidCandy/DeviceForge",
+  "visibility": "market"
+}

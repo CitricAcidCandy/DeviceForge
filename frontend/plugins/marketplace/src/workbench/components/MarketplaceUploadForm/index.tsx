@@ -114,7 +114,7 @@ export function MarketplaceUploadForm({
             )}
           </FormRow>
         </FormGrid>
-        <MarketplaceUploadContent selection={selection} disabled={disabled} onChange={onSelectionChange} />
+        <MarketplaceUploadContent key={draft.kind} selection={selection} disabled={disabled} onChange={onSelectionChange} />
         {selection && (
           <p className="text-sm text-muted-foreground">
             已选择：{selection.name}（{selection.files.length} 个文件）
@@ -189,7 +189,7 @@ export function MarketplaceUploadForm({
             )}
           </FormRow>
         </FormGrid>
-        <FormRow label="完整描述">
+        <FormRow label={draft.kind === 'distribution' ? '完整描述 / 更新说明' : '完整描述'}>
           {(control) => (
             <Textarea
               {...control}

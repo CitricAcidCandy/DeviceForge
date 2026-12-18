@@ -24,11 +24,32 @@ test('依赖公开客户端覆盖 release/server/browser，无 plugins 层并保
     assert.equal((await http.get(target, current)).logId, 'dependency-log');
     await http.scan({ target, expected_revision: 'r1' }, current);
     await http.install({ target, expected_revision: 'r2', dependency_ids: ['adb'] }, current);
+    await http.repair({ target, expected_revision: 'r3', action: 'switch_to_managed', dependency_ids: ['adb'] }, current);
     assert.deepEqual(requests, [
       { path: `/api/v2/plugin-dependencies/${kind}/example%20with%20space`, body: null },
       { path: `/api/v2/plugin-dependencies/${kind}/example%20with%20space/scan`, body: { expected_revision: 'r1' } },
       { path: `/api/v2/plugin-dependencies/${kind}/example%20with%20space/install`, body: { expected_revision: 'r2', dependency_ids: ['adb'] } },
+      { path: `/api/v2/plugin-dependencies/${kind}/example%20with%20space/repair`, body: { expected_revision: 'r3', action: 'switch_to_managed', dependency_ids: ['adb'] } },
     ]);
+  }
+});
+
+test('宿主与市场读取旧版依赖时保留版本，不推断策略，拒绝新旧字段混用', async () => {
+  const { isPluginDependencies } = await import('../plugins/marketplace/src/workbench/api/plugin-dependencies.ts');
+  const { repair_plan, ...base } = dependenciesView();
+  const { policy, has_user_override, using_user_override, ...legacy } = dependency({ status: 'ready', version: '3.3.4' });
+  const previous = { ...base, ready: true, dependencies: [legacy] };
+  const read = (payload: unknown) => createPluginDependenciesHttp(createApiClient({
+    baseUrl: 'http://localhost', transport: async () => success(payload, 'legacy'),
+  })).get(base.target, signal());
+  assert.equal(isPluginDependencies(previous), true);
+  const { data } = await read(previous);
+  assert.deepEqual(data.dependencies, [legacy]);
+  assert.deepEqual(data.repair_plan, { issues: [], actions: [] });
+  for (const mixed of [{ ...previous, repair_plan }, base, ...[{ policy }, { has_user_override }, { using_user_override }]
+    .map(fields => ({ ...previous, dependencies: [{ ...legacy, ...fields }] }))]) {
+    assert.equal(isPluginDependencies(mixed), false);
+    await assert.rejects(read(mixed), (error: unknown) => error instanceof ApiError && error.kind === 'protocol');
   }
 });
 

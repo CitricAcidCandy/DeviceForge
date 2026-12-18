@@ -2,10 +2,20 @@
 
 资源服务与 `backend/` 同级，默认监听 `127.0.0.1:7040`，使用 SQLite FTS5 管理 `market.json` 元数据，使用内容寻址目录保存图片、MP4、音频、模型、npx 分发包等字节。
 
-资源服务独立构建、部署和启动；npx 启动器只通过市场地址访问它。可在项目根目录执行 `npm run start:resource-server`，或使用以下命令指定数据目录：
+资源服务独立构建、部署和启动；npx 启动器只通过市场地址访问它。在项目根目录执行以下命令构建正式程序：
 
 ```powershell
-cargo run --release --manifest-path resource-server/Cargo.toml -- --bind 127.0.0.1:7040 --data-dir C:\DeviceForge\market-data
+npm run build:resource-server
+```
+
+Windows 正式程序固定为 `artifacts/resource-server/release/deviceforge-resource-server.exe`，重复构建覆盖同一路径并复用编译缓存，不生成带编号目标目录。调试构建使用 `npm run build:resource-server -- --debug`，输出固定为 `artifacts/resource-server/debug/`。不再使用 `resource-server/target/` 或工程外临时目标目录；构建命令不自动替换或重启正在运行的市场。
+
+程序替换、原数据目录复用、CLI／插件发布及 MCP 指南采用分别见[部署更新](docs/部署更新.md)。
+
+可在项目根目录执行 `npm run start:resource-server`，或使用以下命令指定数据目录，继续复用同一编译目标：
+
+```powershell
+cargo run --release --manifest-path resource-server/Cargo.toml --target-dir artifacts/resource-server -- --bind 127.0.0.1:7040 --data-dir G:\DeviceForge\market-data
 ```
 
 开发和测试构建默认关闭调试信息与增量编译，使用 16 个代码生成单元；正式发布配置保持不变。资源服务是独立 Cargo 工程，配置单独定义，不依赖后端工作区继承。旧缓存不会自动消失；临时调试方式和磁盘处理边界见 [Rust 编译与磁盘占用](../backend/docs/guides/Rust编译与磁盘占用.md)。
@@ -15,7 +25,7 @@ cargo run --release --manifest-path resource-server/Cargo.toml -- --bind 127.0.0
 Windows 下如果使用已经编译好的程序：
 
 ```powershell
-.\deviceforge-resource-server.exe --bind 127.0.0.1:7040 --data-dir C:\DeviceForge\market-data
+.\artifacts\resource-server\release\deviceforge-resource-server.exe --bind 127.0.0.1:7040 --data-dir G:\DeviceForge\market-data
 ```
 
 执行 `.\deviceforge-resource-server.exe -h` 或 `--help` 可查看参数含义、默认值和示例。帮助命令直接退出，不启动服务或创建数据目录。
@@ -23,11 +33,40 @@ Windows 下如果使用已经编译好的程序：
 主要接口：
 
 - `GET|HEAD /api/v1/capabilities`：只读能力探测，返回 `api_version:1` 与完整发布支持；浏览器应在上传前确认能力，缺接口或版本不兼容时提示升级，并停止资源写入。
-- `GET /api/v1/catalog`：组合筛选、FTS5 前缀检索和分页；内部资源默认隐藏。
+- `GET /api/v1/catalog`：组合筛选、FTS5 前缀检索和分页；内部资源默认隐藏。`view=latest` 在筛选后按 ID 选推荐版本再统计分页；省略 `view` 或 `view=all` 保留全部历史，`id` 支持精确查询。规则和示例见[目录版本视图](docs/目录版本视图.md)。
 - `POST /api/v1/catalog`：校验并发布 `market.json`，同一 ID/版本拒绝覆盖。
 - `POST /api/v1/resources`：流式上传并按 SHA-256 原子发布，使用 `x-resource-filename`、`x-resource-kind` 描述内容。
 - `GET|HEAD /api/v1/resources/{sha256}`：支持 ETag、Range、Content-Length 和 Content-Range。
 - `GET /api/v1/resources/{sha256}/meta`：读取资源 MIME、大小、文件名和摘要。
+- `GET|HEAD /npm/{包名}`：只读 npm 版本查询，支持 `@deviceforge%2fcli`；从公开发行 TGZ 的真实 `package.json` 生成版本与 `latest`，下载仍使用原摘要接口。
+
+## 同事通过 npx 启动与安装插件
+
+部署本次新版资源服务后，同事只需安装 Node.js/npm，首次执行以下配置，只把 `@deviceforge` 作用域指向团队市场：
+
+```powershell
+npm config set "@deviceforge:registry" "http://192.168.50.41:7040/npm/"
+```
+
+此后使用固定命令启动：
+
+```powershell
+npx --yes --prefer-online @deviceforge/cli@latest start --marketplace-url "http://192.168.50.41:7040"
+```
+
+无需手动下载；npm 自动下载首次使用的包和新版本，未更新时复用包体缓存。每次使用 `@latest` 和 `--prefer-online` 查询正式最新版；运行中的服务不会被自动替换。不能把 `npx IP地址 包名` 当作 npm 源配置语法。
+
+完整 TGZ 继续按现有方式上传并发布为公开 `distribution` 条目；真实包名必须为 `@deviceforge/cli`，每次新发行递增 TGZ 内 `package.json.version`，例如 `0.1.0` → `0.1.1`，不使用 `+build` 构建元数据。市场展示版本和 `details.package_name` 不参与 npm 版本选择；同包名同版本不同内容会被拒绝，下架也不解除已观察到的版本身份。预发布版本须明确指定，不占用 `latest`。不需要在 npm 官方仓库发布这个包。
+
+新版 CLI 同样支持按市场发布 ID 安装插件。在宿主已经运行时，从另一个终端执行：
+
+```powershell
+npx --yes --prefer-online @deviceforge/cli@latest plugin install marketplace@latest --marketplace-url "http://192.168.50.41:7040"
+```
+
+安装命令连接默认本机7030宿主；远程宿主用 `--api-url http://宿主地址:7030` 指定。支持固定版本，更新须显式使用 `plugin update` 和旧修订，不覆盖已有配置。旧已上传 TGZ 不会自动获得新 CLI 命令，需重新打包并递增版本。此处仅交付源码和定向单元，未替换7040现有服务或发布新 TGZ。完整使用、边界与验证见 [npx 发行入口](docs/npx发行入口.md)及 [CLI 指南](../cli/README.md)。
+
+## 完整插件发布与资源校验
 
 完整功能发布沿用这组接口：先上传随包资源，再上传固定摘要的 `release.json`，最后提交一个市场条目。条目使用 `resource_id` 引用清单，`details.release_format_version=1/2`、`details.host_api_version=2` 标记完整发布，两项必须与清单一致；内部资源不另外生成可见功能卡片。同一 ID/版本发布后禁止替换内容，删除目录条目也不清除原身份绑定。统一打包与发布命令见 [发布工具说明](../scripts/plugin-releases/README.md)。
 
@@ -41,7 +80,7 @@ Windows 下如果使用已经编译好的程序：
 
 资源 GET、HEAD 和 ETag 条件请求共用真实文件存在性与长度检查，文件丢失返回 404，文件长度与元数据不符返回 500，不以成功 HEAD 或 304 掩盖存储损坏。HEAD 仍不返回正文，也不读取完整文件计算摘要；浏览器下载校验和发布闭包校验各自保留。目录提交增加的流式读取成本需在正式部署环境单独测量，不视为性能已验收。
 
-验证入口为 `cargo test --manifest-path resource-server/Cargo.toml`。`tests/publication_http.rs` 直接调用真实路由，覆盖能力 GET/HEAD、浏览器 CORS 预检、资源 HEAD/Range/ETag、完整多平台闭包、组件/工具及清单摘要与长度不符、marker/身份拒绝、失败不预占身份、删除重启后的永久绑定及旧资源兼容，不启动部署端口，也不代表网页或正式发布已验收。
+验证入口为 `cargo test --manifest-path resource-server/Cargo.toml --target-dir artifacts/resource-server`，按任务追加直接相关的测试文件或名称。`tests/publication_http.rs` 直接调用真实路由，覆盖能力 GET/HEAD、浏览器 CORS 预检、资源 HEAD/Range/ETag、完整多平台闭包、组件/工具及清单摘要与长度不符、marker/身份拒绝、失败不预占身份、删除重启后的永久绑定及旧资源兼容，不启动部署端口，也不代表网页或正式发布已验收。
 
 中文文件名上传时，将 `x-resource-filename` 设为 UTF-8 百分号编码，并附加 `x-resource-filename-encoding: percent`；下载响应使用同样的标记。没有编码标记的旧文件名按原样处理。跨域响应公开文件名、摘要等响应头，浏览器可读取并执行摘要校验。
 

@@ -33,7 +33,7 @@
   "dependencies": {
     "lucide-react": "1.56.0",
     "@deviceforge/business-kit": "file:../business-kit",
-    "@deviceforge/contracts": "https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-contracts-0.1.0.tgz"
+    "@deviceforge/contracts": "https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/contracts-v0.1.1/deviceforge-contracts-0.1.1.tgz"
   },
   "peerDependencies": {
     "react-dom": "^19.3.0",

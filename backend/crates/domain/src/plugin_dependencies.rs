@@ -39,6 +39,62 @@ pub enum DependencyOrigin {
     Local,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DependencyPolicy {
+    #[default]
+    Auto,
+    Prefer,
+    Pinned,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DependencyIssueCode {
+    ConfiguredVersionIncompatible,
+    ConfiguredPathInvalid,
+    Missing,
+    Incompatible,
+    CompanionNotReady,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DependencyIssueView {
+    pub code: DependencyIssueCode,
+    pub dependency_id: String,
+    pub current_version: Option<String>,
+    pub required_version: String,
+    pub message: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DependencyRepairActionKind {
+    SwitchToManaged,
+    SwitchToPrefer,
+    InstallRequired,
+    Rescan,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DependencyRepairAction {
+    pub kind: DependencyRepairActionKind,
+    pub label: String,
+    #[serde(default)]
+    pub dependency_ids: Vec<String>,
+    pub preserve_user_config: bool,
+    pub requires_confirmation: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DependencyRepairPlan {
+    #[serde(default)]
+    pub issues: Vec<DependencyIssueView>,
+    #[serde(default)]
+    pub actions: Vec<DependencyRepairAction>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DependencyView {
     pub id: String,
@@ -48,6 +104,9 @@ pub struct DependencyView {
     pub status: DependencyStatus,
     pub source: Option<DependencyOrigin>,
     pub version: Option<String>,
+    pub policy: DependencyPolicy,
+    pub has_user_override: bool,
+    pub using_user_override: bool,
     pub installable: bool,
     pub message: Option<String>,
 }
@@ -58,6 +117,7 @@ pub struct PluginDependencies {
     pub revision: String,
     pub dependencies: Vec<DependencyView>,
     pub ready: bool,
+    pub repair_plan: DependencyRepairPlan,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
@@ -77,6 +137,25 @@ pub struct DependencyRequest {
     pub dependency_ids: Vec<String>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DependencyRepairChange {
+    pub expected_revision: String,
+    pub action: DependencyRepairActionKind,
+    #[serde(default)]
+    pub dependency_ids: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DependencyRepairRequest {
+    pub target: DependencyTarget,
+    pub expected_revision: String,
+    pub action: DependencyRepairActionKind,
+    #[serde(default)]
+    pub dependency_ids: Vec<String>,
+}
+
 #[async_trait]
 pub trait DependencyStore: Send + Sync {
     async fn get(&self, target: DependencyTarget) -> Result<PluginDependencies>;
@@ -90,6 +169,13 @@ pub trait DependencyStore: Send + Sync {
     async fn install(
         &self,
         request: DependencyRequest,
+        cancel: CancellationToken,
+        context: ExecutionContext,
+        progress: Arc<dyn ProgressReporter>,
+    ) -> Result<PluginDependencies>;
+    async fn repair(
+        &self,
+        request: DependencyRepairRequest,
         cancel: CancellationToken,
         context: ExecutionContext,
         progress: Arc<dyn ProgressReporter>,

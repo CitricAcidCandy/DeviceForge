@@ -37,21 +37,22 @@ export function TerminalViewport(props: Props) {
       ]);
       if (disposed || !container.current) return;
       const node = container.current;
+      const palette = node.ownerDocument.defaultView?.getComputedStyle(node);
       const terminal = new Terminal({
         cols: 120,
         rows: 30,
         scrollback: 5000,
         fontFamily: 'Cascadia Code, Consolas, "Microsoft YaHei", monospace',
-        fontSize: 14,
-        lineHeight: 1.25,
+        fontSize: 16,
+        lineHeight: 1.6,
         cursorBlink: true,
         screenReaderMode: true,
         allowTransparency: true,
         theme: {
-          background: '#11140f',
-          foreground: '#edf0e5',
-          cursor: '#d8e5a5',
-          selectionBackground: '#73834f80',
+          background: palette?.getPropertyValue('--studio-black').trim() || '#191831',
+          foreground: '#ffffff',
+          cursor: palette?.getPropertyValue('--studio-lime').trim() || '#c6fa68',
+          selectionBackground: '#ffffff38',
         },
       });
       const fit = new FitAddon();
@@ -158,12 +159,12 @@ export function TerminalViewport(props: Props) {
 
   return (
     <div
-      className="terminal-viewport relative min-h-[160px] min-w-0 flex-1 bg-[#11140f]"
+      className="terminal-viewport relative min-h-[160px] min-w-0 flex-1 bg-studio-black"
       aria-label="终端输出"
     >
       <div
         ref={container}
-        className="terminal-emulator absolute inset-3 [&_.xterm]:h-full [&_.xterm]:p-0 [&_.xterm-viewport]:[scrollbar-width:thin] [&_.xterm-helper-textarea]:min-h-0 [&_.xterm-helper-textarea]:min-w-0"
+        className="terminal-emulator absolute inset-3 @min-[600px]/terminal:inset-6 [&_.xterm]:h-full [&_.xterm]:p-0 [&_.xterm-viewport]:[scrollbar-width:thin] [&_.xterm-helper-textarea]:min-h-0 [&_.xterm-helper-textarea]:min-w-0"
       />
       {error && (
         <p role="alert" className="relative z-10 p-4 text-sm text-red-300">

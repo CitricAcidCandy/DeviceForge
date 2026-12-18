@@ -6,6 +6,8 @@ import './product/layout.css';
 import { CompositionRoot } from './composition/Root.tsx';
 import { officialSources } from './composition/official-sources.ts';
 import { startWorkspace } from './composition/start-workspace.ts';
+import { observeBootstrapInstallations } from './composition/bootstrap-installations.ts';
+import { readBootstrapStatus } from '../services/bootstrap-status.ts';
 import { legacyRouteSurfaces } from './composition/legacy-route-surfaces.ts';
 import { createProductPlatformServices } from './product/platform-services.ts';
 import type { ProductPlatformServices } from './product/platform-services.ts';
@@ -81,7 +83,7 @@ export async function startFrontendApp(documentRef: Document, windowRef: Window)
       services = createProductPlatformServices({
         baseUrl: origin,
         transport: windowRef.fetch.bind(windowRef),
-        esmImporter: createInstalledPackageImporter(origin),
+        esmImporter: createInstalledPackageImporter(origin, import.meta.env.DEV ? officialSources.sources : undefined),
         tokenProvider: () => token || null,
         panelTarget: () => panel,
         componentTarget: () => component,
@@ -115,6 +117,14 @@ export async function startFrontendApp(documentRef: Document, windowRef: Window)
       // 产品启动默认启用已安装插件；独立工厂的构造和静态渲染保持无网络副作用。
       const currentServices = services;
       const defaults = currentServices.pluginDefaults.start(lifetime.signal);
+      void defaults.catch(() => undefined).then(() => observeBootstrapInstallations({
+        readStatus: (signal) => readBootstrapStatus(origin, windowRef.fetch.bind(windowRef), signal),
+        restore: currentServices.runtime.pluginInstallations.restore,
+        signal: currentServices.runtime.host.signal,
+      })).catch((error: unknown) => {
+        if (!currentServices.runtime.host.signal.aborted)
+          console.error('随附插件初始化观察未完成', error instanceof Error ? error.message : '请刷新安装目录');
+      });
       void defaults.catch((error) => {
         if (lifetime.signal.aborted || (error instanceof ApiError && error.kind === 'cancelled'))
           return;

@@ -54,7 +54,7 @@ async fn context() -> InvocationContext {
     context
 }
 
-async fn socket(control: &mut OwnedControl<'_>) -> TcpStream {
+async fn socket_pair() -> (TcpStream, TcpStream) {
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
         .await
         .unwrap();
@@ -62,8 +62,19 @@ async fn socket(control: &mut OwnedControl<'_>) -> TcpStream {
         .await
         .unwrap();
     let (remote, _) = listener.accept().await.unwrap();
+    (local, remote)
+}
+
+async fn socket(control: &mut OwnedControl<'_>) -> TcpStream {
+    let (local, remote) = socket_pair().await;
     control.socket = Some(local);
     control.device = Some(Device::new());
+    remote
+}
+
+async fn video_socket(control: &mut OwnedControl<'_>) -> TcpStream {
+    let (local, remote) = socket_pair().await;
+    control.bind_video(local.into_split().1);
     remote
 }
 
@@ -118,6 +129,24 @@ fn key(action: Action) -> Vec<u8> {
     .unwrap()
 }
 
+fn touch(action: Action, position: (u32, u32)) -> Vec<u8> {
+    Control::Touch {
+        action,
+        pointer_id: 1,
+        x: position.0,
+        y: position.1,
+        width: 864,
+        height: 1920,
+        pressure: if matches!(action, Action::Up) {
+            0.0
+        } else {
+            1.0
+        },
+    }
+    .encode()
+    .unwrap()
+}
+
 async fn no_bytes(remote: &mut TcpStream) {
     let mut buffer = [0_u8; 128];
     assert!(
@@ -132,6 +161,28 @@ async fn read_exact(remote: &mut TcpStream, bytes: &mut [u8]) {
         .await
         .unwrap()
         .unwrap();
+}
+
+#[tokio::test]
+async fn touch_without_video_must_not_inject_stream_coordinates_as_display_pixels() {
+    let config = config();
+    let context = context().await;
+    let mut owner = OwnedControl::new(&parameters(), "owner", false, &config)
+        .await
+        .unwrap();
+    let mut remote = socket(&mut owner).await;
+    let revision = owner
+        .clipboard_guard()
+        .await
+        .unwrap()
+        .view()
+        .control_revision;
+    let result = owner
+        .send(&touch(Action::Down, (432, 960)), Some(revision), &context)
+        .await;
+    assert!(result.is_err());
+    no_bytes(&mut remote).await;
+    assert!(owner.close().await);
 }
 
 #[tokio::test]
@@ -176,6 +227,7 @@ async fn stale_generation_and_non_owner_send_zero_bytes() {
         .await
         .unwrap();
     let mut remote = socket(&mut alice).await;
+    let mut video = video_socket(&mut alice).await;
     let revision = alice
         .clipboard_guard()
         .await
@@ -186,21 +238,30 @@ async fn stale_generation_and_non_owner_send_zero_bytes() {
         .send(&key(Action::Down), revision.checked_sub(1), &context)
         .await
         .unwrap();
+    let tap = touch(Action::Down, (432, 960));
+    alice
+        .send(&tap, revision.checked_sub(1), &context)
+        .await
+        .unwrap();
     no_bytes(&mut remote).await;
+    no_bytes(&mut video).await;
     let mut bob = OwnedControl::new(&parameters, "bob", false, &config)
         .await
         .unwrap();
     let mut bob_remote = socket(&mut bob).await;
+    let mut bob_video = video_socket(&mut bob).await;
     bob.send(&key(Action::Down), Some(revision), &context)
         .await
         .unwrap();
+    bob.send(&tap, Some(revision), &context).await.unwrap();
     no_bytes(&mut bob_remote).await;
+    no_bytes(&mut bob_video).await;
     assert!(bob.close().await);
     assert!(alice.close().await);
 }
 
 #[tokio::test]
-async fn handoff_blocks_old_input_then_writes_key_up_before_granting_successor() {
+async fn handoff_releases_keys_and_touches_on_their_original_connections() {
     let config = config();
     let parameters = parameters();
     let context = context().await;
@@ -208,6 +269,7 @@ async fn handoff_blocks_old_input_then_writes_key_up_before_granting_successor()
         .await
         .unwrap();
     let mut remote = socket(&mut alice).await;
+    let mut video = video_socket(&mut alice).await;
     let revision = alice
         .clipboard_guard()
         .await
@@ -218,6 +280,15 @@ async fn handoff_blocks_old_input_then_writes_key_up_before_granting_successor()
     alice.send(&down, Some(revision), &context).await.unwrap();
     let mut received = vec![0; down.len()];
     read_exact(&mut remote, &mut received).await;
+    assert_eq!(received, down);
+    let touch_down = touch(Action::Down, (432, 960));
+    let touch_move = touch(Action::Move, (648, 1440));
+    for message in [&touch_down, &touch_move] {
+        alice.send(message, Some(revision), &context).await.unwrap();
+        let mut received = vec![0; message.len()];
+        read_exact(&mut video, &mut received).await;
+        assert_eq!(&received, message);
+    }
     let mut bob = OwnedControl::new(&parameters, "bob", false, &config)
         .await
         .unwrap();
@@ -231,10 +302,22 @@ async fn handoff_blocks_old_input_then_writes_key_up_before_granting_successor()
         .unwrap();
     assert!(state.transitioning);
     alice.send(&down, Some(revision), &context).await.unwrap();
+    alice
+        .send(&touch_down, Some(revision), &context)
+        .await
+        .unwrap();
     no_bytes(&mut remote).await;
+    no_bytes(&mut video).await;
     let finished = alice.refresh(&context).await.unwrap();
     read_exact(&mut remote, &mut received).await;
     assert_eq!(received, key(Action::Up));
+    let mut released = [0; 32];
+    read_exact(&mut video, &mut released).await;
+    assert_eq!(released.as_slice(), touch(Action::Up, (648, 1440)));
+    alice.reset_video(&context).await.unwrap();
+    let mut reset = [0];
+    read_exact(&mut video, &mut reset).await;
+    assert_eq!(reset, [17]);
     assert!(!finished.has_control);
     assert_eq!(finished.owner_id.as_deref(), Some("bob"));
     assert!(bob.clipboard_guard().await.unwrap().is_owner());
@@ -306,38 +389,64 @@ async fn close_releases_pressed_touch_and_key_before_socket_shutdown() {
         .await
         .unwrap();
     let mut remote = socket(&mut alice).await;
+    let mut video = video_socket(&mut alice).await;
     let revision = alice
         .clipboard_guard()
         .await
         .unwrap()
         .view()
         .control_revision;
-    let touch = Control::Touch {
-        action: Action::Down,
-        pointer_id: 1,
-        x: 2,
-        y: 3,
-        width: 100,
-        height: 100,
-        pressure: 1.0,
-    }
-    .encode()
-    .unwrap();
+    let tap = touch(Action::Down, (432, 960));
     let down = key(Action::Down);
-    alice.send(&touch, Some(revision), &context).await.unwrap();
+    alice.send(&tap, Some(revision), &context).await.unwrap();
     alice.send(&down, Some(revision), &context).await.unwrap();
-    let mut sent = vec![0; touch.len() + down.len()];
+    let mut sent = vec![0; tap.len()];
+    read_exact(&mut video, &mut sent).await;
+    assert_eq!(sent, tap);
+    let mut sent = vec![0; down.len()];
     read_exact(&mut remote, &mut sent).await;
+    assert_eq!(sent, down);
+    assert!(alice.detach_video().await);
+    let mut released = Vec::new();
+    tokio::time::timeout(Duration::from_secs(1), video.read_to_end(&mut released))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(released, touch(Action::Up, (432, 960)));
     assert!(alice.close().await);
     let mut released = Vec::new();
     tokio::time::timeout(Duration::from_secs(1), remote.read_to_end(&mut released))
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(released.len(), touch.len() + down.len());
-    assert_eq!(released[1], 1);
-    assert_eq!(&released[22..32], &[0; 10]);
-    assert_eq!(&released[32..], &key(Action::Up));
+    assert_eq!(released, key(Action::Up));
+}
+
+#[tokio::test]
+async fn missing_video_during_release_blocks_handoff_without_misrouting_touch_up() {
+    let config = config();
+    let context = context().await;
+    let mut owner = OwnedControl::new(&parameters(), "owner", false, &config)
+        .await
+        .unwrap();
+    let mut remote = socket(&mut owner).await;
+    let mut video = video_socket(&mut owner).await;
+    let revision = owner
+        .clipboard_guard()
+        .await
+        .unwrap()
+        .view()
+        .control_revision;
+    owner
+        .send(&touch(Action::Down, (432, 960)), Some(revision), &context)
+        .await
+        .unwrap();
+    read_exact(&mut video, &mut [0; 32]).await;
+    owner.video_control = None;
+    assert!(!owner.detach_video().await);
+    no_bytes(&mut remote).await;
+    assert!(!owner.close().await);
+    assert!(owner.clipboard_guard().await.unwrap().view().blocked);
 }
 
 #[tokio::test]

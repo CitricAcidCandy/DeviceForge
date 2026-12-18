@@ -110,6 +110,30 @@ test('真实复用界面经公开mount重挂保留草稿，多实例标签唯一
   } finally { await f.dispose(); }
 });
 
+test('未配置项目时可以从空态直接打开设置，保留草稿且不发送请求', async () => {
+  const page = await fixture();
+  const root = page.roots[0];
+  assert.ok(root);
+  try {
+    await page.mount('view_ai.main.default', root);
+    await type(textarea(root, 'sdk'), '待补项目');
+    const entry = [...root.querySelectorAll('button')].find((button) =>
+      button.textContent === '填写项目 ID' && !button.closest('[hidden]'));
+    assert.ok(entry);
+    await act(async () => { entry.click(); });
+    const dialog = page.browser.window.document.querySelector('[role="dialog"]');
+    assert.match(dialog?.textContent ?? '', /项目 ID/);
+    assert.ok(dialog);
+    await act(async () => { dialog.dispatchEvent(new page.browser.window.KeyboardEvent('keydown', {
+      key: 'Escape', bubbles: true,
+    })); });
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    assert.equal(page.browser.window.document.activeElement === entry, true);
+    assert.equal(textarea(root, 'sdk').value, '待补项目');
+    assert.equal(page.network(), 0);
+  } finally { await page.dispose(); }
+});
+
 test('设置切换提供者关闭旧抽屉，不让隐藏SDK页的Portal遮住CLI；草稿按提供者隔离', async () => {
   const f = await fixture(), root = f.roots[0];
   assert.ok(root);
@@ -221,6 +245,7 @@ test('AI设置实例可见性：初始隐藏拒绝旧入口，恢复可正常开
       key: 'Escape', bubbles: true,
     })); });
     assert.equal(dialog.isConnected, false);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     assert.equal(document.activeElement === trigger, true, '正常Escape关闭应返焦原设置入口');
     assert.equal(textarea(root, 'sdk') === draft, true);
     assert.equal(draft.value, '恢复显示后保留的草稿');

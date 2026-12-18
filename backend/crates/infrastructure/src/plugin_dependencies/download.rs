@@ -61,10 +61,15 @@ async fn fetch(
     deadline: Instant,
 ) -> std::result::Result<(), AttemptError> {
     let network_deadline = std::cmp::min(deadline, Instant::now() + Duration::from_secs(30));
+    let header_deadline = if source.kind == SourceKind::Market {
+        network_deadline.min(Instant::now() + Duration::from_secs(3))
+    } else {
+        network_deadline
+    };
     let response = tokio::select! {
         biased;
         _ = cancel.cancelled() => return Err(Error::Cancelled.into()),
-        _ = tokio::time::sleep_until(network_deadline.into()) => return Err(if Instant::now() >= deadline { Error::Timeout.into() } else { AttemptError::Fallback(Error::Dependency("依赖来源网络等待超时".into())) }),
+        _ = tokio::time::sleep_until(header_deadline.into()) => return Err(if Instant::now() >= deadline { Error::Timeout.into() } else { AttemptError::Fallback(Error::Dependency("依赖来源网络等待超时".into())) }),
         response = client.get(url(source)?).send() => response.map_err(network)?,
     };
     if !response.status().is_success() {
@@ -145,6 +150,31 @@ impl FilePluginDependencies {
             .filter(|source| source.platform == Repository::platform() || source.platform == "any")
             .cloned()
             .collect();
+        // 镜像只替换下载地址，入口、长度和摘要始终来自已校验的原声明。
+        for source in dependency.sources.iter().filter(|source| {
+            source.kind == SourceKind::Official
+                && (source.platform == Repository::platform() || source.platform == "any")
+        }) {
+            for base in &self.mirrors {
+                let mut resource = base.clone();
+                resource.set_query(None);
+                resource
+                    .path_segments_mut()
+                    .expect("HTTP 市场目录")
+                    .pop_if_empty()
+                    .extend(["api", "v1", "resources", &source.sha256]);
+                if !sources
+                    .iter()
+                    .any(|s| s.url == resource.as_str() && s.sha256 == source.sha256)
+                {
+                    sources.push(DependencySource {
+                        kind: SourceKind::Market,
+                        url: resource.to_string(),
+                        ..source.clone()
+                    });
+                }
+            }
+        }
         sources.sort_by_key(|source| {
             if source.kind == SourceKind::Market {
                 0
@@ -260,6 +290,7 @@ impl FilePluginDependencies {
             Candidate {
                 selection: Selection {
                     origin: DependencyOrigin::Shared,
+                    from_user_config: false,
                     version: source.version.clone(),
                     entries,
                     key: None,

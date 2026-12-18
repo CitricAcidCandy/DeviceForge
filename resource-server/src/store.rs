@@ -1,4 +1,7 @@
-use crate::model::{CatalogQuery, MarketEntry, Visibility, validate_market_entry};
+use crate::{
+    catalog_versions::select_latest_versions,
+    model::{CatalogQuery, CatalogView, MarketEntry, Visibility, validate_market_entry},
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -84,6 +87,16 @@ impl Store {
                  sha256 TEXT NOT NULL,
                  PRIMARY KEY (id, version)
              );
+             CREATE TABLE IF NOT EXISTS npm_manifests (
+                 sha256 TEXT PRIMARY KEY,
+                 payload TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS npm_release_identities (
+                 name TEXT NOT NULL,
+                 version TEXT NOT NULL,
+                 sha256 TEXT NOT NULL,
+                 PRIMARY KEY (name, version)
+             );
              CREATE VIRTUAL TABLE IF NOT EXISTS market_entries_fts USING fts5(
                  id UNINDEXED,
                  version UNINDEXED,
@@ -145,6 +158,80 @@ impl Store {
     pub fn resource(&self, id: &str) -> Result<ResourceRecord, StoreError> {
         let connection = self.connection.lock().map_err(|_| StoreError::Conflict)?;
         read_resource(&connection, id)?.ok_or(StoreError::Missing)
+    }
+
+    pub(crate) fn distribution_resources(&self) -> Result<Vec<ResourceRecord>, StoreError> {
+        let connection = self.connection.lock().map_err(|_| StoreError::Conflict)?;
+        let mut statement = connection.prepare(
+            "SELECT DISTINCT resources.id FROM resources
+             JOIN market_entries ON resources.id = json_extract(market_entries.payload, '$.resource_id')
+             WHERE market_entries.visibility = 'market'
+               AND json_extract(market_entries.payload, '$.kind') = 'distribution'
+             ORDER BY resources.id LIMIT 513",
+        )?;
+        let ids = statement
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        if ids.len() > 512 {
+            return Err(StoreError::Metadata(
+                "npm发行资源超过单次查询上限512项".into(),
+            ));
+        }
+        ids.into_iter()
+            .map(|id| read_resource(&connection, &id)?.ok_or(StoreError::Missing))
+            .collect()
+    }
+
+    pub(crate) fn npm_manifest(
+        &self,
+        digest: &str,
+    ) -> Result<Option<serde_json::Value>, StoreError> {
+        let connection = self.connection.lock().map_err(|_| StoreError::Conflict)?;
+        let payload: Option<String> = connection
+            .query_row(
+                "SELECT payload FROM npm_manifests WHERE sha256 = ?1",
+                [digest],
+                |row| row.get(0),
+            )
+            .optional()?;
+        payload
+            .map(|value| serde_json::from_str(&value).map_err(|_| StoreError::Conflict))
+            .transpose()
+    }
+
+    pub(crate) fn cache_npm_manifest(
+        &self,
+        digest: &str,
+        manifest: &serde_json::Value,
+    ) -> Result<(), StoreError> {
+        let payload = serde_json::to_string(manifest).map_err(|_| StoreError::Conflict)?;
+        let connection = self.connection.lock().map_err(|_| StoreError::Conflict)?;
+        connection.execute(
+            "INSERT OR IGNORE INTO npm_manifests (sha256, payload) VALUES (?1, ?2)",
+            params![digest, payload],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn bind_npm_identity(
+        &self,
+        name: &str,
+        version: &str,
+        digest: &str,
+    ) -> Result<(), StoreError> {
+        let connection = self.connection.lock().map_err(|_| StoreError::Conflict)?;
+        connection.execute("INSERT OR IGNORE INTO npm_release_identities (name, version, sha256) VALUES (?1, ?2, ?3)", params![name, version, digest])?;
+        let existing: String = connection.query_row(
+            "SELECT sha256 FROM npm_release_identities WHERE name = ?1 AND version = ?2",
+            params![name, version],
+            |row| row.get(0),
+        )?;
+        if existing != digest {
+            return Err(StoreError::Metadata(
+                "同一npm包名和版本不能替换内容，请递增package.json.version".into(),
+            ));
+        }
+        Ok(())
     }
 
     pub fn insert_market_entry(&self, entry: &MarketEntry) -> Result<(), StoreError> {
@@ -255,6 +342,9 @@ impl Store {
                 entries.push(entry);
             }
         }
+        if query.view == CatalogView::Latest {
+            entries = select_latest_versions(entries);
+        }
         if query
             .q
             .as_deref()
@@ -300,6 +390,9 @@ fn read_resource(connection: &Connection, id: &str) -> Result<Option<ResourceRec
 
 fn matches_query(entry: &MarketEntry, query: &CatalogQuery) -> bool {
     if matches!(entry.visibility, Visibility::Internal) {
+        return false;
+    }
+    if query.id.as_ref().is_some_and(|id| &entry.id != id) {
         return false;
     }
     if let Some(kind) = &query.kind

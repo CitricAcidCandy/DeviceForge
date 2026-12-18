@@ -6,10 +6,10 @@ import { StackSection } from './StackSection.tsx';
 import { selectedTimelineScrollLeft, TIMELINE_LAYOUT, timelineRatio } from './timeline.ts';
 import type { SampleBoardProps } from './types.ts';
 
-const CPU_COLOR = '#2F7FE0';
-const FPS_COLOR = '#6C4CF5';
-const MEMORY_COLOR = '#168577';
-const RSS_COLOR = '#8C7BF7';
+const CPU_COLOR = '#273538';
+const FPS_COLOR = '#245E63';
+const MEMORY_COLOR = '#347658';
+const RSS_COLOR = '#59666B';
 const gib = (value: number | null) => value === null ? null : value / 1024 / 1024;
 
 export function SampleBoard(props: SampleBoardProps) {

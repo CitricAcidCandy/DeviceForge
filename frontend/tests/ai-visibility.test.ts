@@ -113,6 +113,64 @@ async function fixture(unit: TestContext) {
   };
 }
 
+test('助手先显示工具进度和完整失败输出，窄窗选择只回填会话且保留草稿', async (unit) => {
+  const page = await fixture(unit);
+  const stream = page.services.sdkStreaming;
+  const initial = stream.snapshot();
+  const id = 'a1234567-1234-1234-1234-123456789abc';
+  const output = 'error\n  <script>example</script>';
+  const snapshot: typeof initial = {
+    ...initial,
+    records: [{ id, operation: 'plugin.ai-sdk.sdk.stream', plugin_id: 'ai-sdk', generation: 'one',
+      created_at: 1, status: 'running', output_sequence: 0, completion: null }],
+    stream: { ...initial.stream, items: [
+      { sequence: 1, completed: false, item: { id: 'item_1', type: 'command_execution' } },
+      { sequence: 2, completed: true, item: { id: 'item_2', type: 'mcp_tool_call', status: 'failed', text: output } },
+      { sequence: 3, completed: true, item: { id: 'item_3', type: 'file_change' } },
+    ] },
+  };
+  unit.mock.method(stream, 'snapshot', () => snapshot);
+  await page.mount(page.view().instance);
+  const log = page.target.querySelector('[aria-label="sdk 助手回答"]');
+  assert.ok(log);
+  assert.match(log.textContent ?? '', /命令执行.*进行中/s);
+  assert.match(log.textContent ?? '', /MCP 调用.*失败/s);
+  assert.match(log.textContent ?? '', /文件改动.*完成/s);
+  assert.equal(log.querySelector('details pre code')?.textContent, output);
+  assert.equal(log.querySelector('script'), null);
+  const input = prompt(page.target);
+  await type(input, '待发送草稿');
+  const select = page.target.querySelector<HTMLSelectElement>('select[aria-label="选择实时会话"]');
+  assert.ok(select);
+  await act(async () => {
+    select.value = id;
+    select.dispatchEvent(new page.browser.window.Event('change', { bubbles: true }));
+  });
+  assert.equal(page.services.drafts.sdk.resumeId, id);
+  assert.equal(page.target.querySelector('aside button[aria-pressed="true"]')?.getAttribute('title'), id);
+  assert.equal(prompt(page.target), input);
+  assert.equal(input.value, '待发送草稿');
+  assert.equal(page.forbidden(), 0);
+  assert.deepEqual(page.requests, []);
+});
+
+test('回答保留行内代码、围栏缩进及尚未闭合的代码，长行在代码区滚动', async (unit) => {
+  const page = await fixture(unit);
+  const draft = page.services.drafts.sdk;
+  draft.lastPrompt = '查看代码';
+  draft.answer = { project_id: 'demo', thread_id: 'thread',
+    text: '使用 `demo`。\r\n```ts\r\n  const value = "<img>";\r\n```\r\n结果\r\n```\r\n  partial' };
+  await page.mount(page.view().instance);
+  const log = page.target.querySelector('[aria-label="sdk 助手回答"]');
+  assert.ok(log);
+  assert.equal(log.querySelector('p code')?.textContent, 'demo');
+  assert.deepEqual([...log.querySelectorAll('pre code')].map((node) => node.textContent),
+    ['  const value = "<img>";', '  partial']);
+  assert.ok(log.querySelector('pre')?.classList.contains('overflow-auto'));
+  assert.equal(log.querySelector('img'), null);
+  assert.match(log.textContent ?? '', /查看代码.*结果/s);
+});
+
 function prompt(root: ParentNode) {
   const input = root.querySelector<HTMLTextAreaElement>('textarea[id$="-assistant-prompt-sdk"]');
   assert.ok(input); return input;

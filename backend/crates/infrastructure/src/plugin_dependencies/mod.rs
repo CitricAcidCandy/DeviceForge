@@ -21,6 +21,7 @@ mod work_queue_tests;
 
 use apk_domain::{Error, Result, plugin_dependencies::*};
 use deviceforge_tool_repository::{Repository, ToolKey};
+pub use state::ComponentBindingSnapshot;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -36,6 +37,7 @@ pub struct FilePluginDependencies {
     browser_roots: Vec<PathBuf>,
     repository: Repository,
     client: reqwest::Client,
+    mirrors: Vec<reqwest::Url>,
     workers: Arc<Semaphore>,
     work_queue: Arc<Semaphore>,
     changes: Arc<Mutex<()>>,
@@ -47,6 +49,16 @@ impl FilePluginDependencies {
         server_roots: Vec<PathBuf>,
         browser_roots: Vec<PathBuf>,
     ) -> Result<Arc<Self>> {
+        Self::open_with_sources(root, server_roots, browser_roots, &[]).await
+    }
+
+    pub async fn open_with_sources(
+        root: &Path,
+        server_roots: Vec<PathBuf>,
+        browser_roots: Vec<PathBuf>,
+        sources: &[String],
+    ) -> Result<Arc<Self>> {
+        let mirrors = crate::plugin_installations::market_urls(sources)?;
         let root = root.to_owned();
         tokio::task::spawn_blocking(move || {
             let root = files::directory(&root)?;
@@ -72,6 +84,7 @@ impl FilePluginDependencies {
                 browser_roots,
                 repository,
                 client: download::client()?,
+                mirrors,
                 workers: Arc::new(Semaphore::new(2)),
                 work_queue: Arc::new(Semaphore::new(64)),
                 changes: Arc::new(Mutex::new(())),
@@ -208,7 +221,16 @@ pub fn snapshot_for(
     id: &str,
     deployment: &Path,
 ) -> Result<Option<PathBuf>> {
-    state::snapshot_for(root, kind, id, deployment)
+    Ok(binding_resolution_for(root, kind, id, deployment)?.map(|binding| binding.snapshot))
+}
+
+pub fn binding_resolution_for(
+    root: &Path,
+    kind: DependencyTargetKind,
+    id: &str,
+    deployment: &Path,
+) -> Result<Option<ComponentBindingSnapshot>> {
+    state::binding_resolution_for(root, kind, id, deployment)
 }
 
 pub(super) fn check(cancel: &CancellationToken, deadline: Instant) -> Result<()> {

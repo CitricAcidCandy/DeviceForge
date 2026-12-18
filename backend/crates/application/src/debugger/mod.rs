@@ -6,6 +6,7 @@ mod commands;
 mod config;
 mod events;
 mod realtime;
+mod server_activity;
 mod server_operations;
 mod sessions;
 mod state;
@@ -18,6 +19,7 @@ pub use commands::{
     DataReadInput, DataWriteInput,
 };
 pub use config::{DebuggerClock, DebuggerConfig};
+pub use server_activity::invocation_activity_step;
 pub use types::*;
 
 /// 校验已脱敏的调试结果结构与编码预算，不读取日志或文件。

@@ -17,10 +17,9 @@ import type {
   ServiceDirectoryEntry,
   ServerServiceAccess,
 } from '../../plugin-sdk/index.ts';
-import { validatePluginContributions } from '../contributions.ts';
+import { contributionIdentities, describeContributionId, validatePluginContributions } from '../contributions.ts';
 import { createExtensionBus } from './bus.ts';
 import { ensureOwner, invoke, isSubmission } from './invocation.ts';
-import { contributionIds } from './types.ts';
 import type { ExtensionOwner, Owned } from './types.ts';
 import { createPluginScope } from '../scope.ts';
 import { awaitActive } from './await-active.ts';
@@ -50,8 +49,7 @@ export function createExtensionRegistry(themeAdapter?: ThemeAdapter) {
   const serviceSchemas = new Map<string, { input: ReturnType<typeof compileServiceSchema>; output: ReturnType<typeof compileServiceSchema> }>();
   const hooks = new Map<string, Owned<BeforeTaskSubmitHook>>();
   const themes = createThemeRegistry(themeAdapter);
-  const ids = new Set<string>();
-  const registrations = new Map<string, ExtensionOwner>();
+  const registrations = new Map<string, { owner: ExtensionOwner; path: string }>();
   const routes = new Set<string>();
   const bus = createExtensionBus();
   const lifetime = new AbortController();
@@ -141,8 +139,13 @@ export function createExtensionRegistry(themeAdapter?: ThemeAdapter) {
     check();
     ensureOwner(owner);
     validatePluginContributions(owner.pluginId, value);
-    const additions = contributionIds(value);
-    if (additions.some((id) => ids.has(id))) throw new Error('已登记的扩展标识发生冲突');
+    const identities = contributionIdentities(value);
+    for (const entry of identities) {
+      const previous = registrations.get(entry.id);
+      if (previous)
+        throw new Error(`插件 ${describeContributionId(owner.pluginId)} 的扩展贡献 ${entry.path} 标识 ${describeContributionId(entry.id)} 已登记：与插件 ${describeContributionId(previous.owner.pluginId)} 第${previous.owner.generation}代的 ${previous.path} 冲突`);
+    }
+    const additions = identities.map((entry) => entry.id);
     const newRoutes = (value.modules ?? []).map((entry) => pageSlotId(owner.pluginId, entry.route));
     if (
       new Set(newRoutes).size !== newRoutes.length ||
@@ -166,7 +169,9 @@ export function createExtensionRegistry(themeAdapter?: ThemeAdapter) {
       releaseThemes?.();
       throw error;
     }
-    for (const id of additions) { ids.add(id); registrations.set(id, registeredOwner); }
+    for (const entry of identities) {
+      registrations.set(entry.id, { owner: registeredOwner, path: entry.path });
+    }
     for (const route of newRoutes) routes.add(route);
     for (const c of value.components ?? [])
       components.set(c.id, { owner: registeredOwner, contribution: c });
@@ -186,9 +191,8 @@ export function createExtensionRegistry(themeAdapter?: ThemeAdapter) {
       released = true;
       owner.context.signal.removeEventListener('abort', stop);
       for (const id of additions) {
-        if (registrations.get(id) !== registeredOwner) continue;
+        if (registrations.get(id)?.owner !== registeredOwner) continue;
         registrations.delete(id);
-        ids.delete(id);
         components.delete(id);
         modules.delete(id);
         commands.delete(id);
@@ -490,7 +494,6 @@ export function createExtensionRegistry(themeAdapter?: ThemeAdapter) {
       serviceSchemas.clear();
       pendingServices.clear();
       hooks.clear();
-      ids.clear();
       registrations.clear();
       routes.clear();
       bus.clear();

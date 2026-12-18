@@ -1,54 +1,52 @@
-import { hostUi } from '@deviceforge/plugin-sdk';
 import { PlusIcon } from 'lucide-react';
-const cn: ReturnType<typeof hostUi>['cn'] = (...inputs) => hostUi().cn(...inputs);
 
 export interface SessionListEntry {
   readonly id: string;
   readonly status: string;
 }
 
-/**
- * 会话栏：把实时会话记录按时间倒序列出。
- * 只负责展示与回填，不发请求；选中与新建由页面编排决定。
- */
 export function SessionList({
   items,
   selectedId,
   onSelect,
   onCreate,
+  onResume,
+  canResume,
 }: {
   items: readonly SessionListEntry[];
   selectedId: string;
   onSelect: (id: string) => void;
   onCreate: () => void;
+  onResume: () => void;
+  canResume: boolean;
 }) {
-  return (
+  const create = (
+    <button type="button" onClick={onCreate} aria-label="新建会话" title="新建会话"
+      className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-studio-action-soft hover:bg-studio-selected">
+      <PlusIcon className="size-4" aria-hidden="true" />
+      <span className="sr-only">新建会话</span>
+    </button>
+  );
+  const resume = items.some((item) => item.id === selectedId) && (
+    <button type="button" onClick={onResume} disabled={!canResume}
+      className="min-h-9 shrink-0 rounded-lg bg-primary px-3 text-studio-note text-primary-foreground disabled:opacity-50">
+      恢复所选会话
+    </button>
+  );
+  const sidebar = (
     <aside
-      className="hidden min-h-0 w-[14.5rem] shrink-0 flex-col border-r border-[color:var(--hairline)] bg-[color:var(--surface-raised)] @min-[800px]/ai:flex"
+      className="flex min-h-0 w-[14.5rem] shrink-0 flex-col border-r border-hairline @max-[800px]/ai:hidden"
       aria-label="实时会话记录"
     >
-      <div className="flex items-center justify-between gap-2 px-6 pb-2 pt-3.5">
-        <h2 className="text-[11px] font-medium tracking-[0.12em] text-[color:var(--text-faint)]">
-          会话
-        </h2>
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-[11px] text-[color:var(--text-ghost)]">
-            {items.length}
-          </span>
-          <button
-            type="button"
-            onClick={onCreate}
-            aria-label="新建会话"
-            className="flex size-5 items-center justify-center rounded-[4px] bg-[color:var(--surface-sunken)] text-[color:var(--text-body)] transition-colors hover:bg-[color:var(--surface-hover)]"
-          >
-            <PlusIcon className="size-3" aria-hidden="true" />
-          </button>
-        </div>
+      <div className="flex h-16 shrink-0 items-center gap-2 border-b border-hairline px-studio-compact">
+        <h2 className="text-studio-label font-semibold">实时会话</h2>
+        <span className="mr-auto font-mono text-studio-meta text-studio-legend">{items.length}</span>
+        {create}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3" role="list">
+      <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {items.length === 0 ? (
-          <p className="px-2 py-3 text-[12px] leading-[1.6] text-[color:var(--text-ghost)]">
-            还没有实时会话记录。
+          <p className="px-3 py-3 text-studio-note text-studio-legend">
+            暂无记录
           </p>
         ) : (
           items.map((item) => {
@@ -57,31 +55,33 @@ export function SessionList({
               <button
                 key={item.id}
                 type="button"
-                role="listitem"
+                aria-pressed={current}
+                title={item.id}
                 onClick={() => onSelect(item.id)}
-                className={cn(
-                  'mb-0.5 flex w-full flex-col items-start gap-1 rounded-[6px] px-2 py-2 text-left transition-colors',
-                  current
-                    ? 'bg-[color:var(--accent)]'
-                    : 'hover:bg-[color:var(--surface-hover)]',
-                )}
+                className="flex w-full flex-col gap-1 rounded-lg px-3 py-2.5 text-left hover:bg-studio-action-soft aria-pressed:bg-studio-selected aria-pressed:text-studio-black"
               >
-                <span
-                  className={cn(
-                    'w-full truncate font-mono text-[12px]',
-                    current
-                      ? 'font-medium text-[color:var(--primary)]'
-                      : 'text-[color:var(--text-strong)]',
-                  )}
-                >
-                  {item.id.slice(0, 12)}
-                </span>
-                <span className="text-[11px] text-[color:var(--text-faint)]">{item.status}</span>
+                <span className="truncate font-mono text-studio-note">{item.id}</span>
+                <span className="text-studio-meta text-studio-legend">{item.status}</span>
               </button>
             );
           })
         )}
       </div>
+      {resume && <div className="flex flex-col p-3">{resume}</div>}
     </aside>
+  );
+  return (
+    <>
+      {sidebar}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline px-studio-compact py-2 @min-[800px]/ai:hidden">
+        <select aria-label="选择实时会话" value={selectedId} onChange={(event) => onSelect(event.target.value)}
+          className="h-9 min-w-0 flex-1 basis-24 truncate rounded-lg bg-studio-action-soft px-2 text-studio-note">
+          <option value="">实时会话（{items.length}）</option>
+          {items.map((item) => <option key={item.id} value={item.id}>{item.id} · {item.status}</option>)}
+        </select>
+        {resume}
+        {create}
+      </div>
+    </>
   );
 }

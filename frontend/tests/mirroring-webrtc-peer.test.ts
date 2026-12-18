@@ -1,9 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createWebRtcPeer } from '../src/features/mirroring-streaming/services/webrtc.ts';
+import { createBrowserWebRtcConnection, createWebRtcPeer } from '../src/features/mirroring-streaming/services/webrtc.ts';
 import type { MirroringOwnership } from '../src/features/mirroring-streaming/index.ts';
 import type { WebRtcOwnershipResult } from '../src/features/mirroring-streaming/services/webrtc-ownership.ts';
 import { FakeControlChannel, FakeMediaStream, FakeMediaTrack, FakeWebRtcConnection } from './webrtc-fixtures.ts';
+
+test('浏览器接收轨道优先低延迟，兼容旧版及只读缓冲属性', () => {
+  const connection = new EventTarget();
+  const port = createBrowserWebRtcConnection(connection as RTCPeerConnection);
+  const received: MediaStreamTrack[] = [];
+  const release = port.onTrack((track) => received.push(track));
+  const video = { jitterBufferTarget: 120 };
+  const audio = { playoutDelayHint: 0.2 };
+  for (const receiver of [video, audio, Object.freeze({ jitterBufferTarget: 100 }), {}]) {
+    connection.dispatchEvent(Object.assign(new Event('track'), { receiver, track: new FakeMediaTrack() }));
+  }
+  assert.equal(video.jitterBufferTarget, 0);
+  assert.equal(audio.playoutDelayHint, 0);
+  assert.equal(received.length, 4);
+  release();
+});
 
 function fixture(clipboard = false, ownership = false) {
   const connection = new FakeWebRtcConnection();

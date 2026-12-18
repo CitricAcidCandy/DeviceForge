@@ -1,71 +1,146 @@
-import { hostUi } from '@deviceforge/plugin-sdk';
-import type { ReactNode } from 'react';
-const { MultiTrackChart } = hostUi();
-import type { HostUi } from '@deviceforge/plugin-sdk';
-import type { ComponentProps } from 'react';
-type ChartSeries = ComponentProps<HostUi['MultiTrackChart']>['tracks'][number]['series'][number];
-import { areaSegments, nearestSampleIndex, timelineRatio } from './timeline.ts';
-import { TimeAxis } from './TimeAxis.tsx';
-import type { BoardSample } from './types.ts';
+import { useMemo, useRef } from 'react';
+import { nearestSampleIndex, timelineRatio } from './timeline.ts';
+import type { SampleBoardProps } from './types.ts';
 
-export function MetricPanel({ label, chartLabel, value, unit, detail, color, domain, series, samples, span, selected, onSelect, empty, formatAxis }: {
-  label: string;
-  chartLabel: string;
-  value: string;
-  unit: string;
-  detail: ReactNode;
-  color: string;
-  domain: readonly [number, number];
-  series: readonly ChartSeries[];
-  samples: readonly BoardSample[];
-  span: number;
-  selected: number;
-  onSelect(index: number): void;
-  empty: string;
-  formatAxis?(value: number): string;
-}) {
-  const hasData = series.some((line) => line.points.some((point) => point.y !== null));
-  const axis = formatAxis ?? ((number: number) => Number.isInteger(number) ? String(number) : number.toFixed(1));
-  const primaryPoints = series[0]?.points ?? [];
-  const current = primaryPoints[selected];
-  const currentY = current?.y;
-  const currentRatio = currentY === null || currentY === undefined || domain[1] <= domain[0]
-    ? null : Math.max(0, Math.min(1, (currentY - domain[0]) / (domain[1] - domain[0])));
+interface MetricProps extends SampleBoardProps {
+  readonly metric: '帧率' | 'CPU' | '内存';
+  readonly values: readonly (number | null)[];
+  readonly secondary?: readonly (number | null)[];
+}
+
+const colors = {
+  帧率: 'text-studio-signal', CPU: 'text-studio-series-cpu', 内存: 'text-studio-series-pss', RSS: 'text-studio-series-rss',
+};
+const ticks = [0, 0.25, 0.5, 0.75, 1];
+
+function waveform({ samples, values, secondary, span, metric }: MetricProps) {
+  let low = Infinity;
+  let high = -Infinity;
+  for (const series of [values, secondary]) {
+    if (!series) continue;
+    for (const value of series) {
+      if (value === null) continue;
+      low = Math.min(low, value);
+      high = Math.max(high, value);
+    }
+  }
+  if (low === Infinity) return null;
+  const floor = low === high ? 0 : low;
+  const ceiling = high || 1;
+  const ordinate = (value: number) => (1 - (value - floor) / (ceiling - floor)) * 100;
+  function line(points: readonly (number | null)[]) {
+    const segments: string[] = [];
+    const areas: string[] = [];
+    let start = 0;
+    let end = 0;
+    let path = '';
+    function finish() {
+      if (!path) return;
+      segments.push(start === end ? `${path} h0` : path);
+      if (metric === '帧率') areas.push(`${path} L${end} 100 H${start} Z`);
+      path = '';
+    }
+    points.forEach((value, index) => {
+      const sample = samples[index];
+      if (!sample || value === null) { finish(); return; }
+      end = timelineRatio(sample.t, span) * 1000;
+      if (!path) start = end;
+      path += `${path ? ' L' : 'M'}${end} ${ordinate(value)}`;
+    });
+    finish();
+    return { segments: segments.join(' '), areas: areas.join(' ') };
+  }
+  return { floor, ceiling, ordinate, primary: line(values), secondary: secondary && line(secondary) };
+}
+
+export function MetricPanel(props: MetricProps) {
+  const { samples, span, selected, onSelect, metric, values, secondary } = props;
+  const chart = useMemo(() => waveform(props), [samples, span, values, secondary, metric]);
+  const touch = useRef<{ id: number; startX: number; startY: number } | null>(null);
+  function pick(node: HTMLElement, clientX: number) {
+    const box = node.getBoundingClientRect();
+    if (box.width > 0) onSelect(nearestSampleIndex(samples, (clientX - box.left) / box.width * span));
+  }
+  const time = samples[selected]?.t ?? 0;
+  const position = `${timelineRatio(time, span) * 100}%`;
+  const main = metric === '帧率';
+  const primary = values[selected];
+  const rss = secondary?.[selected];
   return (
-    <section aria-label={`${label}指标`} className="relative h-[108px] shrink-0 rounded-[10px] border border-hairline bg-card">
-      <div className="absolute top-3 left-5 flex items-center gap-2">
-        <span className={`size-1.5 rounded-full ${label === '帧率' ? 'bg-primary' : label === 'CPU' ? 'bg-info' : 'bg-success'}`} aria-hidden="true" />
-        <h3 className="text-[14px]! leading-6! font-medium! text-ink">{label}</h3>
-      </div>
-      <div className="absolute top-[37px] left-5 flex items-baseline gap-2" aria-label={label === '内存' ? 'PSS当前读数' : `${label}当前读数`}>
-        <span className="font-mono text-[26px] leading-8 font-medium text-ink">{value}</span>
-        <span className="text-[12px] text-muted-foreground">{unit}</span>
-      </div>
-      <div className="absolute top-[79px] left-5 max-w-[182px] truncate text-[11px] leading-[19px] text-muted-foreground">{detail}</div>
-      <div className="absolute top-[19px] right-[60px] left-[224px] h-[58px]" data-time-domain={`0:${Math.max(span, 0.001)}`}>
-        {[1, 0.5, 0].map((fraction) => (
-          <span key={fraction} className="pointer-events-none absolute -left-[42px] w-[31px] -translate-y-1/2 text-right font-mono text-[10px] leading-5 text-muted-foreground" style={{ top: `${(1 - fraction) * 100}%` }}>
-            {axis(domain[0] + (domain[1] - domain[0]) * fraction)}
-          </span>
+    <div role="slider" tabIndex={0} aria-label={`${metric}采样选择`}
+      aria-valuemin={0} aria-valuemax={samples.length - 1} aria-valuenow={selected}
+      aria-valuetext={`采样点 ${selected + 1}，${Number(time.toFixed(3))} 秒`}
+      aria-keyshortcuts="ArrowLeft ArrowRight Home End" data-metric={metric}
+      className={`relative min-w-0 cursor-crosshair touch-pan-y rounded outline-none focus-visible:ring-2 ${main
+        ? 'mt-3 focus-visible:ring-studio-signal @min-[940px]/performance:mt-4'
+        : 'h-full focus-visible:ring-ring @max-[600px]/performance:ml-(--readings)'}`}
+      onKeyDown={(event) => {
+        const next = event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? selected - 1
+          : event.key === 'ArrowRight' || event.key === 'ArrowUp' ? selected + 1
+            : event.key === 'Home' ? 0 : event.key === 'End' ? samples.length - 1 : null;
+        if (next === null) return;
+        event.preventDefault();
+        onSelect(Math.max(0, Math.min(next, samples.length - 1)));
+      }}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        if (event.pointerType === 'touch') {
+          touch.current = event.isPrimary === false ? null : { id: event.pointerId, startX: event.clientX, startY: event.clientY };
+          return;
+        }
+        pick(event.currentTarget, event.clientX);
+      }}
+      onPointerMove={(event) => {
+        const gesture = touch.current;
+        if (gesture && event.pointerId === gesture.id && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) > 8)
+          touch.current = null;
+      }}
+      onPointerUp={(event) => {
+        const gesture = touch.current;
+        if (!gesture || gesture.id !== event.pointerId || event.pointerType !== 'touch') return;
+        touch.current = null;
+        if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) <= 8)
+          pick(event.currentTarget, event.clientX);
+      }}
+      onPointerCancel={() => { touch.current = null; }}>
+      <div aria-hidden className={main ? 'pointer-events-none relative h-[180px] @min-[940px]/performance:h-[219px]' : 'pointer-events-none absolute inset-x-0 inset-y-4'}>
+        {ticks.map((tick) => (
+          <span key={tick} className="absolute inset-y-0 w-px bg-studio-grid" style={{ left: `${tick * 100}%` }} />
         ))}
-        {hasData && <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full! w-full! overflow-visible" viewBox="0 0 1000 100" preserveAspectRatio="none">
-          {areaSegments(primaryPoints, span, domain).map((path, index) => <path key={index} d={path} fill={color} opacity={0.045} />)}
-        </svg>}
-        {hasData ? (
-          <MultiTrackChart
-            ariaLabel={chartLabel}
-            xDomain={[0, Math.max(span, 0.001)]}
-            insets={{ left: 0, right: 0 }}
-            cursorX={samples[selected]?.t ?? null}
-            onPickX={(time) => onSelect(nearestSampleIndex(samples, time))}
-            tracks={[{ id: label === '帧率' ? 'fps' : label === 'CPU' ? 'cpu' : 'memory', domain, splitLine: true, series }]}
-          />
-        ) : <p className="pt-4 text-[13px] leading-6 text-muted-foreground">{empty}</p>}
-        {current && currentRatio !== null && <span aria-hidden="true" className="pointer-events-none absolute size-[10px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-card" style={{ left: `${timelineRatio(current.x, span) * 100}%`, top: `${(1 - currentRatio) * 100}%`, backgroundColor: color }} />}
+        {main && chart ? [0, 0.5, 1].map((tick) => (
+          <span key={tick} className="absolute inset-x-0 h-px bg-studio-grid" style={{ top: `${tick * 100}%` }}>
+            <span className="absolute right-full -translate-y-1/2 pr-3 font-mono text-studio-meta text-studio-legend @max-[600px]/performance:pr-1">
+              {Number((chart.ceiling - tick * (chart.ceiling - chart.floor)).toFixed(2))}
+            </span>
+          </span>
+        )) : !main && <span className="absolute inset-x-0 top-1/2 h-px bg-studio-grid" />}
+        <span data-cursor={time} className={main ? 'absolute -top-3 -bottom-4 w-px bg-studio-trace @min-[940px]/performance:-top-4' : 'absolute -inset-y-4 w-px bg-studio-trace'} style={{ left: position }} />
+        {chart ? (
+          <>
+            <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 1000 100" preserveAspectRatio="none" strokeLinecap="round">
+              {main && <path d={chart.primary.areas} className="fill-studio-signal/10" />}
+              <path d={chart.primary.segments} className={colors[metric]} fill="none" stroke="currentColor" strokeWidth={main ? 2.8 : 2.3} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              {chart.secondary && <path d={chart.secondary.segments} className={colors.RSS} fill="none" stroke="currentColor" strokeWidth="1.8" strokeDasharray="7 5" vectorEffect="non-scaling-stroke" />}
+            </svg>
+            {primary != null && (
+              <span className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-studio-trace ${main ? 'size-4 border-[3px] border-studio-scope' : 'size-3.5 border-2 border-card'}`}
+                style={{ left: position, top: `${chart.ordinate(primary)}%` }} />
+            )}
+            {rss != null && <span className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-studio-series-rss bg-card" style={{ left: position, top: `${chart.ordinate(rss)}%` }} />}
+          </>
+        ) : <span className={main ? 'absolute top-1/3 bg-studio-scope text-studio-legend' : 'absolute top-1/3 bg-card text-muted-foreground'}>无{metric}观测</span>}
       </div>
-      <div className="absolute top-[83px] right-[60px] left-[224px]">
-        <TimeAxis samples={samples} span={span} selected={selected} onSelect={onSelect} label={label} />
-      </div>
-    </section>
+      {main && (
+        <div className="pointer-events-none relative h-[43px] font-mono text-studio-meta text-studio-legend @min-[940px]/performance:h-[54px]" aria-hidden>
+          <svg className="absolute inset-x-0 top-2 h-2 w-full" viewBox="0 0 96 8" preserveAspectRatio="none">
+            <path d={Array.from({ length: 97 }, (_, index) => `M${index} 0v8`).join('')} stroke="currentColor" strokeOpacity="0.7" vectorEffect="non-scaling-stroke" />
+          </svg>
+          {(span > 0 ? ticks : [0]).map((tick) => (
+            <span key={tick} className="absolute top-5 -translate-x-1/2 whitespace-nowrap odd:hidden last:translate-x-[-75%] first-of-type:translate-x-[-25%] @min-[940px]/performance:top-6 @min-[940px]/performance:odd:block"
+              style={{ left: `${tick * 100}%` }}>{Number((span * tick).toFixed(3))} s</span>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

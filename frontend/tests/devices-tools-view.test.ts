@@ -209,7 +209,7 @@ test('受控目录切到连接弹窗时旧close事件不误关新面，抽屉只
   } finally { await f.close(); }
 });
 
-test('无设备工作台直接使用连续舞台，保留单份工具条和明确入口而不添加全屏白卡', async () => {
+test('无设备工作台直接提供刷新与连接入口，不挂载额外目录', async () => {
   const f = fixture(), registry = createWorkspaceRegistry();
   const access = registry.access({ pluginId: 'deviceforge_devices', generation: 1, signal: f.owner.signal });
   let mounted = 0;
@@ -227,8 +227,9 @@ test('无设备工作台直接使用连续舞台，保留单份工具条和明�
     f.replaceDevices({ providers: [], directories: [], selected: null, selection: null });
     await act(async () => { f.root.render(createElement(DeviceWorkbench, { context, instance: resolved.instance, children })); });
     const stage = f.target.querySelector('[data-product-page="devices"]'); assert.ok(stage);
-    assert.equal(stage.querySelectorAll('nav[aria-label="设备工具"]').length, 1);
-    const status = [...stage.querySelectorAll('h1')].find((entry) => entry.textContent === '设备目录尚未确认');
+    assert.doesNotMatch(stage.textContent ?? '', /设备目录/);
+    const status = stage.querySelector('[role="status"] h3');
+    assert.equal(status?.textContent, '设备列表尚未确认');
     assert.ok(status);
     const wrapper = status.closest('section')?.querySelector(':scope > div'); assert.ok(wrapper);
     assert.equal(wrapper.classList.contains('bg-white'), false, '空态不能另造白色工作区外壳');
@@ -237,7 +238,7 @@ test('无设备工作台直接使用连续舞台，保留单份工具条和明�
     assert.equal(wrapper.classList.contains('mx-16'), false);
     assert.ok(wrapper.classList.contains('flex-1'));
     assert.ok(wrapper.classList.contains('min-h-0'));
-    assert.ok(button(stage, '打开设备目录'));
+    assert.ok(button(stage, '刷新设备列表'));
     assert.doesNotMatch(stage.textContent ?? '', /还没有可用的设备提供者/,
       '旧宿主未提供读取事实时不能凭空数组报没有提供者；真空目录的市场入口由真实读取单元覆盖');
     assert.ok(button(stage, '连接设备'));

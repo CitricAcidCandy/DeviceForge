@@ -1,5 +1,6 @@
 // 只派生清单和身份包装；调用端负责收集文件与写入归档。
 import { marketMetadata } from './market.mjs';
+import { normalizeContributionIds } from './contributions.mjs';
 
 export function componentMetadata(declaration, component, dependencies) {
   const entrypoints = structuredClone(component.entrypoints);
@@ -7,6 +8,10 @@ export function componentMetadata(declaration, component, dependencies) {
   const generated = new Map();
   if (component.kind === 'browser') {
     plugin.api_version = 2;
+    const contributions = normalizeContributionIds(component.id, component.contributions);
+    if (contributions !== undefined) generated.set('.deviceforge-contributions.json', JSON.stringify({
+      schema_version: 1, plugin_id: component.id, contributions,
+    }, null, 2) + '\n');
     const path = entrypoints.any.path;
     const identity = { id: component.id, version: component.version, apiVersion: 2 };
     const configuration = component.plugin.configuration;

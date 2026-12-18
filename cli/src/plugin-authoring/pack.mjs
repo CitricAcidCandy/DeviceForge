@@ -1,5 +1,5 @@
 // 从一份开发清单生成组件、市场资料和完整发布，不修改源工程。
-import { mkdir, mkdtemp, realpath, rm, writeFile, copyFile, lstat } from 'node:fs/promises';
+import { mkdir, realpath, writeFile, copyFile, lstat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { inside, readJson, regularFile, packagePath } from '../paths.mjs';
 import { writeTgz, writeZip } from '../../../scripts/plugin-releases/archive.mjs';
@@ -10,8 +10,8 @@ import { jsonBytes, digestBytes, verifyReleaseDirectory } from '../../../scripts
 import { normalizeManifest } from './manifest.mjs';
 import { componentMembers } from './components.mjs';
 import { marketMetadata } from './market.mjs';
-import { finalizePluginDirectory } from './finalize.mjs';
-import { preparePluginReceipt } from './prepared.mjs';
+import { buildPluginOutput } from './build-output.mjs';
+import { checkedDirectory } from './output.mjs';
 
 export async function packPlugin({ source = 'manifest.json', destination, platform = `${process.platform}-${process.arch}`, prepareOnly = false }, { signal } = {}) {
   if (typeof prepareOnly !== 'boolean') throw new Error('prepareOnly必须明确为布尔值');
@@ -19,19 +19,14 @@ export async function packPlugin({ source = 'manifest.json', destination, platfo
   const manifestPath = resolve(source), base = dirname(manifestPath);
   const declaration = normalizeManifest(await readJson(manifestPath, 1024 * 1024));
   const target = resolve(destination ?? join(base, 'dist-plugin'));
-  // 既有输出不覆盖，失败只回收本次独占暂存。
-  try { await realpath(target); throw new Error('输出目录已存在，请使用新目录'); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const parent = await realpath(dirname(target));
+  const parent = await checkedDirectory(dirname(target));
   for (const component of declaration.components) for (const path of component.files) {
     const root = component.root === '.' ? base : packagePath(base, component.root);
     const input = packagePath(root, path);
-    if ((await lstat(input)).isDirectory() && inside(await realpath(input), parent))
+    if ((await lstat(input)).isDirectory() && (inside(await realpath(input), parent) || inside(await realpath(input), target)))
       throw new Error('输出目录不能位于 files 选择的构建产物目录内');
   }
-  const staging = await mkdtemp(join(parent, '.deviceforge-pack-'));
-  let retained = false;
-  try {
+  return buildPluginOutput(target, { source: await realpath(manifestPath), id: declaration.release.id, platform }, async (staging, target) => {
     signal?.throwIfAborted();
     const files = new Map();
     for (const values of Object.values(declaration.dependency_files)) {
@@ -80,19 +75,6 @@ export async function packPlugin({ source = 'manifest.json', destination, platfo
       ...(await measureFile(archive)) };
     await writeFile(join(staging, 'pack-report.json'), jsonBytes(report), { flag: 'wx' });
     signal?.throwIfAborted();
-    if (prepareOnly) {
-      const prepared = await preparePluginReceipt(staging, target, report, { signal });
-      retained = true;
-      return prepared;
-    }
-    await finalizePluginDirectory(staging, target, { signal });
     return report;
-  } finally {
-    // 暂存身份与父目录同时核对；已发布目录不属于清理目标。
-    if (!retained) try {
-      const checked = await realpath(staging);
-      if (!inside(parent, checked) || checked === parent) throw new Error('打包暂存清理路径越界');
-      await rm(checked, { recursive: true, force: true });
-    } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  }
+  }, { signal, prepareOnly });
 }

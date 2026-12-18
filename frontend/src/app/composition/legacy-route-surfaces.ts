@@ -31,7 +31,7 @@ export function legacyRouteSurfaces(resolve: () => Extensions | null, fixedSlot?
     const additions = document.createElement('div'), fallback = document.createElement('div');
     outer.className = 'flex h-full min-h-0 min-w-0 flex-col overflow-hidden';
     outer.dataset.deviceforgeSurface = slot;
-    banner.className = 'flex shrink-0 items-center justify-between gap-3 border-b border-[#E6EAF3] bg-white px-3 py-2 text-xs text-[#596479]';
+    banner.className = 'flex shrink-0 items-center justify-between gap-3 border-b border-hairline bg-card px-3 py-2 text-xs text-muted-foreground';
     banner.hidden = true;
     additions.className = 'flex min-h-0 min-w-0 shrink-0 flex-col [&>[data-deviceforge-slot-mode=replace]]:hidden';
     additions.dataset.deviceforgeSlot = slot;
@@ -69,7 +69,7 @@ export function legacyRouteSurfaces(resolve: () => Extensions | null, fixedSlot?
       const label = document.createElement('span'); label.textContent = text; banner.append(label);
       if (restore) {
         const button = document.createElement('button'); button.type = 'button'; button.textContent = '恢复默认';
-        button.className = 'shrink-0 rounded px-2 py-1 text-[#6C4CF5]';
+        button.className = 'shrink-0 rounded px-2 py-1 text-primary';
         button.addEventListener('click', () => { ignored = true; preparing = null; banner.hidden = true; refresh(); }); banner.append(button);
       }
     }

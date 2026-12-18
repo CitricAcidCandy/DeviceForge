@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
 import { act } from 'react';
 import type { Dispose, WorkspaceInstance, WorkspaceViewContext } from '../src/plugin-sdk/index.ts';
@@ -255,7 +256,99 @@ test('根交互校准读取失败保留原错误并撤销订阅与DOM，独立�
   } finally { await f.dispose(); }
 });
 
-test('显式读取展示真实应用行和详情菜单；隐藏关闭Portal，原安装与7种分析操作仍在', async () => {
+test('按包名筛选与展开安装均为本地操作，详情仅按点击返回的数据展示', async () => {
+  const f = await fixture(), root = f.roots[0];
+  assert.ok(root);
+  try {
+    const { deviceState, reference, operation, completed } = await import('./device-apps-plugin-fixtures.ts');
+    const detail = {
+      id: 'plugin.device.detail', title: '详情',
+      input_schema: { properties: { input: {
+        type: 'object', properties: { bundle: { type: 'string' } }, required: ['bundle'],
+      } } },
+    };
+    f.base.change(deviceState(reference, [{
+      id: 'app.detail', version: 1, operation: detail.id, scope: 'device', access: 'read',
+    }]));
+    f.base.setOperations([operation, detail]);
+    await f.mount(root, f.one, f.view('apps.detail').instance);
+    await act(async () => { button(root, '读取').click(); });
+    const install = button(root, '安装应用');
+    assert.equal(install.getAttribute('aria-expanded'), 'false');
+    await act(async () => { install.click(); });
+    assert.equal(install.getAttribute('aria-expanded'), 'true');
+    assert.ok(button(root, '安装到当前设备').disabled);
+    await type(search(root), ' EXAMPLE ');
+    assert.equal(root.querySelector('li')?.querySelector('[title]')?.textContent, 'com.example.app');
+    assert.equal(root.querySelector('li img'), null);
+    assert.doesNotMatch(root.querySelector('li')?.textContent ?? '', /版本/);
+    assert.equal(f.base.counts.invocations, 1);
+    const icon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    f.base.setInvoke(async (action) => {
+      assert.equal(action.capability, 'app.detail');
+      assert.deepEqual(action.input, { bundle: 'com.example.app' });
+      const job = completed();
+      return { ...job, data: { ...job.data, operation: detail.id, result: {
+        result: { label: '日历', versionName: '2.1', versionCode: 0, icon }, artifacts: [],
+      } } };
+    });
+    await act(async () => { button(root, '详情').click(); });
+    await type(search(root), '日历');
+    assert.equal(root.querySelector('li strong')?.textContent, '日历');
+    assert.match(root.querySelector('li')?.textContent ?? '', /版本 2\.1 · 0/);
+    assert.equal(root.querySelector('li img')?.getAttribute('src'), icon);
+    await type(search(root), '无匹配');
+    assert.equal(root.querySelector('li'), null);
+    const clear = root.querySelector<HTMLButtonElement>('button[aria-label="清除筛选"]');
+    assert.ok(clear);
+    await act(async () => { clear.click(); });
+    assert.ok(root.ownerDocument.activeElement === search(root));
+    assert.ok(root.querySelector('li'));
+    assert.equal(f.base.counts.invocations, 2);
+    assert.equal(f.base.counts.uploads, 0);
+  } finally { await f.dispose(); }
+});
+
+test('从应用菜单选择卸载需核对设备和包名，取消不派发操作', async () => {
+  const f = await fixture(), root = f.roots[0];
+  assert.ok(root);
+  try {
+    const { deviceState, reference, operation } = await import('./device-apps-plugin-fixtures.ts');
+    const uninstall = {
+      id: 'plugin.device.uninstall', title: '卸载',
+      input_schema: { properties: { input: {
+        type: 'object', properties: { package: { type: 'string' } }, required: ['package'],
+      } } },
+    };
+    f.base.change(deviceState(reference, [{
+      id: 'app.uninstall', version: 1, operation: uninstall.id, scope: 'device', access: 'write',
+    }]));
+    f.base.setOperations([operation, uninstall]);
+    await f.mount(root, f.one, f.view('apps.confirm').instance);
+    await act(async () => { button(root, '读取').click(); });
+    const trigger = root.querySelector<HTMLButtonElement>('button[aria-label="com.example.app 的操作"]');
+    assert.ok(trigger);
+    await act(async () => {
+      trigger.focus();
+      trigger.dispatchEvent(new f.browser.window.KeyboardEvent('keydown', {
+        key: 'ArrowDown', bubbles: true, cancelable: true,
+      }));
+    });
+    const item = [...root.ownerDocument.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((entry) => entry.textContent === '卸载应用');
+    assert.ok(item);
+    await act(async () => { item.click(); });
+    const dialog = root.ownerDocument.querySelector('[role="dialog"]');
+    assert.ok(dialog);
+    assert.match(dialog.textContent ?? '', /com\.example\.app.*device-a/);
+    assert.equal(button(dialog, '确认卸载').disabled, false);
+    await act(async () => { button(dialog, '保留应用').click(); });
+    assert.equal(dialog.isConnected, false);
+    assert.equal(f.base.counts.invocations, 1);
+  } finally { await f.dispose(); }
+});
+
+test('显式读取展示真实应用行和操作菜单；隐藏关闭Portal，原安装与7种分析操作仍在', async () => {
   const f = await fixture({ replayOperations: false }), root = f.roots[0];
   assert.ok(root);
   try {
@@ -269,6 +362,7 @@ test('显式读取展示真实应用行和详情菜单；隐藏关闭Portal，�
     assert.equal(f.base.counts.operationReads, 1);
     assert.equal(f.base.counts.invocations, 1);
     assert.match(root.textContent ?? '', /com.example.app/);
+    assert.equal(root.querySelector('button[aria-label*="详情"]'), null);
     const menu = root.querySelector<HTMLButtonElement>('button[aria-label="com.example.app 的操作"]');
     assert.ok(menu);
     await act(async () => {
@@ -314,7 +408,7 @@ test('安装包分析关闭后返回所属入口，多实例保草稿且不自�
     const otherSearch = search(second);
     await type(otherSearch, 'com.second.draft');
     const opener = button(first, '安装包分析');
-    assert.ok(opener.classList.contains('h-[30px]'), '标准触发器不能丢失原分析入口的30px高度');
+    assert.ok(opener.classList.contains('h-8'), '分析入口使用 32px 紧凑控件高度');
     assert.ok(opener.classList.contains('text-[13px]'), '标准触发器不能丢失原分析入口的13px字号');
     await act(async () => { opener.focus(); opener.click(); });
     const dialog = f.browser.window.document.querySelector<HTMLElement>('[role="dialog"]');
@@ -334,6 +428,7 @@ test('安装包分析关闭后返回所属入口，多实例保草稿且不自�
       }));
     });
     assert.equal(f.browser.window.document.querySelector('[role="dialog"]'), null);
+    await delay(0);
     assert.ok(f.browser.window.document.activeElement === opener, 'Escape应返回所属实例的分析入口');
     assert.equal(opener.getAttribute('aria-expanded'), 'false');
     assert.equal(opener.getAttribute('aria-controls'), null);
@@ -342,6 +437,7 @@ test('安装包分析关闭后返回所属入口，多实例保草稿且不自�
     assert.ok(reopened);
     assert.ok([...reopened.querySelectorAll('input')].some((entry) => entry.value === 'first-artifact-draft'));
     await act(async () => { button(reopened, '关闭').click(); });
+    await delay(0);
     assert.equal(f.browser.window.document.querySelector('[role="dialog"]'), null);
     assert.ok(f.browser.window.document.activeElement === opener, '关闭按钮也应返回原入口');
     const otherOpener = button(second, '安装包分析');
@@ -357,6 +453,7 @@ test('安装包分析关闭后返回所属入口，多实例保草稿且不自�
     assert.equal(otherDialog.isConnected, true);
     assert.ok(f.browser.window.document.activeElement === focused, '卸载另一实例不能夺取当前弹层焦点');
     await act(async () => { button(otherDialog, '关闭').click(); });
+    await delay(0);
     assert.ok(f.browser.window.document.activeElement === otherOpener, '第二实例关闭不能跳回第一实例');
     await act(async () => { otherOpener.click(); });
     const hiddenDialog = f.browser.window.document.querySelector<HTMLElement>('[role="dialog"]');

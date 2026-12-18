@@ -227,8 +227,19 @@ fn allowed_category(kind: ResourceKind, category: &str) -> bool {
     allowed.is_empty() || allowed.contains(&category)
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CatalogView {
+    #[default]
+    All,
+    Latest,
+}
+
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct CatalogQuery {
+    pub id: Option<String>,
+    #[serde(default)]
+    pub view: CatalogView,
     pub kind: Option<String>,
     pub category: Option<String>,
     pub applies_to: Option<String>,

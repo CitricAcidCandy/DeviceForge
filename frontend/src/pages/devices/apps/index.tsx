@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { saveFile } from '../save-file.ts';
 import type { ReactNode } from 'react';
 import { Button } from '../../../components/Button/index.tsx';
 import { Input } from '../../../components/Input/index.tsx';
@@ -67,17 +68,6 @@ const values = (text: string) =>
     .split(',')
     .map((part) => part.trim())
     .filter(Boolean);
-function saveFile(content: Blob, filename: string): void {
-  const url = URL.createObjectURL(content);
-  try {
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = filename;
-    anchor.click();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
 function Summary({ rows }: { rows: readonly (readonly [string, ReactNode])[] }) {
   return (
     <dl className="metadata-grid">

@@ -6,7 +6,6 @@ function Icon({ children, ...props }: IconProps) {
 }
 
 // 与原工作台相同的线形和描边，图标尺寸由调用位置的工具类决定。
-export const Smartphone = (props: IconProps) => <Icon {...props}><rect x="5" y="2" width="14" height="20" rx="2" /><path d="M12 18h.01" /></Icon>;
 export const Gauge = (props: IconProps) => <Icon {...props}><path d="m12 14 4-4M3.34 19a10 10 0 1 1 17.32 0" /></Icon>;
 export const Terminal = (props: IconProps) => <Icon {...props}><path d="m4 17 6-5-6-5M12 19h8" /></Icon>;
 export const Code2 = (props: IconProps) => <Icon {...props}><path d="m16 18 6-6-6-6M8 6l-6 6 6 6" /></Icon>;

@@ -144,6 +144,18 @@ function xOf(ball: HTMLButtonElement) {
   return Number.parseFloat(ball.style.getPropertyValue('--df-x'));
 }
 
+test('调试入口使用宿主深色底，荧光绿仅用于图标', async () => {
+  await withDebugger(async ({ ball }) => {
+    assert.ok(ball.classList.contains('bg-[var(--studio-black)]'));
+    assert.ok(ball.classList.contains('text-[color:var(--studio-white)]'));
+    const icon = ball.querySelector('[aria-hidden="true"]');
+    assert.equal(icon?.textContent, '⌘');
+    assert.ok(icon?.classList.contains('text-[color:var(--studio-lime)]'));
+    assert.match(ball.textContent ?? '', /调试/);
+    assert.match(ball.closest('[data-deviceforge-debugger]')?.className ?? '', /focus-visible.*var\(--ring\)/);
+  });
+});
+
 test('调试球默认右侧停靠在480到桌面再返回窄窗时保持同侧', async () => {
   await withDebugger(async ({ ball, root, resize }) => {
     assert.equal(xOf(ball), 416, '初始480宽应停靠右侧并保留16像素边距');

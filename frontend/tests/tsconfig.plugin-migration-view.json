@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "../plugins/marketplace/src/workbench/migration/view.tsx",
+    "../plugins/marketplace/src/workbench/migration/presentation.ts",
+    "./plugin-migration-view.test.ts"
+  ]
+}

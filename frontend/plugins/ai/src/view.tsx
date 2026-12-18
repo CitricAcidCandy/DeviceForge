@@ -3,10 +3,26 @@ import { hostUi } from '@deviceforge/plugin-sdk';
 import type { WorkspaceViewContext } from '@deviceforge/plugin-sdk';
 import type { AiServices } from './services.ts';
 import { AiProviderPanel } from './view/AiProviderPanel.tsx';
+import { useSnapshot } from '@deviceforge/business-kit/react';
+import { availableAiMode, deriveAiModeAvailability } from './model/mode-availability.ts';
 
 export function AiPage({ services, instance }: { services: AiServices; instance: WorkspaceViewContext }) {
   const [provider, setProvider] = useState(services.selection.provider);
   const [visible, setVisible] = useState(true);
+  const catalogue = useSnapshot(services.operations);
+  const sdk = useSnapshot(services.sdkStreaming);
+  const cli = useSnapshot(services.cliStreaming);
+  const definitions = cli.definitions ?? sdk.definitions;
+  const modes = deriveAiModeAvailability({ known: !catalogue.pending && catalogue.result !== null,
+    operations: catalogue.result?.data ?? [],
+    sessions: { known: definitions !== null, definitions: definitions?.sessions ?? [] } });
+  useLayoutEffect(() => {
+    const next = availableAiMode(provider, modes);
+    if (modes[provider].status !== 'unknown' && next && next !== provider) {
+      services.selection.provider = next;
+      setProvider(next);
+    }
+  }, [provider, catalogue, definitions, services]);
   useLayoutEffect(() => {
     let disposed = false;
     let previous: boolean | undefined;
@@ -29,13 +45,17 @@ export function AiPage({ services, instance }: { services: AiServices; instance:
   }, [instance, services]);
   return (
     <div hidden={!visible} inert={!visible} className="@container/ai-page h-full min-h-0 min-w-0 w-full overflow-hidden">
-    <section className="@container/ai flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden w-full px-6 pb-7 pt-[22px] @max-[900px]/ai-page:px-4 @max-[900px]/ai-page:pb-6 @max-[900px]/ai-page:pt-4" data-product-page="ai">
+    <section className="@container/ai flex h-full min-h-0 min-w-0 w-full flex-col overflow-hidden bg-background text-studio-black" data-product-page="ai">
       {(['sdk', 'cli'] satisfies ('sdk' | 'cli')[]).map((item) => (
         <div key={item} hidden={provider !== item} className="flex min-h-0 min-w-0 flex-1 flex-col">
           <AiProviderPanel services={services} provider={item}
+            modes={modes}
             visible={visible && provider === item}
             instanceId={instance.snapshot().instanceId}
-            onProviderChange={(next) => { services.selection.provider = next; setProvider(next); }} />
+            onProviderChange={(next) => {
+              if (modes[next].status === 'unavailable') return;
+              services.selection.provider = next; setProvider(next);
+            }} />
         </div>
       ))}
     </section>

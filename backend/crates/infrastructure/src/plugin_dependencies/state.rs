@@ -20,6 +20,16 @@ pub(super) struct Selection {
     pub version: String,
     pub entries: BTreeMap<String, PathBuf>,
     pub key: Option<ToolKey>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_user_config: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct Diagnostic {
+    pub origin: Option<DependencyOrigin>,
+    pub version: Option<String>,
+    pub reason: String,
+    pub explicit: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -33,6 +43,10 @@ pub(super) struct BindingState {
     pub publication_identity: Option<String>,
     #[serde(default)]
     pub observations: BTreeMap<String, DependencyStatus>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub diagnostics: BTreeMap<String, Diagnostic>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub policies: BTreeMap<String, DependencyPolicy>,
 }
 
 pub(super) fn target_key(target: &DependencyTarget) -> String {
@@ -61,6 +75,7 @@ pub(super) fn load(root: &Path, target: &ResolvedTarget) -> Result<BindingState>
     if state.manifest_revision != target.revision {
         state.selected.clear();
         state.observations.clear();
+        state.diagnostics.clear();
         state.manifest_revision.clone_from(&target.revision);
     }
     Ok(state)
@@ -333,12 +348,17 @@ fn checked_snapshot(
     Ok(Some(snapshot))
 }
 
-pub(super) fn snapshot_for(
+pub struct ComponentBindingSnapshot {
+    pub snapshot: PathBuf,
+    pub override_tools: BTreeSet<String>,
+}
+
+pub(super) fn binding_resolution_for(
     root: &Path,
     kind: DependencyTargetKind,
     id: &str,
     deployment: &Path,
-) -> Result<Option<PathBuf>> {
+) -> Result<Option<ComponentBindingSnapshot>> {
     apk_domain::plugins::plugin_id(id)?;
     if kind == DependencyTargetKind::Release {
         return Err(Error::Invalid("组件快照不能以完整发布作为组件类型".into()));
@@ -394,7 +414,16 @@ pub(super) fn snapshot_for(
         components: Vec::new(),
         publication_identity: state.publication_identity.clone(),
     };
-    checked_snapshot(root, &resolved, kind, id, &state)
+    Ok(checked_snapshot(root, &resolved, kind, id, &state)?.map(|snapshot| {
+        ComponentBindingSnapshot {
+            snapshot,
+            override_tools: state
+                .selected
+                .into_iter()
+                .filter_map(|(id, selection)| (!selection.from_user_config).then_some(id))
+                .collect(),
+        }
+    }))
 }
 
 pub(super) fn forget(

@@ -6,4 +6,4 @@ features 只承载被多个页面或无界面调用方复用的业务能力，�
 
 业务页面与页面私有组件放 `src/pages/<功能页>/index.tsx` 和该页 components。features 不含 components 或 TSX，不导出页面或展示组件；公共跨页面展示放 `src/components/<组件名>/index.tsx`，公共请求放 `src/services/api`。只有出现实际跨页面复用才提升逻辑，不为规范制造转发层或空目录。
 
-本约束覆盖上一轮 feature 展示入口规则。目录迁移不计为新增业务或真机验收，最新证据见模块 README、根 todo 和交接文档。详见 [前端目录与组件约束](../../docs/guides/前端目录与组件约束.md)。
+本约束覆盖上一轮 feature 展示入口规则。目录迁移不计为新增业务或真机验收，最新证据见模块 README 和交接文档。详见 [前端目录与组件约束](../../docs/guides/前端目录与组件约束.md)。

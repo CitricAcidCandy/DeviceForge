@@ -35,13 +35,15 @@ export function isProgress(value: unknown): value is InstallationProgress {
 }
 export interface BundledEntry {
   readonly id: string; readonly title: string; readonly version: string;
+  readonly summary?: string;
   readonly phase: 'idle' | 'loading' | 'loaded' | 'disabled' | 'external' | 'unavailable' | 'failed';
   readonly error: string | null; readonly source: string;
 }
 function isBundled(value: unknown): value is BundledEntry {
   return isRecord(value) && text(value.id) && text(value.title) && text(value.version) &&
     ['idle', 'loading', 'loaded', 'disabled', 'external', 'unavailable', 'failed'].includes(String(value.phase)) &&
-    nullableText(value.error) && typeof value.source === 'string';
+    nullableText(value.error) && typeof value.source === 'string' &&
+    (value.summary === undefined || typeof value.summary === 'string');
 }
 export function decodeBrowserCatalog(value: BrowserCatalog, logId: string | null) {
   const invalid = () => new ApiError('protocol', 'invalid_marketplace_management_result', '浏览器管理目录条目不兼容', null, logId);

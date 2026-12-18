@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "./marketplace-distribution.test.ts",
+    "./marketplace-distribution-upload.test.ts",
+    "../plugins/marketplace/src/workbench/components/LegacyMarketplaceUploadDialog/index.tsx",
+    "../plugins/marketplace/src/workbench/studio/operations/upload.tsx",
+    "../plugins/marketplace/src/workbench/studio/operations/metadata.tsx"
+  ],
+  "exclude": []
+}

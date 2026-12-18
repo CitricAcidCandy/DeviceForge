@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { MoreHorizontal, RefreshCw, Search, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown, MoreHorizontal, PackagePlus, RefreshCw, Search, X } from 'lucide-react';
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, EmptyState, Field, JsonResult } from './ui.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './dropdown-menu.tsx';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@deviceforge/business-kit/dialog';
@@ -7,7 +7,7 @@ import { prepareApksInstallInput } from '../model/package-analysis/index.ts';
 import type { DeviceRef } from '@deviceforge/plugin-sdk';
 import { ActionFeedback, useAction, useSnapshot } from '@deviceforge/business-kit/react';
 import type { DeviceAppsServices } from '../services.ts';
-import type { Confirmation, AppReport } from '../drafts.ts';
+import type { AppReport } from '../drafts.ts';
 import { useDraft } from './draft-state.ts';
 import { appIdentifierInput, capabilityGate, decodeAppList, decodeDeviceBusinessResult, deviceAction, deviceKey, executeDeviceTask, sameDevice } from '@deviceforge/business-kit/device';
 import type { AppCapability } from '@deviceforge/business-kit/device';
@@ -18,7 +18,6 @@ type RowAction = 'app.start' | 'app.stop' | 'app.uninstall' | 'app.detail' | 'ap
 const rowActions: readonly { id: RowAction; label: string; destructive?: boolean }[] = [
   { id: 'app.start', label: '启动应用' },
   { id: 'app.stop', label: '停止应用' },
-  { id: 'app.detail', label: '查看详情' },
   { id: 'app.reset', label: '清除数据', destructive: true },
   { id: 'app.uninstall', label: '卸载应用', destructive: true },
 ];
@@ -32,20 +31,35 @@ const actionNames: Readonly<Record<RowAction, string>> = {
 /* 一次多渲染 60 行；比 30 条一页的翻页少一次点击，也不用重排滚动位置。 */
 const PAGE_STEP = 60;
 const FIRST_PAGE = 60;
-/**
- * 设备应用：一行一个应用，操作收进行尾菜单。
- * 早先那版把五个按钮摊在表格单元格里，窄栏里每行被撑到 100px 高、一屏只看得到三四个应用；
- * 现在标识占满一行、按钮只剩一个，同样的高度能放下七八个。
- */
+
+function detailSummary(report: AppReport | null) {
+  if (report?.capability !== 'app.detail') return null;
+  const result = report.data.result;
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
+  const label = result['label'];
+  const icon = result['icon'];
+  const version = result['versionName'];
+  const code = result['versionCode'];
+  const versionName = typeof version === 'string' ? version.trim() : '';
+  const versionCode = typeof code === 'number' || typeof code === 'string' ? String(code).trim() : '';
+  return {
+    label: typeof label === 'string' ? label.trim() : '',
+    icon: typeof icon === 'string' && /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/]+=*$/i.test(icon) ? icon : '',
+    version: [versionName, versionCode].filter(Boolean).join(' · '),
+  };
+}
+
 export function AppsPage({
   services,
   compact = false,
   active = true,
+  analysisTrigger,
 }: {
   services: DeviceAppsServices;
   /** 收进设备工作台右栏：不重复设备身份，也不把读取按钮做成主按钮。 */
   compact?: boolean;
   active?: boolean;
+  analysisTrigger?: ReactNode;
 }) {
   const snapshot = useSnapshot(services.devices);
   const catalog = useSnapshot(services.operations);
@@ -68,18 +82,23 @@ export function AppsPage({
   const action = useAction();
   const upload = useAction();
   const uploadId = useId();
+  const installPanelId = useId();
+  const searchInput = useRef<HTMLInputElement>(null);
   const busy = reading.pending || action.pending || upload.pending;
   const gate = (id: AppCapability) => capabilityGate(snapshot, operations, id);
   const listing = gate('packages');
   const start = gate('app.start');
+  const detail = gate('app.detail');
   const installId = format === 'apks' ? 'app.install_apks' : 'app.install';
   const install = gate(installId);
   const currentList = list?.key === key ? list.data : null;
   const currentReport = report?.key === key ? report : null;
-  const filtered =
-    currentList?.identifiers.filter((identifier) =>
-      identifier.toLowerCase().includes(filter.toLowerCase()),
-    ) ?? [];
+  const summary = detailSummary(currentReport);
+  const query = filter.trim().toLowerCase();
+  const filtered = currentList?.identifiers.filter((identifier) =>
+    identifier.toLowerCase().includes(query) ||
+    (identifier === currentReport?.identifier && summary?.label.toLowerCase().includes(query)),
+  ) ?? [];
   const rows = filtered.slice(0, visible);
   const rest = filtered.length - rows.length;
   useEffect(() => { if (!active) setRowMenu(null); }, [active]);
@@ -203,22 +222,20 @@ export function AppsPage({
   const confirmationGate = confirmation
     ? capabilityGate(snapshot, operations, confirmation.capability, null, confirmation.reference)
     : null;
-  return (
-    <div className="flex min-w-0 flex-col gap-2.5 pt-3 [&_label]:text-[12px] [&_label]:font-normal [&_label]:text-[var(--text-faint)] [&_.empty-state]:my-0.5 [&_.empty-state]:px-0 [&_.empty-state]:py-3 [&_.empty-state_h3]:mb-1 [&_.empty-state_h3]:text-sm [&_.empty-state_p]:text-xs [&_.empty-state_p]:leading-[1.6]" data-compact={compact ? 'true' : undefined} data-product-section="apps">
-      {/* ── 工具行：搜索框吃满宽度，读取退成一个图标 ── */}
-      <div className="flex min-w-0 items-center gap-1.5">
-        <div className="flex h-8 min-w-0 flex-auto items-center gap-[7px] rounded-[7px] border border-[var(--border)] bg-[var(--surface-card)] px-[9px] text-[var(--text-faint)] focus-within:border-[var(--primary)] focus-within:ring-3 focus-within:ring-[color-mix(in_srgb,var(--primary)_16%,transparent)] [&>svg]:size-3.5 [&>svg]:shrink-0">
+  const tools = (
+    <>
+      <div className="flex min-w-0 items-center gap-2">
+        <div className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-studio-action-soft pl-2.5 text-studio-legend focus-within:ring-2 focus-within:ring-ring [&>svg]:size-4 [&>svg]:shrink-0">
           <Search aria-hidden="true" />
           <input
-            className="h-full min-w-0 flex-auto border-0 bg-transparent text-[13px] text-[var(--text-strong)] outline-none placeholder:text-[var(--text-ghost)]"
+            ref={searchInput}
+            className="h-full min-w-0 flex-1 border-0 bg-transparent text-[13px] text-studio-black outline-none placeholder:text-studio-legend"
             value={filter}
             onChange={(event) => {
               setFilter(event.target.value);
               setVisible(FIRST_PAGE);
             }}
-            placeholder={
-              currentList ? `在 ${currentList.identifiers.length} 个标识里筛选` : '筛选应用标识'
-            }
+            placeholder={summary?.label ? '搜索应用名或包名' : '搜索包名'}
             aria-label="筛选应用标识"
             type="text"
             spellCheck={false}
@@ -226,11 +243,12 @@ export function AppsPage({
           {filter && (
             <button
               type="button"
-              className="inline-flex size-[18px] shrink-0 items-center justify-center rounded border-0 bg-[var(--surface-sunken)] p-0 text-[var(--text-faint)] [&>svg]:size-[11px]"
+              className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-studio-selected hover:text-studio-black [&>svg]:size-4"
               aria-label="清除筛选"
               onClick={() => {
                 setFilter('');
                 setVisible(FIRST_PAGE);
+                searchInput.current?.focus();
               }}
             >
               <X aria-hidden="true" />
@@ -239,19 +257,36 @@ export function AppsPage({
         </div>
         <button
           type="button"
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--surface-card)] p-0 text-[var(--text-muted)] enabled:hover:border-[var(--hairline-strong)] enabled:hover:text-[var(--text-strong)] disabled:cursor-not-allowed disabled:text-[var(--text-ghost)] [&>svg]:size-[15px] [&>[data-spin=true]]:animate-[spin_1.1s_linear_infinite]"
+          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-studio-black px-2.5 text-[13px] font-medium text-studio-white enabled:hover:bg-studio-black/90 disabled:opacity-50 [&>svg]:size-4 [&>[data-spin=true]]:motion-safe:animate-spin [&>[data-spin=true]]:text-studio-lime"
           disabled={!reference || (catalog.result !== null && !listing.capability) || busy}
-          title={listing.reason ?? (currentList ? '重新读取应用列表' : '读取应用列表')}
+          title={catalog.result && listing.reason ? listing.reason : currentList ? '重新读取应用列表' : '读取应用列表'}
           aria-label={currentList ? '重新读取应用列表' : '读取应用列表'}
           onClick={refresh}
         >
           <RefreshCw aria-hidden="true" data-spin={reading.pending ? 'true' : undefined} />
+          {currentList ? '刷新' : '读取'}
         </button>
       </div>
-      {listing.reason && <p className="m-0 text-[13px] leading-[1.6] text-[var(--text-faint)]">{listing.reason}</p>}
+      {catalog.result && listing.reason && <p className="text-xs text-muted-foreground">{listing.reason}</p>}
+      <ActionFeedback {...reading} />
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <button type="button" aria-expanded={installOpen} aria-controls={installPanelId}
+          className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-studio-black hover:bg-studio-action-soft aria-expanded:bg-studio-selected"
+          onClick={() => setInstallOpen(!installOpen)}>
+          <PackagePlus aria-hidden="true" className="size-4 shrink-0" />
+          <span className="shrink-0">安装应用</span>
+          {filename && <span className="truncate font-mono text-xs" title={filename}>{filename}</span>}
+          <ChevronDown aria-hidden="true" className={`size-4 shrink-0 ${installOpen ? 'rotate-180' : ''}`} />
+        </button>
+        {analysisTrigger}
+      </div>
+    </>
+  );
+  const applications = (
+    <>
       {'ability' in (start.fields ?? {}) && (
-        <details className="border-t border-[var(--hairline)] pt-2 [&>summary]:flex [&>summary]:min-h-6 [&>summary]:list-none [&>summary]:items-center [&>summary]:justify-between [&>summary]:gap-2 [&>summary]:py-0.5 [&>summary]:text-[12px] [&>summary]:font-medium [&>summary]:text-[var(--text-muted)] [&>summary::-webkit-details-marker]:hidden [&>summary]:after:text-[var(--text-ghost)] [&>summary]:after:transition-transform [&>summary]:after:duration-[120ms] [&>summary]:after:content-['›'] [&[open]>summary]:mb-2 [&[open]>summary]:after:rotate-90 [&>*+*]:mt-2">
-          <summary>启动 Ability（可选）</summary>
+        <details className="border-t border-border">
+          <summary className="cursor-pointer text-xs leading-8 text-studio-legend">启动 Ability（可选）</summary>
           <Field
             label="Ability"
             value={ability}
@@ -261,7 +296,6 @@ export function AppsPage({
           />
         </details>
       )}
-      <ActionFeedback {...reading} />
       {currentList ? (
         currentList.unrecognized.length > 0 ? (
           <EmptyState
@@ -270,40 +304,55 @@ export function AppsPage({
           />
         ) : rows.length ? (
           <>
-            <ul className="m-0 list-none border-t border-[var(--hairline)] p-0" aria-label="设备应用标识">
-              {rows.map((identifier) => (
-                <li className="flex items-center gap-1.5 border-b border-[var(--hairline)] py-[5px] pl-0.5 hover:bg-[color-mix(in_srgb,var(--surface-hover)_62%,transparent)]" key={identifier}>
-                  <span className="line-clamp-2 min-w-0 flex-auto text-[13px] leading-normal [overflow-wrap:anywhere] text-[var(--text-body)] font-mono" title={identifier}>
-                    {identifier}
-                  </span>
+            <div role="status" className="text-xs tabular-nums text-studio-legend">
+              {query ? `${filtered.length} / ${currentList.identifiers.length}` : filtered.length} 个应用
+            </div>
+            <ul className="divide-y divide-border border-y border-border" aria-label="设备应用标识">
+              {rows.map((identifier) => {
+                const selected = currentReport?.capability === 'app.detail' && currentReport.identifier === identifier;
+                const metadata = selected ? summary : null;
+                const split = identifier.lastIndexOf('.') + 1;
+                return <li key={identifier} data-selected={selected}
+                  className="flex min-w-0 flex-wrap items-center gap-x-1 py-1.5 pl-1 hover:bg-studio-action-soft data-[selected=true]:bg-studio-selected @min-[480px]/apps:gap-x-3">
+                  {metadata?.icon && <img className="mr-1 size-8 shrink-0 rounded-lg" alt="" src={metadata.icon} />}
+                  <div className="min-w-0 flex-1 [overflow-wrap:anywhere] @min-[480px]/apps:flex @min-[480px]/apps:items-baseline @min-[480px]/apps:gap-3">
+                    {metadata?.label && <strong className="text-sm font-semibold text-studio-black">{metadata.label}</strong>}
+                    <div className="font-mono text-xs leading-5 text-studio-legend" title={identifier}>
+                      {identifier.slice(0, split)}<span className="text-[13px] font-semibold text-studio-black">{identifier.slice(split)}</span>
+                    </div>
+                    {metadata?.version && <span className="text-xs tabular-nums text-studio-legend">版本 {metadata.version}</span>}
+                  </div>
+                  {detail.capability && (
+                    <button type="button" disabled={busy} aria-label={`${selected ? '更新' : '查看'} ${identifier} 的详情`}
+                      className="h-8 shrink-0 rounded-md px-2 text-[13px] font-medium text-studio-black hover:bg-background disabled:opacity-50"
+                      onClick={() => { if (reference) runRow('app.detail', identifier, reference); }}>
+                      {selected ? '更新详情' : '详情'}
+                    </button>
+                  )}
                   <DropdownMenu open={active && rowMenu === identifier}
                     onOpenChange={(open) => setRowMenu(open ? identifier : null)}>
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"
-                        className="inline-flex size-[26px] shrink-0 items-center justify-center rounded-md border-0 bg-transparent p-0 text-[var(--text-ghost)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-strong)] data-[state=open]:bg-[var(--surface-hover)] data-[state=open]:text-[var(--text-strong)] [&>svg]:size-[15px]"
+                        className="grid size-8 shrink-0 place-items-center rounded-md text-studio-legend hover:bg-background data-[state=open]:bg-studio-selected data-[state=open]:text-studio-black [&>svg]:size-4"
                         aria-label={`${identifier} 的操作`}
-                        aria-disabled={busy ? 'true' : undefined}
+                        disabled={busy}
                       >
                         <MoreHorizontal aria-hidden="true" />
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-[172px] [&_[data-slot=dropdown-menu-item]]:text-[13px]">
-                      <DropdownMenuLabel className="max-w-[260px] truncate px-1.5 py-[3px] text-xs text-[var(--text-ghost)] font-mono">
+                      <DropdownMenuLabel className="max-w-[260px] px-2 py-1 font-mono text-xs text-studio-legend [overflow-wrap:anywhere]">
                         {identifier}
                       </DropdownMenuLabel>
                       <DropdownMenuSeparator />
                       {rowActions.map((item) => {
                         const supported = gate(item.id);
-                        /* 详情 / 清除数据在提供者不支持时干脆不出现：留着只会是五个灰条。 */
-                        if (
-                          (item.id === 'app.detail' || item.id === 'app.reset') &&
-                          !supported.capability
-                        )
-                          return null;
+                        if (item.id === 'app.reset' && !supported.capability) return null;
                         return (
                           <DropdownMenuItem
                             key={item.id}
+                            className="min-h-8 focus:bg-studio-selected focus:text-studio-black"
                             variant={item.destructive ? 'destructive' : 'default'}
                             disabled={!supported.capability || busy}
                             title={supported.reason ?? undefined}
@@ -327,77 +376,73 @@ export function AppsPage({
                       })}
                     </DropdownMenuContent>
                   </DropdownMenu>
-                </li>
-              ))}
+                  {selected && (
+                    <details className="min-w-0 basis-full px-2 text-xs text-studio-black [&_pre]:max-h-44 [&_pre]:overflow-auto"
+                      open={!metadata?.label && !metadata?.version && !metadata?.icon}>
+                      <summary className="cursor-pointer leading-8">详情原始结果</summary>
+                      <JsonResult value={currentReport.data.result} />
+                    </details>
+                  )}
+                </li>;
+              })}
             </ul>
-            <div className="flex min-h-6 items-center justify-between gap-2">
-              <span className="font-mono text-[13px] text-[var(--text-faint)]">
-                {filtered.length === currentList.identifiers.length
-                  ? `${filtered.length} 个应用`
-                  : `${filtered.length} / ${currentList.identifiers.length} 个应用`}
-              </span>
               {rest > 0 && (
                 <button
                   type="button"
-                  className="rounded-[5px] border-0 bg-transparent px-2 py-[3px] text-[13px] font-medium text-[var(--primary)] hover:bg-[var(--accent)]"
+                  className="min-h-8 rounded-md text-[13px] font-medium text-studio-black hover:bg-studio-action-soft"
                   onClick={() => setVisible(visible + PAGE_STEP)}
                 >
                   再显示 {Math.min(PAGE_STEP, rest)} 个
                 </button>
               )}
-            </div>
           </>
         ) : (
-          <p className="m-0 text-[13px] leading-[1.6] text-[var(--text-faint)]">
+          <p role="status" className="py-3 text-center text-[13px] text-studio-legend [overflow-wrap:anywhere]">
             {currentList.identifiers.length
               ? `没有匹配「${filter}」的应用。`
               : '设备返回了空应用列表。'}
           </p>
         )
       ) : (
-        <EmptyState
-          title="尚未读取当前设备的应用"
-          description="列表只显示提供者返回的实际应用标识，不补造名称、版本或运行状态。"
-        />
+        !reading.pending && <p role="status" className="py-3 text-center text-[13px] text-studio-legend">尚未读取应用列表</p>
       )}
       {currentList && (
-        <details className="border-t border-[var(--hairline)] pt-2 [&>summary]:flex [&>summary]:min-h-6 [&>summary]:list-none [&>summary]:items-center [&>summary]:justify-between [&>summary]:gap-2 [&>summary]:py-0.5 [&>summary]:text-[12px] [&>summary]:font-medium [&>summary]:text-[var(--text-muted)] [&>summary::-webkit-details-marker]:hidden [&>summary]:after:text-[var(--text-ghost)] [&>summary]:after:transition-transform [&>summary]:after:duration-[120ms] [&>summary]:after:content-['›'] [&[open]>summary]:mb-2 [&[open]>summary]:after:rotate-90 [&>*+*]:mt-2">
-          <summary>原始输出</summary>
+        <details>
+          <summary className="cursor-pointer text-xs leading-8 text-studio-legend">原始输出</summary>
           <pre className="max-h-[180px] overflow-auto rounded-md bg-[var(--surface-sunken)] p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{currentList.output || '（空文本）'}</pre>
         </details>
       )}
 
-      {/* ── 安装：平时收起来，别把列表挤到看不见 ── */}
-      <details
-        className="border-t border-[var(--hairline)] pt-2 [&>summary]:flex [&>summary]:min-h-6 [&>summary]:list-none [&>summary]:items-center [&>summary]:justify-between [&>summary]:gap-2 [&>summary]:py-0.5 [&>summary]:text-[12px] [&>summary]:font-medium [&>summary]:text-[var(--text-muted)] [&>summary::-webkit-details-marker]:hidden [&>summary]:after:text-[var(--text-ghost)] [&>summary]:after:transition-transform [&>summary]:after:duration-[120ms] [&>summary]:after:content-['›'] [&[open]>summary]:mb-2 [&[open]>summary]:after:rotate-90 [&>*+*]:mt-2 "
-        open={installOpen}
-        onToggle={(event) => setInstallOpen(event.currentTarget.open)}
-      >
-        <summary>
-          安装到当前设备
-          {filename && <span className="min-w-0 flex-auto truncate text-right text-[12px] font-normal text-[var(--text-ghost)] font-mono">{filename}</span>}
-        </summary>
-        <Label htmlFor={uploadId}>上传 APK / APKS / HAP</Label>
-        <Input
-          id={uploadId}
-          type="file"
-          accept=".apk,.apks,.hap"
-          disabled={busy || !reference}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) accept(file);
-          }}
-        />
-        <ActionFeedback {...upload} />
-        <p className="m-0 text-[13px] leading-[1.6] text-[var(--text-faint)]">先上传为服务器产物，再提交安装。取消等待不会撤销已经执行的设备安装。</p>
-        <fieldset disabled={busy} className="m-0 grid min-w-0 grid-cols-[minmax(0,1fr)_92px] items-start gap-2 border-0 p-0 [&_.form-item]:m-0 [&_.form-item]:grid-cols-1 [&_.form-item]:gap-1 [&_.form-item>label]:pt-0 [&_[data-slot=input]]:h-[30px] [&_[data-slot=input]]:min-h-[30px] [&_[data-slot=select-trigger]]:h-[30px] [&_[data-slot=select-trigger]]:min-h-[30px]">
+    </>
+  );
+  return (
+    <div className="@container/apps flex min-w-0 flex-col gap-2 pt-2 [&_label]:text-xs [&_label]:text-studio-legend [&_summary]:min-h-8"
+      data-compact={compact ? 'true' : undefined} data-product-section="apps">
+      {tools}
+      <div id={installPanelId} hidden={!installOpen}
+        className="grid min-w-0 gap-2 border-y border-border py-3 [&[hidden]]:hidden @min-[560px]/apps:grid-cols-2 @min-[560px]/apps:gap-x-4 [&_.form-item]:m-0 [&_.form-item]:grid-cols-1 [&_.form-item]:gap-1 [&_.form-item>label]:pt-0 [&_input]:h-8 [&_input]:min-w-0 [&_[data-slot=select-trigger]]:h-8">
+        <div className="grid min-w-0 gap-1">
+          <Label htmlFor={uploadId}>上传 APK / APKS / HAP</Label>
+          <Input
+            id={uploadId}
+            type="file"
+            accept=".apk,.apks,.hap"
+            disabled={busy || !reference}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) accept(file);
+            }}
+          />
+          <ActionFeedback {...upload} />
+        </div>
+        <fieldset disabled={busy} className="grid min-w-0 grid-cols-[minmax(0,1fr)_92px] items-start gap-2">
           <Field
             label="产物 ID"
             value={artifactId}
             onChange={setArtifactId}
             placeholder="上传后自动填入"
           />
-          <div className="grid min-w-0 gap-1.5">
+          <div className="grid min-w-0 gap-1">
             <Label>格式</Label>
             <Select
               value={format}
@@ -424,18 +469,20 @@ export function AppsPage({
             hint="逗号分隔；模块须唯一，ALL 只能单选。"
           />
         )}
-        {install.reason && <p className="m-0 text-[13px] leading-[1.6] text-[var(--text-faint)]">{install.reason}</p>}
+        <p className="col-span-full text-xs leading-5 text-studio-legend">
+          {install.reason ?? '取消等待不会撤销已执行的安装。'}
+        </p>
         <Button
-          className="h-8 w-full"
+          className="col-span-full h-8 w-full bg-studio-black text-studio-white @min-[560px]/apps:w-auto @min-[560px]/apps:justify-self-end"
           disabled={!artifactId.trim() || !install.capability || busy}
           onClick={runInstall}
         >
           安装到当前设备
         </Button>
-      </details>
+      </div>
 
       <ActionFeedback {...action} />
-      {currentReport && (
+      {currentReport && currentReport.capability !== 'app.detail' && (
         <div className="flex flex-col gap-1.5 border-t border-[var(--hairline)] pt-2.5 [&>h3]:m-0 [&>h3]:text-[13px] [&>h3]:font-semibold [&>h3]:text-[var(--text-strong)] [&_pre]:max-h-[180px]">
           <h3>
             {currentReport.capability === 'app.install' ||
@@ -444,10 +491,10 @@ export function AppsPage({
               : `${actionNames[currentReport.capability]}任务完成`}
           </h3>
           <p className="m-0 text-xs [overflow-wrap:anywhere] text-[var(--text-faint)] font-mono">{currentReport.identifier}</p>
-          <p className="m-0 text-[13px] leading-[1.6] text-[var(--text-faint)]">服务器任务已成功终结；设备后续状态可重新读取确认。</p>
           <JsonResult value={currentReport.data.result} />
         </div>
       )}
+      {applications}
       <Dialog
         open={active && confirmation !== null}
         onOpenChange={(open) => {

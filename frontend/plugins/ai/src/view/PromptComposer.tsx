@@ -1,6 +1,4 @@
-import { hostUi } from '@deviceforge/plugin-sdk';
 import { SendIcon, SquareIcon } from 'lucide-react';
-const cn: ReturnType<typeof hostUi>['cn'] = (...inputs) => hostUi().cn(...inputs);
 
 export interface ComposerAction {
   readonly label: string;
@@ -8,10 +6,6 @@ export interface ComposerAction {
   readonly disabled: boolean;
 }
 
-/**
- * 输入区：无边框软块只装文字，动作与标签放在块外一行，
- * 避免标签和按钮挤压输入空间。
- */
 export function PromptComposer({
   id,
   value,
@@ -21,6 +15,7 @@ export function PromptComposer({
   canSubmit,
   canCancel,
   sessionLabel,
+  hint,
   actions,
   onChange,
   onSubmit,
@@ -34,76 +29,66 @@ export function PromptComposer({
   canSubmit: boolean;
   canCancel: boolean;
   sessionLabel: string;
+  hint: string;
   actions: readonly ComposerAction[];
   onChange: (value: string) => void;
   onSubmit: () => void;
   onCancel: () => void;
 }) {
   return (
-    <div className="flex min-w-0 shrink-0 flex-col gap-2.5 px-4 pb-4 pt-3 @lg/ai:px-7">
-      <div className="rounded-[10px] bg-[color:var(--surface-raised)] px-3.5 py-3">
+    <div className="min-w-0 shrink-0 px-studio-compact py-3 @min-[640px]/chat:px-studio-gutter">
+      <div className="mx-auto flex max-w-3xl flex-col gap-2 rounded-studio border border-input p-3 focus-within:border-ring">
         <label className="sr-only" htmlFor={id}>
           发给助手
         </label>
         <textarea
           id={id}
           value={value}
-          rows={3}
+          rows={2}
+          aria-describedby={hint ? `${id}-hint` : undefined}
+          aria-keyshortcuts="Control+Enter Meta+Enter"
           placeholder={placeholder}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && canSubmit) {
+            if (!event.nativeEvent.isComposing && event.key === 'Enter' && (event.metaKey || event.ctrlKey) && canSubmit) {
               event.preventDefault();
               onSubmit();
             }
           }}
-          className="block min-h-[3.5rem] w-full resize-none bg-transparent text-[15px] leading-[1.7] text-[color:var(--text-strong)] outline-none placeholder:text-[color:var(--text-ghost)]"
+          className="block min-h-14 max-h-44 min-w-0 w-full resize-none field-sizing-content bg-transparent text-studio-label outline-none placeholder:text-studio-legend"
         />
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
+        {hint && <p id={`${id}-hint`} className="text-studio-meta text-warning">{hint}</p>}
+        {sessionLabel && <p title={sessionLabel} className="truncate font-mono text-studio-meta text-studio-legend">{sessionLabel}</p>}
+        <div className="flex flex-wrap items-center gap-y-2">
           {actions.map((item) => (
             <button
               key={item.label}
               type="button"
               disabled={item.disabled}
               onClick={item.onClick}
-              className="rounded-[5px] px-2 py-1 text-[12px] text-[color:var(--text-muted)] transition-colors hover:bg-[color:var(--surface-hover)] hover:text-[color:var(--text-strong)] disabled:cursor-not-allowed disabled:text-[color:var(--text-ghost)] disabled:hover:bg-transparent"
+              className="min-h-8 rounded-lg px-2 text-studio-note text-studio-legend enabled:hover:bg-studio-action-soft disabled:opacity-50"
             >
               {item.label}
             </button>
           ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="break-all font-mono text-[11px] text-[color:var(--text-ghost)]">
-            {sessionLabel}
-          </span>
-          <button
-            type="button"
-            disabled={!canCancel}
-            onClick={onCancel}
-            className={cn(
-              'flex h-7 items-center gap-1.5 rounded-[6px] border px-2.5 text-[12px] font-medium transition-colors',
-              canCancel
-                ? 'border-[#F0D3DA] text-[color:var(--destructive)] hover:bg-[#FDECEF]'
-                : 'border-[color:var(--hairline)] text-[color:var(--text-ghost)]',
-            )}
-          >
-            <SquareIcon className="size-2.5" aria-hidden="true" />
-            停止
-          </button>
+          {canCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="ml-auto flex h-10 items-center gap-2 rounded-lg border border-hairline px-3 text-studio-action text-destructive hover:bg-studio-action-soft"
+            >
+              <SquareIcon className="size-3" aria-hidden="true" />
+              停止
+            </button>
+          )}
           <button
             type="button"
             disabled={!canSubmit}
             onClick={onSubmit}
-            className={cn(
-              'flex h-7 items-center gap-1.5 rounded-[6px] px-3 text-[12px] font-medium transition-colors',
-              canSubmit
-                ? 'bg-[color:var(--primary)] text-[color:var(--primary-foreground)] hover:opacity-90'
-                : 'bg-[color:var(--surface-sunken)] text-[color:var(--text-ghost)]',
-            )}
+            title="Ctrl / ⌘ + Enter"
+            className={`flex min-h-10 items-center gap-2 rounded-lg bg-primary px-3 text-studio-action font-medium text-primary-foreground enabled:hover:opacity-90 disabled:bg-studio-action-soft disabled:text-studio-legend ${canCancel ? 'ml-2' : 'ml-auto'}`}
           >
-            <SendIcon className="size-3" aria-hidden="true" />
+            <SendIcon className="size-4" aria-hidden="true" />
             {pending ? '发送中…' : submitLabel}
           </button>
         </div>

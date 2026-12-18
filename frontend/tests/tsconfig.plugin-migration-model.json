@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "../plugins/marketplace/src/workbench/migration/model.ts",
+    "../plugins/ai/src/model/mode-availability.ts",
+    "./plugin-installation-migration-model.test.ts",
+    "./ai-mode-availability.test.ts"
+  ]
+}

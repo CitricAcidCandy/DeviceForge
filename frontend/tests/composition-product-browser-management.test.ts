@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { registerCompositionStartupImports } from './composition-startup-imports.ts';
 import { success, requestUrl } from './fixtures.ts';
 import { bundledBrowserManagement } from '../src/app/composition/bundled-browser-management.ts';
+import { manifestPluginSources } from '../src/app/composition/manifest-sources.ts';
 import type { JsonValue, WebPlugin } from '../src/plugin-sdk/index.ts';
 
 const parser = registerCompositionStartupImports();
@@ -14,6 +15,38 @@ function object(value: JsonValue | undefined) {
   assert.ok(value !== undefined && value !== null && typeof value === 'object' && !Array.isArray(value));
   return value;
 }
+
+test('随附清单的市场简介沿现有公开目录保留，旧来源缺简介仍兼容且查询不装载插件', async () => {
+  let loaded = 0;
+  const summary = '查看真实设备目录与当前连接状态。';
+  const declaration = {
+    manifest_version: 1, id: 'summary_example', name: '简介来源示例', version: '1.0.0',
+    description: '完整说明保留在唯一清单。', market: { summary },
+    components: [{ kind: 'browser', files: ['dist'], entrypoints: { any: { runtime: 'browser', path: 'dist/index.js' } } }],
+  };
+  const sources = manifestPluginSources({ 'summary/manifest.json': declaration }, {
+    'summary/src/index.ts': async () => { loaded++; throw new Error('查询简介不得加载业务模块'); },
+  });
+  assert.deepEqual(sources.diagnostics, []);
+  const source = sources.sources[0]; assert.ok(source);
+  const product = createProductServices({
+    baseUrl, workspaceStorage: null, panelTarget: () => null,
+    officialPlugins: { sources: [source, {
+      id: 'legacy_example', version: '1.0.0', title: '旧来源示例',
+      loader: async () => { loaded++; throw new Error('旧来源也不应装载'); },
+    }] },
+    transport: async () => { throw new Error('简介目录查询不应联网'); },
+  });
+  try {
+    const services = product.runtime.host.services; assert.ok(services);
+    const snapshot = object((await services.call(reference, { action: 'snapshot' }, product.runtime.host.signal)).data);
+    assert.ok(Array.isArray(snapshot.bundled));
+    assert.equal(object(snapshot.bundled[0]).summary, summary);
+    assert.equal(object(snapshot.bundled[0]).phase, 'idle');
+    assert.equal(object(snapshot.bundled[1]).summary, undefined);
+    assert.equal(loaded, 0);
+  } finally { await product.dispose(); }
+});
 
 test('真实产品自动提供同一公开浏览器管理服务，登记和目录快照不联网', async () => {
   const requests: string[] = [];

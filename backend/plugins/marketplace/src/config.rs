@@ -1,4 +1,4 @@
-//! 市场来源只由部署配置提供，宿主管理修订优先于旧环境与本地默认值。
+//! 市场来源只由部署配置提供，宿主管理修订优先于旧环境与正式市场默认值。
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -8,7 +8,7 @@ use std::{
 use tokio::io::AsyncReadExt;
 
 const LIMIT: usize = 65_536;
-const DEFAULT_SOURCE: &str = "http://127.0.0.1:7040";
+const DEFAULT_SOURCE: &str = "http://192.168.50.41:7040";
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -116,30 +116,47 @@ pub(crate) async fn sources() -> Result<Vec<Source>, String> {
             parse(&bytes)
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound && !explicit => {
-            if let Some(raw) = std::env::var_os("DEVICEFORGE_MARKETPLACE_SOURCES") {
-                let raw = raw.to_str().ok_or("市场来源环境配置须为UTF-8")?;
-                if raw.len() > LIMIT {
-                    return Err("市场来源环境配置超限".into());
-                }
-                let entries: Vec<Source> =
-                    serde_json::from_str(raw).map_err(|_| "市场来源环境配置无效")?;
-                if !entries.is_empty() {
-                    return validate(entries);
-                }
-            }
-            validate(vec![Source {
-                name: "本地默认市场".into(),
-                url: DEFAULT_SOURCE.into(),
-            }])
+            sources_or_default(std::env::var_os("DEVICEFORGE_MARKETPLACE_SOURCES"))
         }
         Err(_) => Err("市场来源配置无法读取".into()),
     }
+}
+
+fn sources_or_default(raw: Option<OsString>) -> Result<Vec<Source>, String> {
+    if let Some(raw) = raw {
+        let raw = raw.to_str().ok_or("市场来源环境配置须为UTF-8")?;
+        if raw.len() > LIMIT {
+            return Err("市场来源环境配置超限".into());
+        }
+        let entries: Vec<Source> =
+            serde_json::from_str(raw).map_err(|_| "市场来源环境配置无效")?;
+        if !entries.is_empty() {
+            return validate(entries);
+        }
+    }
+    validate(vec![Source {
+        name: "本地默认市场".into(),
+        url: DEFAULT_SOURCE.into(),
+    }])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn market_default_respects_explicit_sources() {
+        for raw in [None, Some("[]".into())] {
+            let sources = sources_or_default(raw).unwrap();
+            assert_eq!(sources.len(), 1);
+            assert_eq!(sources[0].url, "http://192.168.50.41:7040");
+        }
+        let local = r#"[{"name":"local","url":"http://127.0.0.1:7040/"}]"#;
+        let sources = sources_or_default(Some(local.into())).unwrap();
+        assert_eq!(sources[0].url, "http://127.0.0.1:7040");
+        assert!(sources_or_default(Some("invalid".into())).is_err());
+    }
 
     #[test]
     fn sources_reject_unknown_fields_invalid_urls_and_duplicate_addresses() {
@@ -157,7 +174,7 @@ mod tests {
             br#"{"format_version":1,"sources":[{"name":"local","url":"http://127.0.0.1:7040/"}]}"#,
         )
         .unwrap();
-        assert_eq!(sources[0].url, DEFAULT_SOURCE);
+        assert_eq!(sources[0].url, "http://127.0.0.1:7040");
     }
 
     #[test]

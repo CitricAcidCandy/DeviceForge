@@ -146,7 +146,7 @@ dependencies = [
 [[package]]
 name = "apk-plugin-sdk"
 version = "0.1.0"
-source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=54a2889cce00e8a7ac9ac169313d4bab6b283320#54a2889cce00e8a7ac9ac169313d4bab6b283320"
+source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=df986ced6455bd56ae41697dff1047ffc5bb4a9b#df986ced6455bd56ae41697dff1047ffc5bb4a9b"
 dependencies = [
  "deviceforge-plugin-dependencies",
  "serde",
@@ -768,7 +768,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-ai-assistant-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-plugin-runtime",
@@ -782,7 +782,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-ai-sdk-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-plugin-runtime",
@@ -801,7 +801,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-android-device-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-android-package-core",
@@ -830,7 +830,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-android-packages-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-android-package-core",
@@ -848,7 +848,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-artifact-copy-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-domain",
  "apk-infrastructure",
@@ -862,7 +862,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-automation-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-plugin-runtime",
@@ -879,7 +879,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-cooperative-demo-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-application",
  "apk-domain",
@@ -905,7 +905,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-dex-analysis-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-android-package-core",
@@ -923,7 +923,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-echo-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-domain",
  "apk-infrastructure",
@@ -935,7 +935,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-frida-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-plugin-runtime",
@@ -951,7 +951,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-harmony-device-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-data-codec",
@@ -968,7 +968,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-marketplace-plugin"
-version = "0.1.0"
+version = "0.1.3"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-plugin-runtime",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-mirroring-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-plugin-sdk",
  "bytes",
@@ -996,7 +996,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-msgpack-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-domain",
  "apk-infrastructure",
@@ -1028,7 +1028,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-performance-demo-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-application",
  "apk-domain",
@@ -1043,7 +1043,7 @@ dependencies = [
 [[package]]
 name = "deviceforge-plugin-dependencies"
 version = "0.1.0"
-source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=54a2889cce00e8a7ac9ac169313d4bab6b283320#54a2889cce00e8a7ac9ac169313d4bab6b283320"
+source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=df986ced6455bd56ae41697dff1047ffc5bb4a9b#df986ced6455bd56ae41697dff1047ffc5bb4a9b"
 dependencies = [
  "regex",
  "schemars",
@@ -1055,12 +1055,12 @@ dependencies = [
 [[package]]
 name = "deviceforge-plugin-guide"
 version = "0.1.0"
-source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=54a2889cce00e8a7ac9ac169313d4bab6b283320#54a2889cce00e8a7ac9ac169313d4bab6b283320"
+source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=df986ced6455bd56ae41697dff1047ffc5bb4a9b#df986ced6455bd56ae41697dff1047ffc5bb4a9b"
 
 [[package]]
 name = "deviceforge-plugin-runtime"
 version = "0.1.0"
-source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=54a2889cce00e8a7ac9ac169313d4bab6b283320#54a2889cce00e8a7ac9ac169313d4bab6b283320"
+source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=df986ced6455bd56ae41697dff1047ffc5bb4a9b#df986ced6455bd56ae41697dff1047ffc5bb4a9b"
 dependencies = [
  "apk-plugin-sdk",
  "serde",
@@ -1072,7 +1072,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-settings-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-plugin-runtime",
@@ -1087,7 +1087,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-terminal-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-plugin-runtime",
@@ -1126,7 +1126,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-tool-supply-plugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-plugin-runtime",
@@ -1337,7 +1337,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2545,7 +2545,7 @@ dependencies = [
  "once_cell",
  "socket2 0.5.10",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2921,7 +2921,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3443,7 +3443,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

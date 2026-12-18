@@ -9,6 +9,8 @@ import { startWebServer } from './web-server.mjs';
 import { networkConfig } from './network.mjs';
 import { readApiToken, readMarketplaceConfig } from './options.mjs';
 import { initializeRootConfiguration } from './root-config.mjs';
+import { bootstrapBundledPlugins } from './bootstrap-plugins.mjs';
+import { createBootstrapStatus } from './bootstrap-status.mjs';
 
 async function freePort() {
   const server = createServer();
@@ -20,12 +22,15 @@ async function freePort() {
   await new Promise((resolve) => server.close(resolve));
   return port;
 }
+function backendStopped(backend) {
+  return backend.failure || backend.child.exitCode !== null || backend.child.signalCode;
+}
 async function ready(process, port, headers, signal) {
   // 启动包含已安装插件的有限依赖探测与完整性校验，不能沿用空宿主的十五秒门限。
   const deadline = Date.now() + 120000;
   while (Date.now() < deadline) {
     signal?.throwIfAborted();
-    if (process.failure || process.child.exitCode !== null || process.child.signalCode)
+    if (backendStopped(process))
       throw new Error('后端在就绪前退出，请检查部署配置');
     try {
       const response = await fetch(`http://127.0.0.1:${port}/api/v1/health`, {
@@ -39,10 +44,41 @@ async function ready(process, port, headers, signal) {
   throw new Error('后端未在 120 秒内就绪，请检查插件依赖探测和宿主日志');
 }
 
+export async function bootstrapAndAnnounce(
+  options,
+  { backend, bootstrapStatus, signal, onStatus, onReady, ...context },
+) {
+  const shutdown = new AbortController();
+  backend.closed.then(() => shutdown.abort());
+  const active = signal ? AbortSignal.any([signal, shutdown.signal]) : shutdown.signal;
+  const running = () => !active.aborted && !backendStopped(backend);
+  if (!running()) return;
+  bootstrapStatus.start();
+  try {
+    await bootstrapBundledPlugins(options, {
+      ...context,
+      signal: active,
+      onStatus,
+      onInstalled: ({ id }) => bootstrapStatus.installed(id),
+    });
+    bootstrapStatus.complete();
+  } catch (error) {
+    bootstrapStatus.fail();
+    if (running()) onStatus(`随附插件初始化未完成：${error.message}；工作台继续运行`);
+  }
+  if (running()) onReady();
+}
+
 // 生命周期与 HTTP 代理分开；启动任一步失败都只清理本次创建的进程和监听。
 export async function start(
   options,
-  { signal, environment = process.env, runtime, onReady = console.log } = {},
+  {
+    signal,
+    environment = process.env,
+    runtime,
+    onReady = console.log,
+    onStatus = console.warn,
+  } = {},
 ) {
   signal?.throwIfAborted();
   const token = readApiToken(environment);
@@ -75,6 +111,7 @@ export async function start(
   let web;
   let mcp;
   let backend;
+  const bootstrapStatus = createBootstrapStatus(resources.bundledPlugins ?? []);
   const stopped = new Promise((resolve) =>
     signal?.addEventListener('abort', resolve, { once: true }),
   );
@@ -85,6 +122,7 @@ export async function start(
       web: resources.web,
       ip: options.ip,
       allowedHosts: network.hosts,
+      bootstrapStatus: bootstrapStatus.snapshot,
     });
     mcp = await startWebServer({
       port: options.mcpPort,
@@ -118,8 +156,23 @@ export async function start(
       },
     });
     await ready(backend, backendPort, headers, signal);
-    onReady(
-      `DeviceForge 已启动，监听 ${options.ip}，前端/API ${options.port}，MCP ${options.mcpPort}；按 Ctrl+C 退出\n${network.urls.map((url) => `前端：${url.web}；MCP：${url.mcp}`).join('\n')}\n数据：${options.dataDirectory}\n根配置：${configurationPath}\n插件配置：${join(userDirectory, 'plugin-configurations')}\n市场来源：${marketplaceSources.map((source) => source.url).join('，')}（资源服务需独立启动）\n日志：${logDirectory}`,
+    await bootstrapAndAnnounce(
+      {
+        plugins: resources.bundledPlugins,
+        userDirectory,
+        dataDirectory: options.dataDirectory,
+        apiUrl: `http://127.0.0.1:${backendPort}`,
+      },
+      {
+        backend,
+        bootstrapStatus,
+        signal,
+        environment,
+        onStatus,
+        onReady: () => onReady(
+          `DeviceForge 已启动，监听 ${options.ip}，前端/API ${options.port}，MCP ${options.mcpPort}；按 Ctrl+C 退出\n${network.urls.map((url) => `前端：${url.web}；MCP：${url.mcp}`).join('\n')}\n数据：${options.dataDirectory}\n根配置：${configurationPath}\n插件配置：${join(userDirectory, 'plugin-configurations')}\n市场来源：${marketplaceSources.map((source) => source.url).join('，')}（资源服务需独立启动）\n日志：${logDirectory}`,
+        ),
+      },
     );
     const result = await Promise.race([stopped.then(() => null), backend.closed]);
     if (result && (result.failure || result.code !== 0))

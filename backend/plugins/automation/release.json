@@ -2,14 +2,14 @@
   "format_version": 2,
   "host_api_version": 2,
   "id": "automation",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "自动化操作",
   "description": "提供动作序列、设备重复点击、Windows 鼠标操作及输入轨迹录制和回放。通过本机发现、共享复用或声明的官方来源自动准备和绑定 ADB；input-trace 为可选工具，缺失时对应轨迹能力不可用。用户配置目标设备、动作范围和桌面自动化授权。",
   "components": [
     {
       "id": "automation",
       "kind": "server",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "variants": []
     }
   ],

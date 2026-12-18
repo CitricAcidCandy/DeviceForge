@@ -8,7 +8,11 @@ export function canInstallDependency(value: PluginDependency): boolean {
   return value.status !== 'ready' && value.installable;
 }
 
-export function missingRequiredDependencies(values: readonly PluginDependency[]): readonly string[] {
-  return values.filter((value) => value.required && value.status === 'missing' && value.installable)
+export function syncableDependencies(values: readonly PluginDependency[]): string[] {
+  return values.filter(canInstallDependency).map(item => item.id);
+}
+
+export function batchRequiredDependencies(values: readonly PluginDependency[]): readonly string[] {
+  return values.filter((value) => value.required && value.installable && (value.status === 'missing' || value.status === 'incompatible'))
     .map((value) => value.id);
 }

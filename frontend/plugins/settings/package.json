@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@deviceforge/business-kit": "file:../business-kit",
+    "gsap": "3.15.1",
     "lucide-react": "1.56.0",
     "radix-ui": "1.8.1"
   },

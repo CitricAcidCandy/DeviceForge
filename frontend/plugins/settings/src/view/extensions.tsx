@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Dispose, HostContext, LocalPointContribution, WorkspaceViewRef } from '@deviceforge/plugin-sdk';
+import { SettingsWindow } from './window.tsx';
 
 function viewRef(value: unknown): value is WorkspaceViewRef {
   return !!value && typeof value === 'object' &&
@@ -39,14 +40,16 @@ function SettingsExtension({ context, entry, workspaceId }: { context: HostConte
       if (!context.signal.aborted) ui.close(id);
     };
   }, [context, entry.id, entry.provider.generation, ref?.pluginId, ref?.viewId, workspaceId, attempt]);
-  return <section className="mt-7 border-t border-hairline pt-5" aria-label={title}>
-    <h3 className="text-sm font-medium text-ink">{title}</h3>
-    <p className="mt-1 text-xs text-muted-foreground">提供者：{entry.provider.pluginId}</p>
+  return <section className="min-w-0 border-t border-border py-5 first:border-0 first:pt-0" aria-label={title}>
+    <header className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
+      <h3 className="min-w-0 wrap-anywhere text-studio-section font-semibold">{title}</h3>
+      <p className="min-w-0 break-all rounded-md bg-studio-scope px-2 py-1 font-mono text-studio-meta text-muted-foreground">{entry.provider.pluginId}</p>
+    </header>
     {error && <div className="mt-3 text-sm text-destructive" role="alert">
       <p>{error}</p>
-      <button type="button" className="mt-2 rounded border border-hairline px-3 py-1 text-body" onClick={() => setAttempt((value) => value + 1)}>重新挂载设置扩展</button>
+      <button type="button" className="mt-3 min-h-10 rounded-md border border-[var(--settings-line)] px-4 text-[var(--settings-ink)] focus-visible:ring-2 focus-visible:ring-[var(--settings-action)]" onClick={() => setAttempt((value) => value + 1)}>重新挂载设置扩展</button>
     </div>}
-    <div ref={target} className="mt-4 min-w-0" />
+    <div ref={target} className="mt-4 min-w-0 empty:mt-0" />
   </section>;
 }
 export function SettingsExtensions({ context, pointId, workspaceId }: { context: HostContext; pointId: string; workspaceId: string }) {
@@ -58,8 +61,10 @@ export function SettingsExtensions({ context, pointId, workspaceId }: { context:
     return () => { void stop?.(); };
   }, [points, pointId]);
   const active = entries.filter((entry) => entry.state === 'active' && entry.mode === 'append');
-  return <div>
-    {!active.length && <p className="mt-7 text-[13px] leading-6 text-muted-foreground">当前没有插件提供设置项。</p>}
-    {active.map((entry) => <SettingsExtension key={entry.id} context={context} entry={entry} workspaceId={workspaceId} />)}
-  </div>;
+  return <SettingsWindow title="插件扩展" compact>
+    <div className="min-w-0">
+      {!active.length && <div className="border-t border-border pt-5"><p className="text-[14px] leading-6 text-muted-foreground">当前没有插件提供设置项</p></div>}
+      {active.map((entry) => <SettingsExtension key={entry.id} context={context} entry={entry} workspaceId={workspaceId} />)}
+    </div>
+  </SettingsWindow>;
 }

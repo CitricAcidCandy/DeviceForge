@@ -33,10 +33,11 @@ pub(crate) async fn run(arguments: &[String]) -> Result<()> {
     if !data.is_absolute() || !server.is_absolute() || !browser.is_absolute() {
         return Err(Error::Invalid("初始准备目录必须为绝对路径".into()));
     }
-    let store = apk_infrastructure::plugin_dependencies::FilePluginDependencies::open(
+    let store = apk_infrastructure::plugin_dependencies::FilePluginDependencies::open_with_sources(
         &user,
         vec![user.join("plugins"), server],
         vec![user.join("browser-plugins"), browser],
+        &crate::market_sources::from_environment().await?,
     )
     .await?;
     let cancel = tokio_util::sync::CancellationToken::new();

@@ -16,12 +16,10 @@ type ChartRuntime = typeof import('./runtime.ts');
 
 /** 画布解析不了 CSS 变量，这里的取值与 styles.css 的令牌保持一致。 */
 const COLOR = {
-  primary: '#6c4cf5',
-  info: '#2f7fe0',
-  violetSoft: '#8c7bf7',
-  warning: '#d98a00',
-  hairline: '#e6eaf3',
-  textFaint: '#a3acbc',
+  primary: '#245e63',
+  warning: '#805507',
+  hairline: '#d9dfdc',
+  textFaint: '#59666b',
 };
 
 export interface ChartPoint {
@@ -189,7 +187,7 @@ export function MultiTrackChart({
         axisLabel: { show: false },
         splitLine: {
           show: track.splitLine ?? false,
-          lineStyle: { color: '#f1f4fa', width: 1 },
+          lineStyle: { color: COLOR.hairline, width: 1 },
         },
       })),
       series: tracks.flatMap((track, index) =>

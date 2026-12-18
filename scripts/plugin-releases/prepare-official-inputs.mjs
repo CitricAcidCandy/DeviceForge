@@ -20,13 +20,17 @@ function dependencyEntries(declaration, supplied, members) {
   fail(supplied && typeof supplied === 'object' && !Array.isArray(supplied), '工具绑定入口无效');
   if (declaration.entries.every((key) => Object.hasOwn(supplied, key))) return supplied;
   for (const rule of declaration.discovery ?? []) {
-    const pivot = Object.entries(rule.entries).find(([key, path]) =>
-      path !== '.' && typeof supplied[key] === 'string' &&
-      (supplied[key] === path || supplied[key].endsWith('/' + path)));
+    const pivot = Object.entries(rule.entries).find(
+      ([key, path]) =>
+        path !== '.' &&
+        typeof supplied[key] === 'string' &&
+        (supplied[key] === path || supplied[key].endsWith('/' + path)),
+    );
     if (!pivot || Object.values(rule.entries).includes('.')) continue;
     const prefix = supplied[pivot[0]].slice(0, -pivot[1].length);
-    const inferred = Object.fromEntries(Object.entries(rule.entries)
-      .map(([key, path]) => [key, prefix + path]));
+    const inferred = Object.fromEntries(
+      Object.entries(rule.entries).map(([key, path]) => [key, prefix + path]),
+    );
     const result = { ...inferred, ...supplied };
     if (declaration.entries.every((key) => members.has(result[key]))) return result;
   }
@@ -39,6 +43,7 @@ export async function prepareOfficialInputs({
   destination,
   root,
   platform = 'win32-x64',
+  selected,
 }) {
   const repository = resolve(root ?? fileURLToPath(new URL('../../', import.meta.url)));
   const componentPath = resolve(components),
@@ -56,10 +61,21 @@ export async function prepareOfficialInputs({
         { source: true },
       ),
     });
+  if (selected !== undefined) {
+    fail(
+      Array.isArray(selected) &&
+        selected.length > 0 &&
+        new Set(selected).size === selected.length &&
+        selected.every((id) => declarations.some((item) => item.source.id === id)),
+      '官方插件选择无效',
+    );
+    for (let index = declarations.length - 1; index >= 0; index--)
+      if (!selected.includes(declarations[index].source.id)) declarations.splice(index, 1);
+  }
   const ids = declarations.map((item) => item.source.id);
   fail(
     Array.isArray(native) && native.length === ids.length,
-    '必须提供本轮十八个官方组件的冻结结果数组',
+    '必须提供本轮所选官方组件的冻结结果数组',
   );
   fail(
     new Set(native.map((item) => item.id)).size === ids.length &&
@@ -124,9 +140,12 @@ export async function prepareOfficialInputs({
         omitted.push(declaration.id);
         continue;
       }
-      if (secondVersion && declaration.required === false &&
-          (!compatibleDependencyVersion(declaration.version_requirement, input.version) ||
-            ![platform, 'any'].includes(input.platform))) {
+      if (
+        secondVersion &&
+        declaration.required === false &&
+        (!compatibleDependencyVersion(declaration.version_requirement, input.version) ||
+          ![platform, 'any'].includes(input.platform))
+      ) {
         omitted.push(declaration.id);
         continue;
       }
@@ -158,7 +177,11 @@ export async function prepareOfficialInputs({
           ).every((entry) => entries.has(resourceEntries[entry])),
         `工具绑定入口不存在：${declaration.id}`,
       );
-      values[declaration.id] = { ...input, entries: resourceEntries, file: inputPath(output, file) };
+      values[declaration.id] = {
+        ...input,
+        entries: resourceEntries,
+        file: inputPath(output, file),
+      };
     }
     prepared.push({
       id,

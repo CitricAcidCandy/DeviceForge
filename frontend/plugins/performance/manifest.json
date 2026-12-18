@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "deviceforge_performance",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "性能与调用栈",
   "description": "实时性能指标、采样画面与 Root 性能归档。",
   "market": {
