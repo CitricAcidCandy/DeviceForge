@@ -218,6 +218,28 @@ test('真实媒体页从未知到接管再失权时禁用触摸键盘粘贴，�
     assert.equal(video.tabIndex, 0);
     await browser.click('返回');
     assert.equal(channel.sent.length, 2);
+    Object.defineProperties(video, {
+      videoWidth: { value: 864 },
+      videoHeight: { value: 1920 },
+      getBoundingClientRect: { value: () => new browser.windowRef.DOMRect(100, -200, 482, 960) },
+      setPointerCapture: { value: (pointerId: number) => assert.equal(pointerId, 1) },
+    });
+    const touches = [
+      { action: 'down', clientX: 341, clientY: 280, x: 432, y: 960 },
+      { action: 'move', clientX: 449, clientY: 520, x: 648, y: 1440 },
+      { action: 'up', clientX: 449, clientY: 520, x: 648, y: 1440 },
+    ];
+    for (const { action, clientX, clientY } of touches) {
+      await act(async () => {
+        video.dispatchEvent(new browser.windowRef.PointerEvent(`pointer${action}`, {
+          bubbles: true, pointerId: 1, buttons: action === 'up' ? 0 : 1, clientX, clientY,
+        }));
+      });
+    }
+    assert.deepEqual(channel.sent.slice(2).map(message => JSON.parse(message)), touches.map(({ action, x, y }) => ({
+      version: 1, type: 'control', epoch: 1, control_revision: 1,
+      command: { type: 'touch', action, pointer_id: 1, width: 864, height: 1920, x, y, pressure: action === 'up' ? 0 : 1 },
+    })));
     await act(async () => {
       channel.emitMessage(nativeCopy(1, 1, '当前控制者在原生菜单复制'));
     });

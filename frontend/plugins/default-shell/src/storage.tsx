@@ -60,25 +60,25 @@ export function StorageStatus({ context, warningsOnly = false }: { readonly cont
   const label = healthy ? status.pending ? '布局正在保存' : '布局自动保存已启用'
     : status?.enabled ? '布局保存受阻' : '布局保存状态未提供';
   return <details className="relative min-w-0">
-    <summary className={`cursor-pointer truncate ${status?.enabled && !healthy ? 'text-[#A65D0D]' : 'text-[#596479]'}`}>{label}</summary>
-    <div className="absolute bottom-7 left-0 z-[300] w-80 max-w-[80vw] rounded-xl border border-[#E6EAF3] bg-white p-4 text-xs leading-6 shadow-xl">
-      <p className="font-semibold text-[#222631]">{label}</p>
-      <p className="mt-2 text-[#596479]">{status?.lastError?.message ?? error ?? (healthy
+    <summary className={`cursor-pointer truncate ${status?.enabled && !healthy ? 'text-warning' : 'text-body'}`}>{label}</summary>
+    <div className="fixed right-4 bottom-10 z-[300] max-h-[calc(100dvh-4rem)] w-80 max-w-[calc(100vw-2rem)] overflow-auto rounded-xl border border-hairline bg-card p-4 text-xs leading-6 shadow-xl">
+      <p className="font-semibold text-ink">{label}</p>
+      <p className="mt-2 text-body">{status?.lastError?.message ?? error ?? (healthy
         ? '布局变化由平台保存。页面与插件会话仍各自管理业务数据和草稿。'
         : '当前工作区仍可使用。此处只报告平台实际返回的保存状态。')}</p>
-      {(error || status?.lastError) && <p className="mt-2 text-[#A65D0D]">重新读取会以保存的内容替换当前布局；保存当前布局会覆盖已存储的布局。两者都不会重放业务操作。</p>}
-      {confirmation && <div className="mt-3 rounded-lg border border-[#F1D8B5] bg-[#FFF7EC] p-3" role="alert">
+      {(error || status?.lastError) && <p className="mt-2 text-warning">重新读取会以保存的内容替换当前布局；保存当前布局会覆盖已存储的布局。两者都不会重放业务操作。</p>}
+      {confirmation && <div className="mt-3 rounded-lg border border-warning/25 bg-warning/10 p-3" role="alert">
         <p>{confirmation === 'retryRead' ? '确认重新读取并替换当前布局？打开的视图可能重建，请先保存需要保留的草稿。'
           : '确认用当前布局覆盖已保存的内容？原存储内容不会保留为备份。'}</p>
         <div className="mt-2 flex gap-2">
-          <button type="button" disabled={busy} className="rounded-lg border border-[#E6EAF3] bg-white px-3 py-1.5" onClick={() => setConfirmation(null)}>取消</button>
-          <button type="button" disabled={busy} className="rounded-lg bg-[#6C4CF5] px-3 py-1.5 text-white"
+          <button type="button" disabled={busy} className="rounded-lg border border-hairline bg-card px-3 py-1.5 focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setConfirmation(null)}>取消</button>
+          <button type="button" disabled={busy} className="rounded-lg bg-studio-action-soft px-3 py-1.5 text-studio-action-ink focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => { void action(confirmation); }}>{confirmation === 'retryRead' ? '确认重新读取' : '确认保存当前布局'}</button>
         </div>
       </div>}
       {status?.enabled && !healthy && !confirmation && <div className="mt-3 flex gap-2">
-        <button type="button" disabled={busy} className="rounded-lg border border-[#E6EAF3] px-3 py-2 disabled:opacity-40" onClick={() => setConfirmation('retryRead')}>重新读取</button>
-        <button type="button" disabled={busy} className="rounded-lg bg-[#6C4CF5] px-3 py-2 text-white disabled:opacity-40" onClick={() => setConfirmation('saveCurrent')}>保存当前布局</button>
+        <button type="button" disabled={busy} className="rounded-lg border border-hairline px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40" onClick={() => setConfirmation('retryRead')}>重新读取</button>
+        <button type="button" disabled={busy} className="rounded-lg bg-studio-action-soft px-3 py-2 text-studio-action-ink focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40" onClick={() => setConfirmation('saveCurrent')}>保存当前布局</button>
       </div>}
     </div>
   </details>;

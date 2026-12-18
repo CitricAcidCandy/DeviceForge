@@ -1,13 +1,13 @@
 {
   "manifest_version": 1,
   "id": "deviceforge_analysis",
-  "version": "0.1.0",
-  "name": "分析与数据",
-  "description": "DEX 与 MessagePack 离线分析",
+  "version": "0.1.1",
+  "name": "DEX / MessagePack",
+  "description": "统计 Android DEX 文件中的类和方法，按规则检查 SDK，转换或查询 MessagePack 数据。",
   "market": {
-    "summary": "DEX 与 MessagePack 离线分析",
+    "summary": "分析 DEX 文件，查询 MessagePack 记录或与 JSON 互转。",
     "keywords": [
-      "分析与数据"
+      "数据分析", "DEX", "SDK", "MessagePack", "JSON"
     ],
     "categories": [
       "function",

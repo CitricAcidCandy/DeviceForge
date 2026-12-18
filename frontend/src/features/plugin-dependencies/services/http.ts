@@ -1,12 +1,24 @@
 import {
-  ApiError, eventsEndpoint, installPluginDependenciesEndpoint, jobEndpoint, pluginDependenciesEndpoint, scanPluginDependenciesEndpoint,
+  ApiError, eventsEndpoint, installPluginDependenciesEndpoint, jobEndpoint, pluginDependenciesEndpoint,
+  repairPluginDependenciesEndpoint, scanPluginDependenciesEndpoint,
 } from '../../../services/api/index.ts';
-import type { ApiClient, DependencyCommandDto } from '../../../services/api/index.ts';
-import type { DependencyCommand, DependencyTarget, PluginDependenciesView } from '../types/index.ts';
+import type { ApiClient, DependencyCommandDto, DependencyRepairCommandDto } from '../../../services/api/index.ts';
+import type { DependencyCommand, DependencyRepairCommand, DependencyTarget, PluginDependenciesView } from '../types/index.ts';
 
 function command(value: DependencyCommand): DependencyCommandDto {
   return { target: value.target, body: { expected_revision: value.expected_revision,
     ...(value.dependency_ids === undefined ? {} : { dependency_ids: [...value.dependency_ids] }) } };
+}
+
+function repairCommand(value: DependencyRepairCommand): DependencyRepairCommandDto {
+  return {
+    target: value.target,
+    body: {
+      expected_revision: value.expected_revision,
+      action: value.action,
+      ...(value.dependency_ids === undefined ? {} : { dependency_ids: [...value.dependency_ids] }),
+    },
+  };
 }
 
 export function createPluginDependenciesHttp(client: ApiClient) {
@@ -18,12 +30,24 @@ export function createPluginDependenciesHttp(client: ApiClient) {
       if ((canonical.kind !== value.kind || canonical.id !== value.id) &&
         !(value.kind !== 'release' && canonical.kind === 'release'))
         throw new ApiError('protocol', 'dependency_target_mismatch', '依赖视图不属于当前插件', null, result.logId);
-      const data: PluginDependenciesView = { target: canonical, revision: result.data.revision,
-        dependencies: result.data.dependencies.map((item) => ({ ...item })), ready: result.data.ready };
+      const data: PluginDependenciesView = {
+        target: canonical,
+        revision: result.data.revision,
+        dependencies: result.data.dependencies.map((item) => ({ ...item })),
+        ready: result.data.ready,
+        repair_plan: result.data.repair_plan ? {
+          issues: result.data.repair_plan.issues.map((item) => ({ ...item })),
+          actions: result.data.repair_plan.actions.map((item) => ({
+            ...item,
+            dependency_ids: [...item.dependency_ids],
+          })),
+        } : { issues: [], actions: [] },
+      };
       return { data, logId: result.logId };
     },
     scan: (value: DependencyCommand, signal: AbortSignal) => client.call(scanPluginDependenciesEndpoint, command(value), signal),
     install: (value: DependencyCommand, signal: AbortSignal) => client.call(installPluginDependenciesEndpoint, command(value), signal),
+    repair: (value: DependencyRepairCommand, signal: AbortSignal) => client.call(repairPluginDependenciesEndpoint, repairCommand(value), signal),
     getJob: (id: string, signal: AbortSignal) => client.call(jobEndpoint, id, signal),
     getEvents: (id: string, after: number, signal: AbortSignal) => client.call(eventsEndpoint, { id, query: { after } }, signal),
   };

@@ -9,6 +9,13 @@ use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
 pub(super) fn path(store: &FilePluginConfigurations, id: &str) -> Result<Option<PathBuf>> {
+    Ok(path_with_overrides(store, id)?.map(|(path, _)| path))
+}
+
+fn path_with_overrides(
+    store: &FilePluginConfigurations,
+    id: &str,
+) -> Result<Option<(PathBuf, std::collections::BTreeSet<String>)>> {
     let directory = store.deployment_directory(id)?;
     if let Some(user_root) = store
         .root
@@ -18,14 +25,14 @@ pub(super) fn path(store: &FilePluginConfigurations, id: &str) -> Result<Option<
                 .is_some_and(|name| name == "plugin-configurations")
         })
         .and_then(|root| root.parent())
-        && let Some(dependency_snapshot) = crate::plugin_dependencies::snapshot_for(
+        && let Some(resolution) = crate::plugin_dependencies::binding_resolution_for(
             user_root,
             apk_domain::plugin_dependencies::DependencyTargetKind::Server,
             id,
             &directory,
         )?
     {
-        let resources = ManagedResources::read(&dependency_snapshot)
+        let resources = ManagedResources::read(&resolution.snapshot)
             .map_err(|_| Error::Invalid("自动依赖绑定快照无效".into()))?;
         let bytes = serde_json::to_vec(&resources)
             .map_err(|_| Error::Storage("自动依赖绑定编码失败".into()))?;
@@ -34,7 +41,7 @@ pub(super) fn path(store: &FilePluginConfigurations, id: &str) -> Result<Option<
         if !immutable.exists() {
             storage::write(&immutable, &resources)?;
         }
-        return Ok(Some(immutable));
+        return Ok(Some((immutable, resolution.override_tools)));
     }
     let active = directory.join("resources.json");
     if !active.exists() {
@@ -67,7 +74,7 @@ pub(super) fn path(store: &FilePluginConfigurations, id: &str) -> Result<Option<
         if !destination.exists() {
             storage::write(&destination, &descriptor)?;
         }
-        return Ok(Some(destination));
+        return Ok(Some((destination, Default::default())));
     }
     let resources = ManagedResources::read(&active)
         .map_err(|_| Error::Invalid("托管工具资源绑定无效".into()))?;
@@ -78,7 +85,7 @@ pub(super) fn path(store: &FilePluginConfigurations, id: &str) -> Result<Option<
     if !immutable.is_file() {
         return Err(Error::Conflict("发布资源绑定快照缺失".into()));
     }
-    Ok(Some(immutable))
+    Ok(Some((immutable, Default::default())))
 }
 
 pub(super) fn effective(
@@ -88,7 +95,7 @@ pub(super) fn effective(
     original: PathBuf,
     mut values: Value,
 ) -> Result<PathBuf> {
-    let Some(path) = path(store, id)? else {
+    let Some((path, override_tools)) = path_with_overrides(store, id)? else {
         return Ok(original);
     };
     let resources =
@@ -102,10 +109,12 @@ pub(super) fn effective(
         let entry = resources
             .entry(&binding.tool_id, &binding.entry)
             .map_err(|_| Error::Invalid("工具资源入口未绑定".into()))?;
+        let force_managed = override_tools.contains(&binding.tool_id);
         let current = values.pointer(&binding.config_pointer);
-        if current
-            .and_then(Value::as_str)
-            .is_some_and(|value| std::path::Path::new(value).is_absolute())
+        if !force_managed
+            && current
+                .and_then(Value::as_str)
+                .is_some_and(|value| std::path::Path::new(value).is_absolute())
             && definition
                 .as_ref()
                 .and_then(|value| value.defaults.pointer(&binding.config_pointer))
@@ -113,8 +122,9 @@ pub(super) fn effective(
         {
             continue;
         }
-        // 用户保存的相对入口也属于显式覆盖；仅默认值、空值和缺失值使用托管入口。
-        if let Some(current) = current
+        // 用户保存的相对入口也属于显式覆盖；仅默认值、空值、缺失值或宿主切换为非用户覆盖工具时注入托管入口。
+        if !force_managed
+            && let Some(current) = current
             && !current.is_null()
             && current.as_str().is_none_or(|value| !value.is_empty())
             && definition

@@ -6,6 +6,8 @@ export interface OfficialPluginSource {
   readonly id: string;
   readonly version: string;
   readonly title: string;
+  readonly summary?: string;
+  readonly bootstrapFallback?: boolean;
   readonly loader: (signal: AbortSignal) => Promise<unknown>;
 }
 export interface OfficialSourceDirectory {
@@ -35,6 +37,7 @@ export function manifestPluginSources(
       const identity = Object.freeze({ id: component.id, version: component.version, apiVersion: 2 as const });
       sources.push(Object.freeze({
         id: identity.id, version: identity.version, title: declaration.name,
+        ...(typeof declaration.market?.summary === 'string' ? { summary: declaration.market.summary } : {}),
         async loader(signal: AbortSignal): Promise<WebPlugin> {
           signal.throwIfAborted();
           const module = await load();

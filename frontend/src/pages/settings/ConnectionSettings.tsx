@@ -169,7 +169,7 @@ function MarketplaceSettings({ services }: { services: ProductServices }) {
               className={`${settingsInputClass} w-full font-mono! min-[1200px]:w-[360px]`}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              placeholder="http://127.0.0.1:7040"
+              placeholder="http://192.168.50.41:7040"
               spellCheck={false}
               aria-describedby="settings-marketplace-hint"
             />

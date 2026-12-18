@@ -33,11 +33,20 @@ function without(node: WorkspaceLayoutNode | null, removed: ReadonlySet<string>)
 }
 
 /** 只移动本消费者拥有的工具实例，不覆盖其他插件已经提供的内容与草稿。 */
-export function deviceToolLayout(layout: WorkspaceLayout, previous: ReadonlySet<string>, ordered: readonly string[]): WorkspaceLayout {
+export function deviceToolLayout(layout: WorkspaceLayout, previous: ReadonlySet<string>, ordered: readonly { instanceId: string; title: string }[]): WorkspaceLayout {
   let root = without(layout.root, previous);
-  for (const instanceId of ordered) {
-    const view: WorkspaceLayoutNode = { kind: 'view', instanceId };
-    root = root ? { kind: 'split', direction: 'horizontal', weights: [0.7, 0.3], children: [root, view] } : view;
+  const oldTools = layout.root?.kind === 'split' ? layout.root.children[1] : layout.root;
+  const current = oldTools?.kind === 'tabs' ? oldTools.active : oldTools?.kind === 'view' ? oldTools.instanceId : null;
+  const items = ordered.map(({ instanceId, title }) => ({ id: instanceId, title, node: { kind: 'view' as const, instanceId } }));
+  const first = items[0];
+  if (first) {
+    const tools: WorkspaceLayoutNode = {
+      kind: 'tabs', items, active: items.find((item) => item.id === current)?.id ?? first.id,
+    };
+    const retainedSplit = layout.root?.kind === 'split' && layout.root.children.length === 2 &&
+      root === layout.root.children[0] && oldTools && !without(oldTools, previous);
+    root = !root ? tools : retainedSplit && layout.root?.kind === 'split' ? { ...layout.root, children: [root, tools] }
+      : { kind: 'split', direction: 'horizontal', weights: [0.7, 0.3], children: [root, tools] };
   }
   return {
     ...layout, root,

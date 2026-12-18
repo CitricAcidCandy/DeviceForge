@@ -40,7 +40,6 @@ interface RailEntry {
   readonly href?: string;
   readonly onSelect?: () => void;
   readonly disabled?: boolean;
-  readonly current?: boolean;
   readonly hint?: string;
 }
 
@@ -144,13 +143,12 @@ export function DevicesPage({ services, active }: { services: ProductServices; a
     );
   };
   const rail: readonly RailEntry[] = [
-    {
-      id: 'directory',
-      label: '设备目录',
+    ...(selected ? [{
+      id: 'switch',
+      label: '切换设备',
       icon: Smartphone,
-      onSelect: () => setDirectoryOpen((value) => !value),
-      current: directoryOpen,
-    },
+      onSelect: () => setDirectoryOpen(true),
+    }] : []),
     { id: 'performance', label: '性能与调用栈', icon: Gauge, href: '#performance' },
     { id: 'terminal', label: '终端', icon: Terminal, href: '#terminal' },
     {
@@ -210,7 +208,6 @@ export function DevicesPage({ services, active }: { services: ProductServices; a
                 className="device-rail-button"
                 onClick={entry.onSelect}
                 disabled={entry.disabled ?? false}
-                data-active={entry.current ? 'true' : undefined}
                 title={entry.label}
                 aria-label={entry.label}
               >
@@ -271,7 +268,7 @@ export function DevicesPage({ services, active }: { services: ProductServices; a
                     {snapshot.providers.length === 0
                       ? '在市场页「已安装」里启用设备提供者，再回到这里发现设备'
                       : deviceTotal === 0
-                        ? '连接一台设备，或在设备目录里重新发现'
+                        ? '连接一台设备，或在「选择设备」中重新发现'
                         : `目录里已有 ${deviceTotal} 台设备，选一台开始投屏`}
                   </p>
                 </div>
@@ -281,7 +278,7 @@ export function DevicesPage({ services, active }: { services: ProductServices; a
                       className="h-9 rounded-lg px-4"
                       onClick={() => setDirectoryOpen(true)}
                     >
-                      打开设备目录
+                      选择设备
                     </Button>
                   ) : (
                     <Button className="h-9 rounded-lg px-4" asChild>

@@ -24,7 +24,7 @@ HTTP 推荐 `/api/v2`，业务 JSON 返回日志 ID；v1 保持兼容，MCP 在 
 
 服务器采用 Tokio + Axum 异步运行时，线上任务与性能数据库分别使用 4 槽阻塞工作池。日志使用有界非阻塞 JSONL 写入、按日轮转、保留和退出刷新，HTTP/MCP/任务/插件调用关联方式见 [日志与关联契约](docs/日志与关联契约.md)。默认日志目录为数据目录的 logs；支持 `DEVICEFORGE_LOG_DIR/LEVEL/QUEUE/FILES`，其中等级、队列和保留数分别使用完整变量名 `DEVICEFORGE_LOG_LEVEL`、`DEVICEFORGE_LOG_QUEUE`、`DEVICEFORGE_LOG_FILES`。
 
-门禁：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`。测试覆盖任务状态、输入模式、并发、取消、重启恢复、设备解析、插件进程、HTTP 鉴权与 MCP 工具调用。无设备测试不代表真机通过。
+可用的检查命令：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`。测试覆盖任务状态、输入模式、并发、取消、重启恢复、设备解析、插件进程、HTTP 鉴权与 MCP 工具调用。无设备测试不代表真机通过。
 
 ## 独立后端文档
 - docs/重写决策与文件骨架.md：命名、分层、性能和阶段计划。
@@ -66,7 +66,7 @@ AAB 构建已接入 android.package.build_apks，支持 default / universal 模�
 
 APKS 分包操作已接入：android.package.extract_splits 接收四个常见设备规格维度，发布带 APK 条目列表的 ZIP；android.app.install_apks 向指定设备安装 APKS，由 bundletool 匹配分包。两者共用任务与 MCP，详见 docs/APKS设备匹配接口.md，真实包与真机仍待验收。
 
-本端独立开发要求见 AGENTS.md；新增自动依赖门禁 `node scripts/check-architecture.mjs`，不以文档约定代替实际检查。
+`node scripts/check-architecture.mjs` 用于检查模块依赖。
 
 标准 MessagePack 进程插件已接入 encode/decode/query，JSON/MessagePack 产物共同遵守受限编解码门禁，见 docs/MessagePack插件接口.md。旧 DLL 私有格式尚未证明兼容；通用 npx 安装入口和五个内置插件（含 cooperative_demo）的 Windows x64 release tgz 已交付，registry 发布及其他平台仍待完成。
 
@@ -78,6 +78,6 @@ APKS 分包操作已接入：android.package.extract_splits 接收四个常见�
 
 已核对当前 debug 报告：[设备集成](../artifacts/device-provider-smoke-debug.json) 的 25 项检查全部通过，35 次真实 Node 夹具调用均确认清理和进程退出；[浏览器集成](../artifacts/browser-plugin-smoke-debug.json) 整体与浏览器结果通过，覆盖公开设备上下文、提供者重载和旧引用拒绝；[日志集成](../artifacts/logging-smoke-debug.json) 的 4000 请求检查通过，零日志丢弃/写入错误并正常退出。上述设备为第三方模拟设备；首轮设备请求超时根因仍未确证，复跑通过不表示间歇问题已根治。
 
-主代理已重建当前 release runtime 和五个原生插件包，release 设备 25 项、生产浏览器、日志 4000 请求、插件生命周期、合作取消和在线安装均通过。真实 npx 在同一包上验证显式令牌与默认免令牌两阶段，并实际安装公开设备示例、经 HTTP/MCP 发现/调用/拒绝旧引用，完整任务及事件历史保持一致。嵌套输入产物随后已通过独立 debug/release/npx 验收。Android/Harmony 平台迁出、常驻会话、iOS 和真机仍未完成，详见 [实施与验收边界](docs/设备提供者第一阶段实施.md)。设备 smoke 在项目根执行 `node scripts/device-provider-smoke.mjs`，发布重建后加 `--release`；最终状态以根 todo.md 为准。
+主代理已重建当前 release runtime 和五个原生插件包，release 设备 25 项、生产浏览器、日志 4000 请求、插件生命周期、合作取消和在线安装均通过。真实 npx 在同一包上验证显式令牌与默认免令牌两阶段，并实际安装公开设备示例、经 HTTP/MCP 发现/调用/拒绝旧引用，完整任务及事件历史保持一致。嵌套输入产物随后已通过独立 debug/release/npx 验收。Android/Harmony 平台迁出、常驻会话、iOS 和真机仍未完成，详见 [实施与验收边界](docs/设备提供者第一阶段实施.md)。设备 smoke 在项目根执行 `node scripts/device-provider-smoke.mjs`，发布重建后加 `--release`。
 
 公共工具库首步已完成：deviceforge-tool-process 与宿主回接、非合作清理守卫、14 模块/4 规则架构门禁及后端 248 项测试通过。当前 debug/release 与真实 npx 重新验收通过，详见 [平台迁出实施](docs/平台适配器迁出实施.md)。具体 Android/Harmony 与包工具插件仍待实施。

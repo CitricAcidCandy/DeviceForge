@@ -11,8 +11,8 @@ export function FridaField({ label, value, onChange, ...input }: {
   readonly max?: number;
 }) {
   const ui = hostUi(), id = useId();
-  return <div className="flex min-w-0 flex-col gap-[7px]">
-    <ui.Label htmlFor={id} className="text-sm text-muted-foreground">{label}</ui.Label>
-    <ui.Input {...input} id={id} value={value} onChange={(event) => onChange(event.target.value)} />
+  return <div className="flex min-w-0 flex-col gap-2">
+    <ui.Label htmlFor={id} className="text-studio-action text-studio-legend">{label}</ui.Label>
+    <ui.Input {...input} id={id} className="h-10 font-mono text-studio-action tabular-nums md:text-studio-action" value={value} onChange={(event) => onChange(event.target.value)} />
   </div>;
 }

@@ -4,7 +4,7 @@ import test, { after } from 'node:test';
 import { act, createElement } from 'react';
 import { JSDOM } from 'jsdom';
 import { compile } from 'tailwindcss';
-import type { DeviceSnapshot, Dispose, HostContext, ProvidedDevice } from '../src/plugin-sdk/index.ts';
+import type { DeviceAccess, DeviceSnapshot, Dispose, HostContext, ProvidedDevice } from '../src/plugin-sdk/index.ts';
 import { registerCompositionStartupImports } from './composition-startup-imports.ts';
 
 // 首次导入公开UI及Radix之前建立DOM，验证真实表单和所属弹层。
@@ -38,6 +38,8 @@ const { hostUi } = await import('../src/plugin-sdk/index.ts');
 const { resolveOwnedPortalRoot } = await import('../src/app/portal-ownership.ts');
 const releaseUi = installPublicUi();
 const { PerformancePage } = await import('../plugins/performance/src/view.tsx');
+const { SampleBoard } = await import('../plugins/performance/src/components/SampleBoard/index.tsx');
+const { visibleFrameIndices } = await import('../plugins/performance/src/components/SampleBoard/timeline.ts');
 const { createPerformanceServices } = await import('../plugins/performance/src/services.ts');
 after(async () => {
   await act(async () => {});
@@ -84,23 +86,62 @@ function ownedDialog(root: HTMLElement) {
     resolveOwnedPortalRoot(element)?.anchor === root);
   assert.ok(content, '弹层应属于当前公开挂载根'); return content;
 }
-async function fixture(id: string) {
+async function fixture(id: string, submit?: HostContext['submit'], invoke?: DeviceAccess['invoke']) {
   const owner = new AbortController();
   let calls = 0;
   const unavailable = async (): Promise<never> => { calls++; throw new Error('表单单元禁止真实任务、采集和设备调用'); };
   const reference = { providerId: 'android-device', generation: 'g1', localId: id };
-  const selected: ProvidedDevice = { reference, state: 'online', model: id, capabilities: [] };
+  const capabilities = invoke ? [
+    { id: 'packages', version: 1, scope: 'device', access: 'read', operation: 'test.packages' },
+    { id: 'app.start', version: 1, scope: 'device', access: 'write', operation: 'test.start' },
+  ] as const : [];
+  const selected: ProvidedDevice = { reference, state: 'online', model: id,
+    capabilities: capabilities.map(({ id, version }) => ({ id, version, available: true, reason: null })) };
   const provider = { id: 'android-device', generation: 'g1', version: '1',
-    definition: { apiVersion: 1, platform: 'Android', discoverOperation: 'discover', capabilities: [] } };
-  const snapshot: DeviceSnapshot = { selection: reference, selected, providers: [provider],
+    definition: { apiVersion: 1, platform: 'Android', discoverOperation: 'discover', capabilities } };
+  const listeners = new Set<(snapshot: DeviceSnapshot) => void>();
+  let snapshot: DeviceSnapshot = { selection: reference, selected, providers: [provider],
     directories: [{ provider, observedAt: 1, discoveryJobId: 'observed', devices: [selected] }] };
+  const serverDirectory = snapshot.directories;
   const context: HostContext = {
-    apiVersion: 2, signal: owner.signal, submit: unavailable, getJob: unavailable, cancelJob: unavailable,
-    listOperations: async () => ({ data: [{ id: 'android.performance.start', title: '开始采集', input_schema: {} }], logId: null }),
+    apiVersion: 2, signal: owner.signal, submit: submit ?? unavailable, getJob: unavailable, cancelJob: unavailable,
+    listOperations: async () => ({ data: [
+      ...(submit ? ['start', 'pause', 'resume', 'stop', 'samples', 'inspect'] : ['start'])
+        .map((action) => ({ id: `android.performance.${action}`, title: action, input_schema: {} })),
+      ...capabilities.map(({ operation, id }) => ({ id: operation, title: id, input_schema: { properties: {
+        input: id === 'packages' ? { type: 'object', properties: { launcher: { type: 'boolean' } }, required: [] }
+          : { type: 'object', properties: { package: { type: 'string' } }, required: ['package'] },
+      } } })),
+    ], logId: null }),
     subscribeOperations: () => () => {}, onDispose: (release) => release, onCleanup: () => () => {},
     artifacts: { upload: unavailable, download: unavailable },
-    devices: { snapshot: () => snapshot, subscribe: () => () => {}, select: () => {},
-      refreshProviders: unavailable, refreshDirectories: unavailable, refreshProvider: unavailable, invoke: unavailable },
+    devices: { snapshot: () => snapshot,
+      subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      select(next) {
+        const device = next ? { ...selected, reference: next } : null;
+        snapshot = { ...snapshot, selection: next, selected: device,
+          directories: [{ provider, observedAt: 2, discoveryJobId: 'new', devices: device ? [device] : [] }] };
+        for (const listener of listeners) listener(snapshot);
+      },
+      refreshProviders: async () => ({ data: [provider], logId: null }),
+      async refreshDirectories() {
+        snapshot = { ...snapshot, directories: serverDirectory };
+        for (const listener of listeners) listener(snapshot);
+        return { data: serverDirectory, logId: null };
+      },
+      async refreshProvider(_id, _generation, signal) {
+        if (snapshot.selection) {
+          snapshot = { ...snapshot, selected: null, selection: null, directories: [] };
+          for (const listener of listeners) listener(snapshot);
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          signal.throwIfAborted();
+        }
+        const directory = { provider, observedAt: 3, discoveryJobId: 'refresh', devices: [selected] };
+        snapshot = { ...snapshot, directories: [directory] };
+        for (const listener of listeners) listener(snapshot);
+        return { data: directory, logId: null };
+      },
+      invoke: invoke ?? unavailable },
   };
   const services = createPerformanceServices(context);
   const root = document.createElement('main'); document.body.append(root);
@@ -114,13 +155,151 @@ async function fixture(id: string) {
     finally { owner.abort(); services.dispose(); root.remove(); }
     throw error;
   }
-  return { root, calls: () => calls,
+  return { root, services, calls: () => calls,
     async dispose() {
       try { await act(async () => { await release(); }); }
       finally { owner.abort(); services.dispose(); root.remove(); }
     },
   };
 }
+
+test('性能刻度台按真实时间同步选点，追加不解锁，暂停跳到末尾不恢复采集', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const controls: string[] = [];
+  let state = 'running';
+  const readings = [0, 1250, 2000].map((offset, index) => ({
+    sequence: index + 1, captured_at: 1000 + offset, pid: 123, logical_cpus: 8,
+    cpu_share_percent: 10 + index, cpu_core_percent: 80 + index * 8,
+    pss_kib: 1024 * 1024, rss_kib: index === 1 ? null : 2 * 1024 * 1024,
+    fps: index === 1 ? 0 : index === 0 ? null : 120,
+  }));
+  const instance = await fixture('device1', async (operation, input) => {
+    const action = operation.split('.').at(-1);
+    if (action === 'pause' || action === 'resume' || action === 'stop') {
+      assert.deepEqual(input, { session_id: id });
+      controls.push(action);
+      state = action === 'pause' ? 'paused' : 'running';
+    }
+    const session = {
+      id, state, samples: readings.length, revision: controls.length + readings.length,
+      request: { target: { device_id: 'device1', package: 'org.test.app' }, interval_ms: 500, duration_secs: 60 },
+      source: { plugin_id: 'android-device', generation: 'g1', operation: 'plugin.android-device.performance',
+        device: { provider_id: 'android-device', generation: 'g1', local_id: 'device1' } },
+      started_at: 1000, updated_at: 6000, error: null,
+    };
+    const after = typeof input === 'object' && input !== null && 'after' in input && typeof input.after === 'number' ? input.after : 0;
+    const result = action === 'samples' ? { session, readings: readings.slice(after), next_after: readings.length } : session;
+    return { data: { id: 'test-job', operation, status: 'succeeded', result, error: null }, logId: null };
+  });
+  const { root, services } = instance;
+  const click = async (label: string) => act(async () => { button(root, label).click(); });
+  const cursors = () => [...root.querySelectorAll<HTMLElement>('[data-cursor]')].map((node) => node.style.left);
+  try {
+    await act(async () => { await services.performance.select(id, services.context.signal); });
+    if (!services.performance.snapshot().readings.length) await click('追加样本');
+    assert.deepEqual(cursors(), ['100%', '100%', '100%']);
+    const axis = root.querySelector('[aria-label="CPU采样选择"]');
+    assert.ok(axis);
+    Object.defineProperty(axis, 'getBoundingClientRect', { value: () => ({ left: 10, width: 200 }) });
+    const touch = async (type: string, clientY = 20) => {
+      const event = new page.window.MouseEvent(type, { bubbles: true, clientX: 135, clientY });
+      Object.assign(event, { pointerType: 'touch', pointerId: 5, isPrimary: true });
+      await act(async () => { axis.dispatchEvent(event); });
+    };
+    await touch('pointerdown');
+    assert.match(root.textContent ?? '', /跟随最新/);
+    await touch('pointermove', 55);
+    await touch('pointerup');
+    await touch('pointerdown');
+    await touch('pointercancel');
+    await touch('pointerup');
+    await touch('pointerdown');
+    await touch('pointerup', 60);
+    assert.deepEqual(cursors(), ['100%', '100%', '100%']);
+    assert.match(root.textContent ?? '', /跟随最新/);
+    await touch('pointerdown');
+    await touch('pointerup', 22);
+    assert.deepEqual(cursors(), ['62.5%', '62.5%', '62.5%']);
+    const label = root.querySelector<HTMLElement>('[data-time-label]');
+    assert.ok(label);
+    assert.equal(label.style.getPropertyValue('--time-position'), '62.5%');
+    assert.equal(label.parentElement?.dataset.side, 'left');
+    await click('恢复跟随');
+    await act(async () => { axis.dispatchEvent(new page.window.MouseEvent('pointerdown', { bubbles: true, clientX: 135 })); });
+    assert.deepEqual(cursors(), ['62.5%', '62.5%', '62.5%']);
+    assert.equal(root.querySelector('[aria-label="帧率当前读数"]')?.textContent, '0.0');
+    assert.equal(root.querySelector('[aria-label="CPU当前读数"]')?.textContent, '11%');
+    assert.equal(root.querySelector('[aria-label="PSS当前读数"]')?.textContent, '1.00');
+    assert.match(root.querySelector('[aria-label="RSS当前读数"]')?.textContent ?? '', /—/);
+    assert.ok(root.querySelector('path[stroke-dasharray]'));
+    readings.push({ ...readings[2]!, sequence: 4, captured_at: 6000 });
+    await click('追加样本');
+    assert.match(root.textContent ?? '', /落后 3.75 s/);
+    assert.deepEqual(cursors(), ['25%', '25%', '25%']);
+    assert.equal(label.style.getPropertyValue('--time-position'), '25%');
+    assert.equal(label.parentElement?.dataset.side, 'right');
+    await click('暂停');
+    assert.deepEqual(cursors(), ['25%', '25%', '25%']);
+    await click('跳到末尾');
+    assert.equal(root.querySelector('[aria-label="跳到末尾"]'), null);
+    assert.doesNotMatch(root.textContent ?? '', /已锁定/);
+    assert.deepEqual(controls, ['pause']);
+    assert.deepEqual(cursors(), ['100%', '100%', '100%']);
+    await click('继续');
+    assert.deepEqual(controls, ['pause', 'resume']);
+    await act(async () => { axis.dispatchEvent(new page.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true })); });
+    assert.equal(root.querySelector('[aria-label="帧率当前读数"]')?.textContent, '—');
+    await click('恢复跟随');
+    assert.deepEqual(cursors(), ['100%', '100%', '100%']);
+    assert.match(root.textContent ?? '', /跟随最新/);
+    assert.doesNotMatch(root.textContent ?? '', /版本基线/);
+  } finally { await instance.dispose(); }
+  assert.deepEqual(controls, ['pause', 'resume']);
+});
+
+test('性能刻度台完整绘制 72000 点双内存轨，画面轨末端只内移缩略图', async () => {
+  const samples = Array.from({ length: 72_000 }, (_, index) => ({
+    id: `point-${index}`, t: index / 20, fps: 60, cpu: 12,
+    pssKib: 1024 * 1024, rssKib: index === 71999 ? 3 * 1024 * 1024 : 2 * 1024 * 1024,
+    frameUrl: index === 71999 ? 'blob:last' : null, stacks: [], note: null,
+  }));
+  const root = document.createElement('main');
+  document.body.append(root);
+  const { createRoot } = await import('react-dom/client');
+  const mounted = createRoot(root);
+  try {
+    await act(async () => {
+      mounted.render(createElement(SampleBoard, { samples, span: 71999 / 20, selected: 71999,
+        onSelect: () => {}, stackNote: '', frameNote: '', session: { running: true, following: true, follow: () => {} } }));
+    });
+    const rss = root.querySelector('path[stroke-dasharray]')?.getAttribute('d') ?? '';
+    assert.ok(rss.endsWith('L1000 0'));
+    assert.equal(rss.split(' L').length, samples.length);
+    const strip = root.querySelector<HTMLElement>('[role="group"][aria-label="采样画面"]');
+    assert.ok(strip);
+    assert.equal(strip.querySelector<HTMLElement>('[aria-hidden]')?.style.left, '100%');
+    const thumbnail = strip.querySelector('button');
+    const label = root.querySelector<HTMLElement>('[data-time-label]');
+    assert.ok(thumbnail && label);
+    assert.equal(thumbnail.style.getPropertyValue('--time-position'), '100%');
+    assert.equal(label.style.getPropertyValue('--time-position'), '100%');
+    const frames = [0, 0.89, 1].map((time) => ({ t: time, frameUrl: 'blob:frame' }));
+    assert.deepEqual(visibleFrameIndices(frames, 1, 1000, 2), [0, 2]);
+    const plot = root.querySelector('[data-metric="帧率"] [data-cursor]')?.parentElement;
+    assert.ok(plot);
+    const compiler = await compile('@tailwind utilities;');
+    const css = compiler.build([...plot.classList, ...strip.classList, ...thumbnail.classList, ...label.classList]);
+    assert.match(css, /left:\s*clamp\(min\(45px,\s*50%\),\s*var\(--time-position\),\s*calc\(100% - 45px\)\)/);
+    assert.match(css, /left:\s*clamp\(56px,\s*var\(--time-position\),\s*calc\(100% - 56px\)\)/);
+    assert.match(css, /height:\s*180px/);
+    assert.match(css, /height:\s*219px/);
+    assert.match(css, /left:\s*calc\(var\(--start\) \+ var\(--readings\)\)/);
+    assert.match(css, /right:\s*var\(--end\)/);
+  } finally {
+    await act(async () => mounted.unmount());
+    root.remove();
+  }
+});
 
 test('性能归档多实例标签只切换所属采样画面，时长和归档输入草稿互不覆盖', async () => {
   const first = await fixture('first'), second = await fixture('second');
@@ -157,12 +336,14 @@ test('性能采集弹窗输入不继承144px标签列，独立标签及取消重
     await act(async () => { button(first.root, '开始采集').click(); });
     await act(async () => { button(second.root, '开始采集').click(); });
     const firstDialog = ownedDialog(first.root), secondDialog = ownedDialog(second.root);
-    const fields = control(secondDialog, '应用包名').label.parentElement?.parentElement;
+    const fields = secondDialog.querySelector('section[aria-label="设备应用"]');
     assert.ok(fields);
     // 编译真实DOM上的工具类，证明适配规则实际生成；不把它当浏览器尺寸验收。
     const compiler = await compile('@theme { --spacing: 0.25rem; } @tailwind utilities;');
     const css = compiler.build([...fields.classList, ...secondDialog.classList]);
-    assert.match(css, /grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(220px,\s*100%\),\s*1fr\)\)/);
+    assert.match(css, /@container \(width >= 620px\)/);
+    assert.match(css, /grid-template-columns:\s*repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
+    assert.match(css, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
     assert.match(css, /max-height:\s*calc\(100dvh\s*-\s*2rem\)/);
     assert.match(css, /overflow-y:\s*auto/);
     for (const dialog of [firstDialog, secondDialog]) {
@@ -170,7 +351,7 @@ test('性能采集弹窗输入不继承144px标签列，独立标签及取消重
         const field = control(dialog, name).label.parentElement;
         assert.ok(field);
         assert.doesNotMatch(page.window.getComputedStyle(field).gridTemplateColumns, /144px/,
-          '采集输入的标签应在上方，不得遗留共享表单144px标签列');
+          '采集输入不得遗留共享表单144px标签列');
       }
       for (const label of dialog.querySelectorAll<HTMLLabelElement>('label[for]'))
         assert.equal(dialog.contains(document.getElementById(label.htmlFor)), true, '采集弹层标签应属于当前实例');
@@ -198,4 +379,103 @@ test('性能采集弹窗输入不继承144px标签列，独立标签及取消重
     assert.equal(input(reopened, '应用包名').value, 'org.example.second');
     assert.equal(first.calls(), 0); assert.equal(second.calls(), 0);
   } finally { await first.dispose(); await second.dispose(); }
+});
+
+test('刷新失败后重开采集只补读服务器目录，不沿用旧错误或再次派发发现', async (t) => {
+  const instance = await fixture('phone');
+  try {
+    const devices = instance.services.devices;
+    const read = t.mock.method(devices, 'refreshDirectories');
+    read.mock.mockImplementationOnce(async () => ({ data: [], logId: null }), 0);
+    read.mock.mockImplementationOnce(async () => ({ data: [], logId: null }), 1);
+    const discover = t.mock.method(devices, 'refreshProvider', async () => { throw new Error('发现超时'); });
+    await act(async () => devices.select(null));
+    await act(async () => button(instance.root, '开始采集').click());
+    const empty = ownedDialog(instance.root);
+    assert.equal(discover.mock.callCount(), 0);
+    await act(async () => button(empty, '刷新设备').click());
+    assert.match(empty.querySelector('[role=alert]')?.textContent ?? '', /发现超时/);
+    await pressEscape();
+    await act(async () => button(instance.root, '开始采集').click());
+    const reopened = ownedDialog(instance.root);
+    assert.equal(reopened.querySelector('[role=alert]'), null);
+    assert.equal(read.mock.callCount(), 3);
+    assert.equal(discover.mock.callCount(), 1);
+    await act(async () => button(reopened, '选择设备 phone，phone').click());
+    assert.equal(devices.snapshot().selection?.localId, 'phone');
+  } finally { await instance.dispose(); }
+});
+
+test('空目录可在采集弹窗内刷新并点选设备，切回当前设备保留应用草稿', async (t) => {
+  const instance = await fixture('phone');
+  try {
+    t.mock.method(instance.services.devices, 'refreshDirectories', async () => ({ data: [], logId: null }));
+    await act(async () => instance.services.devices.select(null));
+    await act(async () => button(instance.root, '开始采集').click());
+    const empty = ownedDialog(instance.root);
+    assert.match(empty.textContent ?? '', /暂无在线设备/);
+    await act(async () => button(empty, '刷新设备').click());
+    await act(async () => button(empty, '选择设备 phone，phone').click());
+    assert.equal(instance.services.devices.snapshot().selection?.localId, 'phone');
+    const dialog = ownedDialog(instance.root);
+    await edit(input(dialog, '应用包名'), 'org.example');
+    await act(async () => button(dialog, '切换设备').click());
+    const current = button(dialog, '选择设备 phone，phone');
+    assert.equal(current.getAttribute('aria-pressed'), 'true');
+    await act(async () => current.click());
+    assert.equal(input(dialog, '应用包名').value, 'org.example');
+    await act(async () => button(dialog, '切换设备').click());
+    await act(async () => button(dialog, '刷新设备').click());
+    const refreshed = ownedDialog(instance.root);
+    assert.equal(instance.services.devices.snapshot().selection, null);
+    await act(async () => button(refreshed, '选择设备 phone，phone').click());
+    assert.equal(instance.services.devices.snapshot().selection?.localId, 'phone');
+    assert.equal(instance.calls(), 0);
+  } finally { await instance.dispose(); }
+});
+
+test('采集目标按设备缓存应用，支持名称和包名搜索，切换设备后重新选择，提交时才启动应用', async () => {
+  const requests: unknown[] = [];
+  const instance = await fixture('phone', async (operation, input) => {
+    requests.push([operation, input]);
+    throw new Error('已记录采集请求');
+  }, async (action) => {
+    requests.push([action.deviceId, action.capability, action.input]);
+    const result = action.capability === 'packages' ? {
+      output: 'package:com.example.maps\npackage:org.sample.mail',
+      applications: [{ identifier: 'com.example.maps', label: '地图', icon: 'YWJj' },
+        { identifier: 'org.sample.mail', label: '邮箱' }],
+    } : {};
+    return { data: { id: 'test-job', operation: action.capability === 'packages' ? 'test.packages' : 'test.start',
+      status: 'succeeded', result: { result, artifacts: [] }, error: null }, logId: null };
+  });
+  try {
+    assert.deepEqual(requests, []);
+    await act(async () => button(instance.root, '开始采集').click());
+    const dialog = ownedDialog(instance.root);
+    const search = dialog.querySelector<HTMLInputElement>('input[type=search]');
+    assert.ok(search);
+    await edit(search, '地图');
+    assert.doesNotMatch(dialog.textContent ?? '', /邮箱/);
+    assert.equal(dialog.querySelector('img')?.src, 'data:image/webp;base64,YWJj');
+    await edit(search, 'EXAMPLE');
+    await act(async () => button(dialog, '地图com.example.maps').click());
+    assert.equal(input(dialog, '应用包名').value, 'com.example.maps');
+    await act(async () => button(dialog, '取消').click());
+    await act(async () => button(instance.root, '开始采集').click());
+    assert.equal(button(ownedDialog(instance.root), '地图com.example.maps').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(requests, [['phone', 'packages', { launcher: true }]]);
+    await act(async () => instance.services.devices.select({ providerId: 'android-device', generation: 'g1', localId: 'other' }));
+    const other = ownedDialog(instance.root);
+    assert.equal(input(other, '应用包名').value, '');
+    assert.equal(button(other, '开始采集').disabled, true);
+    await act(async () => button(other, '刷新应用列表').click());
+    await act(async () => button(other, '邮箱org.sample.mail').click());
+    await act(async () => button(other, '开始采集').click());
+    assert.deepEqual(requests.slice(1), [
+      ['other', 'packages', { launcher: true }], ['other', 'packages', { launcher: true }],
+      ['other', 'app.start', { package: 'org.sample.mail' }],
+      ['android.performance.start', { target: { device_id: 'other', package: 'org.sample.mail' }, interval_ms: 1000, duration_secs: 60 }],
+    ]);
+  } finally { await instance.dispose(); }
 });

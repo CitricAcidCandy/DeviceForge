@@ -104,7 +104,7 @@ async function fixture(unit: TestContext, waiting = false) {
 
 function button(root: ParentNode, label: string) {
   const found = [...root.querySelectorAll<HTMLButtonElement>('button')]
-    .find((entry) => entry.textContent?.trim() === label);
+    .find((entry) => (entry.getAttribute('aria-label') ?? entry.textContent?.trim()) === label);
   assert.ok(found, `未找到原市场入口：${label}`);
   return found;
 }
@@ -124,7 +124,7 @@ async function type(input: HTMLInputElement, text: string) {
 
 test('真实市场视图共享React并保留原入口，隐藏收起门户后恢复筛选草稿', async (unit) => {
   const f = await fixture(unit);
-  assert.match(f.root.textContent ?? '', /资源市场/u);
+  assert.match(f.root.querySelector('h1')?.textContent ?? '', /插件市场/u);
   for (const label of ['本地导入', '上传发布', '发现资源']) assert.ok(button(f.root, label));
   assert.ok([...f.root.querySelectorAll('button')].some((entry) => entry.textContent?.startsWith('已安装')));
   await type(search(f.root), '保留的市场搜索');
@@ -132,15 +132,31 @@ test('真实市场视图共享React并保留原入口，隐藏收起门户后恢
   await act(async () => { button(nav, '工具').click(); });
   assert.equal(search(f.root).value, '保留的市场搜索');
   assert.equal(button(nav, '工具').getAttribute('data-current'), 'true');
+  const filters = f.root.querySelector<HTMLButtonElement>('button[aria-label="兼容性与能力筛选"]');
+  assert.ok(filters);
+  await act(async () => { filters.click(); });
+  assert.equal(filters.getAttribute('aria-expanded'), 'true');
+  const platform = f.root.querySelector<HTMLSelectElement>('select[aria-label="平台"]');
+  assert.ok(platform);
+  await act(async () => {
+    platform.value = 'windows';
+    platform.dispatchEvent(new f.browser.window.Event('change', { bubbles: true }));
+  });
+  assert.equal(platform.value, 'windows');
+  assert.equal(f.browser.window.document.querySelector('[role="dialog"]'), null, '新版兼容筛选为内联，不创建旧筛选门户');
   await act(async () => { button(f.root, '本地导入').click(); });
   assert.match(f.browser.window.document.querySelector('[role="dialog"]')?.textContent ?? '', /导入|检查/u);
   await act(async () => { f.setVisible(false); });
   assert.equal(f.root.querySelector('[data-product-page="marketplace"]')?.hasAttribute('hidden'), true);
   assert.equal(f.browser.window.document.querySelector('[role="dialog"]'), null);
   assert.equal(search(f.root).value, '保留的市场搜索');
+  assert.equal(platform.value, 'windows');
   await act(async () => { f.setVisible(true); });
   assert.equal(search(f.root).value, '保留的市场搜索');
   assert.equal(button(nav, '工具').getAttribute('data-current'), 'true');
+  assert.equal(filters.getAttribute('aria-expanded'), 'true');
+  assert.equal(f.root.querySelector('select[aria-label="平台"]'), platform);
+  assert.equal(platform.value, 'windows');
   assert.ok(f.browser.window.document.querySelector('[role="dialog"]'));
   await f.unmount();
   assert.equal(f.root.childElementCount, 0);

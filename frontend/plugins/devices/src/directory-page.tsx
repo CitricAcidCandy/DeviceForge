@@ -141,7 +141,7 @@ export function DirectoryPage({
     ? devices.length
       ? '换个搜索词或来源。'
       : '连接设备后点「发现设备」，并确认设备端已授权。'
-    : '在市场页「已安装」启用设备提供者，回到这里重新发现。';
+    : '在市场的「已安装」中检查设备插件的启用状态和依赖。';
   return (
     <section aria-label="选择设备" className="@container/directory flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">
       <header className="flex shrink-0 items-center justify-between gap-5 border-b border-hairline px-7 pb-[18px] pt-[22px] @max-[1180px]/directory:px-5 @max-[1180px]/directory:pb-4 @max-[1180px]/directory:pt-[18px] @max-[600px]/directory:flex-wrap @max-[600px]/directory:gap-3">
@@ -332,7 +332,7 @@ export function DirectoryPage({
                 </Button>
               ) : (
                 <Button size="sm" asChild className="mt-1.5">
-                  <a href="#marketplace">去市场页启用</a>
+                  <a href="#/marketplace">检查插件</a>
                 </Button>
               )}
             </div>

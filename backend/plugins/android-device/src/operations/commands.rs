@@ -14,6 +14,8 @@ enum Response {
     Connect,
     Ordinary,
     Packages,
+    Reset,
+    Wifi,
     Uninstall,
 }
 
@@ -29,7 +31,10 @@ pub(super) fn plan(input: &Input) -> Option<Command> {
             Response::Ordinary,
             None,
         ),
-        Input::Packages { device_id } => (
+        Input::Packages {
+            device_id,
+            launcher: false,
+        } => (
             device_args(device_id, &["shell", "pm", "list", "packages"]),
             Response::Packages,
             None,
@@ -55,16 +60,40 @@ pub(super) fn plan(input: &Input) -> Option<Command> {
             Response::Ordinary,
             None,
         ),
+        Input::Reset { device_id, package } => (
+            device_args(
+                device_id,
+                &["shell", "pm", "clear", "--user", "current", package],
+            ),
+            Response::Reset,
+            None,
+        ),
+        Input::Wifi { device_id, enabled } => (
+            device_args(
+                device_id,
+                &[
+                    "shell",
+                    "svc",
+                    "wifi",
+                    if *enabled { "enable" } else { "disable" },
+                ],
+            ),
+            Response::Wifi,
+            None,
+        ),
         Input::Uninstall { device_id, package } => (
             device_args(device_id, &["uninstall", package]),
             Response::Uninstall,
             None,
         ),
         Input::Discover
+        | Input::Recents { .. }
+        | Input::Packages { launcher: true, .. }
         | Input::Action { .. }
         | Input::Install { .. }
         | Input::InstallApks { .. }
         | Input::Screenshot { .. }
+        | Input::Logcat { .. }
         | Input::Performance { .. }
         | Input::StackProbe { .. }
         | Input::ProfileRecord { .. } => return None,
@@ -88,6 +117,8 @@ impl Command {
         let lower = output.to_ascii_lowercase();
         let valid = match self.response {
             Response::Packages => !output.lines().any(rules::adb_diagnostic_line),
+            Response::Reset => output == "Success",
+            Response::Wifi => output.is_empty(),
             Response::Connect => {
                 !ordinary_failure(&lower)
                     && (lower.starts_with("connected to ")

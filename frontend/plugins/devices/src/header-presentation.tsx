@@ -34,11 +34,15 @@ export function HeaderBadge({ row, small = false }: { readonly row: HeaderRow; r
   return <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center font-mono font-bold leading-none ${small ? 'size-4 rounded-[5px] text-[10px]' : 'size-8 rounded-[9px] text-[12px]'} ${row.device.state === 'online' ? tone.color : tone.idle}`}>{tone.letter}</span>;
 }
 export function HeaderIcon({ name, className = 'size-3' }: {
-  readonly name: 'phone' | 'down' | 'right' | 'refresh'; readonly className?: string;
+  readonly name: 'phone' | 'down' | 'connect' | 'right' | 'refresh' | 'current' | 'search'; readonly className?: string;
 }) {
-  const paths = { phone: 'M8 2h8v20H8z M11 18h2', down: 'm6 9 6 6 6-6',
-    right: 'm9 6 6 6-6 6', refresh: 'M20 6v6h-6 M20 12a8 8 0 1 0-2 5 M20 6l-3-2' };
-  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className={className}>
+  const paths = { phone: 'M9 15.5h2', down: 'M4 7l5 5 5-5', connect: 'M10 3.5v13M3.5 10h13',
+    right: 'm9 6 6 6-6 6', refresh: 'M2 7a7 7 0 0 1 13.5-.5 M16 2v5h-5 M16 11a7 7 0 0 1-13.5.5 M2 16v-5h5',
+    current: 'M3 9l4 4 8-9', search: 'M12 12l4 4' };
+  const grid = name === 'right' ? 24 : name === 'phone' || name === 'connect' ? 20 : 18;
+  return <svg aria-hidden="true" viewBox={`0 0 ${grid} ${grid}`} fill="none" stroke="currentColor" strokeWidth={grid === 18 ? 1.75 : grid === 20 ? 1.8 : 1.5} className={className}>
+    {name === 'phone' && <rect x="4" y="1.5" width="12" height="17" rx="2.5" />}
+    {name === 'search' && <circle cx="7.5" cy="7.5" r="5.6" />}
     <path d={paths[name]} strokeLinecap="round" strokeLinejoin="round" />
   </svg>;
 }
@@ -46,15 +50,22 @@ export function DeviceHeaderRow({ row, checked, preview, clear }: {
   readonly row: HeaderRow; readonly checked: boolean;
   readonly preview: (row: HeaderRow, element: HTMLElement) => void; readonly clear: () => void;
 }) {
-  return <DropdownMenuRadioItem value={deviceIdentity(row.device.reference)}
+  const { device } = row;
+  const id = device.reference.localId;
+  return <DropdownMenuRadioItem value={deviceIdentity(device.reference)}
+    className={`mb-1.5 cursor-pointer rounded-xl last:mb-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${checked ? 'bg-studio-lime/30 focus:bg-studio-lime/40' : 'bg-studio-action-soft/65 focus:bg-studio-selected'}`}
     onPointerEnter={(event) => preview(row, event.currentTarget)} onPointerLeave={clear}
     onFocus={(event) => preview(row, event.currentTarget)} onBlur={clear}>
-    <span className={`relative grid h-[52px] grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-4 ${checked ? 'bg-accent/45' : ''}`}>
-      {checked && <span aria-hidden="true" className="absolute left-0 top-3.5 h-6 w-[3px] rounded-r-sm bg-primary" />}
-      <HeaderBadge row={row} />
-      <span className="flex min-w-0 flex-col gap-0.5"><span className={`truncate text-[13.5px] ${row.device.state === 'online' ? 'font-semibold text-ink' : 'font-medium text-body'}`}>{row.device.model ?? row.device.reference.localId}</span>
-        <span className="truncate font-mono text-[11px] text-faint">{row.device.reference.localId}</span></span>
-      <span className={`whitespace-nowrap text-[11px] font-medium ${text[row.device.state] ?? text.unknown}`}>{stateCaption(row.device.state)}</span>
+    <span className="flex h-16 items-center gap-3 px-3">
+      <span className={`grid size-10 shrink-0 place-items-center rounded-[10px] ${checked ? 'bg-studio-black text-studio-lime' : 'bg-card text-ink'}`}>
+        <HeaderIcon name="phone" className="size-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <strong className="block truncate text-[15px] font-semibold text-ink">{device.model || id}</strong>
+        <span className="block truncate text-xs text-muted-foreground">{platform(row.platform).label}{device.model && device.model !== id ? ` · ${id}` : ''}</span>
+      </span>
+      {device.state !== 'online' && <span className={`text-xs ${text[device.state] ?? text.unknown}`}>{stateCaption(device.state)}</span>}
+      <HeaderIcon name={checked ? 'current' : 'right'} className="size-[18px] shrink-0 text-ink" />
     </span>
   </DropdownMenuRadioItem>;
 }

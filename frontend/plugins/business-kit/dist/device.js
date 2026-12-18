@@ -53,7 +53,10 @@ export function capabilityGate(snapshot, operations, id, provider = null, refere
     let allowed;
     let necessary;
     if (id === 'packages') {
-        allowed = [];
+        if ('launcher' in fields && (required.includes('launcher') || !record(fields['launcher']) ||
+            fields['launcher']['type'] !== 'boolean'))
+            return denied('应用启动器参数必须是可选布尔值');
+        allowed = ['launcher'];
         necessary = [];
     }
     else if (scope === 'provider') {

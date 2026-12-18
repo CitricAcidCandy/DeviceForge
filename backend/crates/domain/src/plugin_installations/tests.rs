@@ -22,6 +22,23 @@ fn required_defaults_true_and_binding_validates() {
 }
 
 #[test]
+fn migration_configuration_requires_nullable_revision_and_offline_source_roundtrips() {
+    let configuration = serde_json::json!({"id":"sample","kind":"browser","revision":null});
+    assert!(serde_json::from_value::<MigrationConfiguration>(configuration.clone()).is_ok());
+    let mut missing = configuration;
+    missing.as_object_mut().unwrap().remove("revision");
+    assert!(serde_json::from_value::<MigrationConfiguration>(missing).is_err());
+    let request: MigrationPlanRequest = serde_json::from_value(
+        serde_json::json!({"source":{"kind":"offline","artifact_id":"reusable-upload"}}),
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(request).unwrap()["source"]["artifact_id"],
+        "reusable-upload"
+    );
+}
+
+#[test]
 fn rejects_missing_binding_entry_and_invalid_pointer() {
     let mut release = release();
     release.tools[0].bindings[0].entry = "missing".into();

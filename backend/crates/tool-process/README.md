@@ -44,4 +44,4 @@
 
 在后端目录运行 `cargo test -p deviceforge-tool-process`。真实进程夹具验证参数、字节、环境、目录、限额、取消、超时及丢弃后的直接 PID 退出；它不能替代 Android/Harmony 真机或常驻插件验收。
 
-2026-10-09 主代理实际执行：库定向 35 项通过，工作区 248 项通过（四测试线程），14 模块及 4 架构规则、fmt、Clippy -D warnings、构建通过。宿主已回接且当前 debug/release 与真实 npx 回归通过；分发和未验收范围由根 todo.md 记录。
+2026-10-09 主代理实际执行：库定向 35 项通过，工作区 248 项通过（四测试线程），14 模块及 4 架构规则、fmt、Clippy -D warnings、构建通过。宿主已回接且当前 debug/release 与真实 npx 回归通过。

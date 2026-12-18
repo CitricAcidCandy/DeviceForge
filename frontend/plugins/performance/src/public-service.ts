@@ -5,6 +5,8 @@ import { isJsonData } from '@deviceforge/business-kit/jobs';
 import { createPublicGateway } from '@deviceforge/business-kit/platform';
 import { createPerformance } from './performance/index.ts';
 import { isPerformanceStart } from './performance/utils/results.ts';
+import type { registerTelemetry } from './telemetry.ts';
+import { createLaunchSampler } from './launch-sampler.ts';
 
 type Performance = ReturnType<typeof createPerformance>;
 function invalidRequest(): HostError {
@@ -65,10 +67,11 @@ function dispatch(
 }
 
 /** 服务模型仅属于插件作用域，不复用任何已挂载视图的状态或请求。 */
-export function registerPerformancePublicService(context: HostContext, pluginId: string): void {
+export function registerPerformancePublicService(context: HostContext, pluginId: string, observe?: ReturnType<typeof registerTelemetry>): void {
   const extensions = context.extensions;
   if (!extensions?.register) throw new HostError('protocol', 'extension_access_unavailable', '性能插件需要公开服务登记能力');
   const lifetime = new AbortController();
+  const sample = createLaunchSampler(context, observe, lifetime.signal);
   let model: Performance | null = null, closed = false;
   function current(signal: AbortSignal) {
     if (closed || signal.aborted) throw new HostError('cancelled', 'performance_service_revoked', '性能服务作用域已撤销');
@@ -83,6 +86,12 @@ export function registerPerformancePublicService(context: HostContext, pluginId:
       const combined = AbortSignal.any([signal, context.signal, lifetime.signal]);
       current(combined);
       const request = object(boundedJson(value, 16 * 1024));
+      if (request.action === 'sampleOnLaunch') {
+        fields(request, ['action', 'input']);
+        const input = object(request.input);
+        fields(input, ['device_id', 'package', 'provider_id', 'generation', 'interval_ms', 'duration_secs']);
+        return sample(input, combined);
+      }
       const response = await dispatch(performance, request, combined);
       current(combined);
       try {

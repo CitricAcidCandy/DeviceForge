@@ -93,6 +93,37 @@ pub(crate) async fn install(
     change(state, path, input, "dependency.install").await
 }
 
+pub(crate) async fn repair(
+    State(state): State<ApiState>,
+    path: Result<Path<(DependencyTargetKind, String)>, PathRejection>,
+    input: Result<Json<DependencyRepairChange>, JsonRejection>,
+) -> Result<(StatusCode, Json<Job>), ApiError> {
+    let target = target(path)?;
+    let Json(input) = input.map_err(|error| {
+        ApiError::new(
+            if error.status() == StatusCode::UNPROCESSABLE_ENTITY {
+                StatusCode::BAD_REQUEST
+            } else {
+                error.status()
+            },
+            "invalid_input",
+            "依赖修复须提供 expected_revision、action 和可选 dependency_ids，且不超过 256 KiB",
+        )
+    })?;
+    service(&state)?;
+    let request = DependencyRepairRequest {
+        target,
+        expected_revision: input.expected_revision,
+        action: input.action,
+        dependency_ids: input.dependency_ids,
+    };
+    let input = serde_json::to_value(request)
+        .map_err(|_| Error::Dependency("依赖修复任务请求编码失败".into()))?;
+    let job = state.app.submit_async("dependency.repair".into(), input).await?;
+    tracing::info!(operation = "dependency.repair", job_id = %job.id, "插件依赖修复任务已提交");
+    Ok((StatusCode::ACCEPTED, Json(job)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,6 +144,7 @@ mod tests {
     #[derive(Default)]
     struct Store {
         changes: Mutex<Vec<(String, DependencyRequest)>>,
+        repairs: Mutex<Vec<DependencyRepairRequest>>,
     }
 
     fn view(target: DependencyTarget) -> PluginDependencies {
@@ -121,6 +153,7 @@ mod tests {
             revision: "a".repeat(64),
             dependencies: vec![],
             ready: true,
+            repair_plan: DependencyRepairPlan::default(),
         }
     }
 
@@ -164,6 +197,18 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(("dependency.install".into(), request));
+            Ok(result)
+        }
+
+        async fn repair(
+            &self,
+            request: DependencyRepairRequest,
+            _: CancellationToken,
+            _: ExecutionContext,
+            _: Arc<dyn ProgressReporter>,
+        ) -> apk_domain::Result<PluginDependencies> {
+            let result = view(request.target.clone());
+            self.repairs.lock().unwrap().push(request);
             Ok(result)
         }
     }
@@ -302,6 +347,40 @@ mod tests {
             assert_eq!(changes[1].0, "dependency.install");
             assert_eq!(changes[0].1.dependency_ids, vec!["java"]);
         }
+        let repair_path = "/api/v2/plugin-dependencies/server/demo/repair";
+        let repair_body = json!({
+            "expected_revision": "a".repeat(64),
+            "action": "switch_to_managed",
+            "dependency_ids": ["scrcpy"]
+        });
+        assert_eq!(
+            request(&router, "POST", repair_path, repair_body.clone(), false)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        let (status, _, submitted) = request(&router, "POST", repair_path, repair_body, true).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(submitted["data"]["operation"], "dependency.repair");
+        let repair_id = submitted["data"]["id"].as_str().unwrap().to_owned();
+        let repair_finished = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                let job = app.get_async(repair_id.clone()).await.unwrap();
+                let value = serde_json::to_value(job).unwrap();
+                if value["status"] == "succeeded" || value["status"] == "failed" {
+                    break value;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(repair_finished["status"], "succeeded");
+        assert_eq!(store.repairs.lock().unwrap().len(), 1);
+        assert_eq!(
+            store.repairs.lock().unwrap()[0].action,
+            DependencyRepairActionKind::SwitchToManaged
+        );
         app.shutdown().await.unwrap();
     }
 
@@ -357,6 +436,7 @@ mod tests {
             "deviceforge.get_plugin_dependencies",
             "dependency.scan",
             "dependency.install",
+            "dependency.repair",
         ] {
             assert!(tools.iter().any(|tool| tool["name"] == name));
         }

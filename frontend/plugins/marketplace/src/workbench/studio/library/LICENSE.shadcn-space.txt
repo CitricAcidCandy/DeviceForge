@@ -1,0 +1,60 @@
+Free License
+Copyright (c) 2026 Shadcn Space
+Our UI materials are free to use.
+You are free to use these components and templates in
+personal projects, commercial projects
+, and
+client work.
+You can also share or distribute them if needed.
+What You Are Allowed To Do
+You Can:
+Download and use the templates or components
+Copy the code
+Change or edit it for your needs
+Share it with others
+Use it in personal or commercial projects
+Sell projects that are built using this code
+You do
+not
+need special permission for any of the above.
+Important Note (Please Be Fair)
+You must not:
+Scam anyone using the
+Shadcn Space
+name
+Pretend the components are your original product
+Use the
+Shadcn Space
+brand, logo, or name as your own
+Misuse or misrepresent Shadcn Space intellectual property
+Use the code freely, but don't misuse the identity.
+Login Optional
+Logging in is
+not required
+to use Shadcn Space components.
+You can use all templates and components
+without sharing any personal details.
+In some cases, we may ask you to log in
+only if you want to download
+files directly from the website. This is done just to manage downloads and access.
+We do not collect personal information to allow usage
+Login does not affect your license or usage rights
+You can still use components for personal and commercial projects
+Your freedom to use Shadcn Space stays the same, with or without login
+License Conditions
+If you copy or share the software, you must include:
+This copyright notice
+This license text
+Include them in all copies or important parts of the software.
+No Warranty
+This software is provided
+“as is”
+That means:
+No guarantees
+No promise that everything will work perfectly
+You use it at your own risk.
+Shadcn Space is not responsible for:
+Bugs
+Data loss
+Project issues
+Any damage caused by using this software

@@ -223,8 +223,12 @@ pub fn expected_device(
 ) -> Value {
     let capabilities: Vec<Value> = [
         "packages",
+        "app.recents",
         "app.start",
         "app.stop",
+        "app.reset",
+        "logcat",
+        "wifi",
         "app.uninstall",
         "input",
         "app.install",

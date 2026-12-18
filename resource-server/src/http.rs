@@ -26,6 +26,7 @@ use crate::{
 pub struct AppState {
     pub store: Store,
     uploads: Arc<tokio::sync::Semaphore>,
+    pub(crate) npm_queries: Arc<tokio::sync::Semaphore>,
 }
 
 pub fn router(store: Store) -> Router {
@@ -43,10 +44,12 @@ pub fn router(store: Store) -> Router {
             "/api/v1/catalog/{id}/{version}",
             delete(delete_catalog_entry),
         )
+        .merge(crate::npm_http::router())
         .layer(CorsLayer::permissive().expose_headers(Any))
         .with_state(AppState {
             store,
             uploads: Arc::new(tokio::sync::Semaphore::new(4)),
+            npm_queries: Arc::new(tokio::sync::Semaphore::new(2)),
         })
 }
 

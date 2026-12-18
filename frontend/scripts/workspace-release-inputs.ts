@@ -110,6 +110,34 @@ export async function releaseProjects(pluginsRoot: string): Promise<readonly Rel
   return projects;
 }
 
+export function selectReleaseProjects(projects: readonly ReleaseProject[], selected?: readonly string[]): readonly ReleaseProject[] {
+  if (selected === undefined) return projects;
+  if (!Array.isArray(selected) || new Set(selected).size !== selected.length ||
+      selected.some((id) => !projects.some((project) => project.id === id)))
+    throw new Error('selected 必须为不重复且已发现的浏览器插件 ID');
+  return projects.filter((project) => selected.includes(project.id));
+}
+
+export function parseWorkspaceBuildArguments(arguments_: readonly string[]) {
+  let output: string | undefined, selected: readonly string[] | undefined;
+  let resume = false, adoptCurrentInputs = false;
+  for (let index = 0; index < arguments_.length; index += 1) {
+    const value = arguments_[index];
+    if (value === '--resume') resume = true;
+    else if (value === '--adopt-current-inputs') adoptCurrentInputs = true;
+    else if (value === '--selected') {
+      const ids = arguments_[++index];
+      if (selected !== undefined || ids === undefined || !/^[a-z][a-z0-9._-]*(?:,[a-z][a-z0-9._-]*)*$/.test(ids))
+        throw new Error('--selected 必须只出现一次并紧跟逗号分隔的浏览器插件 ID');
+      selected = ids.split(',');
+      if (new Set(selected).size !== selected.length) throw new Error('--selected 不能包含重复浏览器插件 ID');
+    } else if (value === undefined || value.startsWith('--') || output !== undefined) {
+      throw new Error('用法：node build-workspace-plugins.ts [根artifacts内目录] [--selected deviceforge_settings,deviceforge_marketplace] [--resume] [--adopt-current-inputs]');
+    } else output = value;
+  }
+  return { output, selected, resume, adoptCurrentInputs };
+}
+
 /** 只解开真实公开 TGZ，不使用 workspace 开发条件或宿主源码别名。 */
 export async function unpackPublicPackage(archive: string, directory: string): Promise<PublicReleasePackage> {
   const bytes = await readFile(archive);

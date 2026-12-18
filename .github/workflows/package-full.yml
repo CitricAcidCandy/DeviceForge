@@ -1,0 +1,123 @@
+name: 完整安装包
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-full-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Windows x64 宿主与官方插件
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: always
+      NODE_OPTIONS: ''
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.14.0'
+
+      - name: 准备 Rust 工具链
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-pc-windows-msvc
+
+      - name: 恢复 Rust 编译缓存
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            backend -> ../artifacts/build-cache/backend
+            resource-server -> ../artifacts/resource-server
+          cache-on-failure: true
+
+      - name: 恢复前端 npm 下载缓存
+        uses: actions/cache@v4
+        with:
+          path: artifacts/npm-cache
+          key: npm-win32-x64-node24-${{ hashFiles('package-lock.json', 'frontend/package-lock.json') }}
+          restore-keys: npm-win32-x64-node24-
+
+      - name: 安装 CLI 依赖
+        shell: pwsh
+        env:
+          npm_config_cache: ${{ github.workspace }}/artifacts/npm-cache
+        run: npm ci --ignore-scripts
+
+      - name: 安装浏览器插件构建依赖
+        shell: pwsh
+        env:
+          npm_config_cache: ${{ github.workspace }}/artifacts/npm-cache
+        run: npm ci --prefix frontend --ignore-scripts
+
+      - name: 检查发行入口
+        shell: pwsh
+        run: node --test scripts/tests/build-directory.test.mjs scripts/tests/package-progress.test.mjs scripts/tests/full-package.test.mjs scripts/tests/release-build-safety.test.mjs scripts/tests/release-report-verification.test.mjs scripts/tests/frontend-release-copy.test.mjs scripts/tests/native-plugin-package.test.mjs
+
+      - name: 构建宿主、全部官方插件与市场程序
+        shell: pwsh
+        env:
+          DEVICEFORGE_PACKAGE_NPM_CACHE: ${{ github.workspace }}/artifacts/npm-cache
+        run: |
+          npm run pack:all
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = Get-Content -LiteralPath artifacts/full-package/full-package-report.json -Raw | ConvertFrom-Json
+          if (-not (Test-Path -LiteralPath $report.archive -PathType Leaf)) { throw '完整 TGZ 未生成' }
+          if (@($report.plugins).Count -ne 20) { throw '随附插件数量不是20项' }
+          $plugins = @(Get-ChildItem -LiteralPath artifacts/plugins -Filter '*.zip' -Recurse)
+          if ($plugins.Count -ne 22) { throw '官方插件归档数量不是22项' }
+          if (-not (Test-Path -LiteralPath artifacts/resource-server/release/deviceforge-resource-server.exe -PathType Leaf)) { throw '市场程序未生成' }
+          "### Windows x64 完整包" >> $env:GITHUB_STEP_SUMMARY
+          "- 版本：$($report.version)" >> $env:GITHUB_STEP_SUMMARY
+          "- 随附插件：$(@($report.plugins).Count) 个" >> $env:GITHUB_STEP_SUMMARY
+          "- 包体大小：$([math]::Round($report.size / 1MB, 1)) MiB" >> $env:GITHUB_STEP_SUMMARY
+          "- 从本次运行的 Artifacts 下载 TGZ；第三方工具仍可能需要联网下载。" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: 上传最终安装包和报告
+        uses: actions/upload-artifact@v4
+        with:
+          name: deviceforge-full-win32-x64
+          overwrite: true
+          path: |
+            artifacts/full-package/npm/*.tgz
+            artifacts/full-package/full-package-report.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: 上传全部官方插件
+        uses: actions/upload-artifact@v4
+        with:
+          name: deviceforge-official-plugins-win32-x64
+          overwrite: true
+          path: |
+            artifacts/plugins/**/*.zip
+            artifacts/plugins/build-report.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: 上传市场独立程序
+        uses: actions/upload-artifact@v4
+        with:
+          name: deviceforge-resource-server-win32-x64
+          overwrite: true
+          path: artifacts/resource-server/release/deviceforge-resource-server.exe
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

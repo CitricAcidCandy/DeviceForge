@@ -61,13 +61,14 @@ test('独立性能页保留原标题与采集入口，短容器不强制560高�
   try {
     page = new JSDOM(renderToStaticMarkup(createElement(PerformancePage, { services: f.performance })));
     const root = page.window.document.querySelector('[data-product-page="performance"]');
-    requireClasses(root, ['@container/performance', 'h-full', 'min-h-0', 'min-w-0', 'overflow-hidden']);
+    requireClasses(root?.parentElement ?? null, ['@container/performance-page', 'overflow-hidden']);
+    requireClasses(root, ['h-full', 'min-h-0', 'min-w-0', 'px-studio-compact', '@min-[1000px]/performance-page:px-studio-gutter']);
     assert.equal(root?.classList.contains('min-h-[560px]'), false);
-    assert.equal(root?.querySelector('h1')?.textContent?.trim(), '性能与调用栈');
+    assert.equal(root?.getAttribute('aria-label'), '性能与调用栈');
     assert.match(root?.textContent ?? '', /持续采样/); assert.match(root?.textContent ?? '', /归档录制/);
     assert.match(root?.textContent ?? '', /开始采集/); assert.match(root?.textContent ?? '', /查看已有会话/);
-    requireClasses(root?.querySelector(':scope > header') ?? null, ['shrink-0', 'min-w-0']);
-    requireClasses(root?.querySelector('[data-performance-content]') ?? null, ['min-h-0', 'min-w-0', 'flex-1', 'overflow-y-auto']);
+    requireClasses(root?.querySelector('header') ?? null, ['shrink-0', 'flex-wrap']);
+    requireClasses(root?.querySelector('[data-performance-content]') ?? null, ['@container/performance', 'min-h-0', 'min-w-0', 'flex-1', 'overflow-y-auto']);
     const empty = root?.querySelector('[aria-label="采集准备"]');
     requireClasses(empty ?? null, ['@lg/performance:px-8']);
     const row = [...empty?.querySelectorAll('div') ?? []].find((element) => element.classList.contains('@lg/performance:flex-row'));
@@ -79,7 +80,7 @@ test('独立性能页保留原标题与采集入口，短容器不强制560高�
   } finally { page?.window.close(); await f.close(); }
 });
 
-test('性能时间轴的1132画布局部横滚，图表保留可用高度而不撑宽外部工作区', () => {
+test('性能刻度台按容器重排主波形和同步对照轨，保留宽窄两档高度', () => {
   const sample: BoardSample = { id: 'sample', t: 0, fps: 60, cpu: 10, pssKib: 1024, rssKib: 2048,
     frameUrl: null, stacks: [], note: null };
   const page = new JSDOM(renderToStaticMarkup(createElement(SampleBoard, {
@@ -87,12 +88,20 @@ test('性能时间轴的1132画布局部横滚，图表保留可用高度而不�
   })));
   try {
     const root = page.window.document.querySelector('[data-performance-board]');
-    requireClasses(root, ['min-h-[220px]', 'min-w-0', 'overflow-auto', 'overscroll-contain']);
+    requireClasses(root, ['min-w-0', 'shrink-0']);
     assert.equal(root?.classList.contains('min-w-[1132px]'), false);
-    requireClasses(root?.querySelector('[data-shared-time-canvas]') ?? null, ['min-w-[1132px]']);
-    assert.ok(root?.querySelector('[aria-label="帧率指标"]'));
-    assert.ok(root?.querySelector('[aria-label="CPU指标"]'));
-    assert.ok(root?.querySelector('[aria-label="内存指标"]'));
+    const canvas = root?.querySelector('[data-shared-time-canvas]');
+    assert.ok(canvas);
+    assert.equal(canvas.classList.contains('min-w-[1132px]'), false);
+    const waveform = canvas.querySelector('[aria-label="帧率主波形"]');
+    requireClasses(waveform, ['min-h-[275px]', '@min-[940px]/performance:min-h-[333px]']);
+    assert.ok(waveform?.querySelector('[data-metric="帧率"]'));
+    const tracks = canvas.querySelector('[aria-label="同步对照轨"]');
+    assert.ok(tracks);
+    requireClasses(tracks.querySelector('[data-metric="CPU"]')?.parentElement ?? null,
+      ['min-h-[102px]', '@min-[940px]/performance:min-h-[110px]']);
+    requireClasses(tracks.querySelector('[data-metric="内存"]')?.parentElement ?? null,
+      ['min-h-[110px]', '@min-[940px]/performance:min-h-[120px]']);
   } finally { page.window.close(); }
 });
 
@@ -105,6 +114,11 @@ test('独立终端页保留原操作与服务器记录，根容器可收缩滚�
     requireClasses(root, ['@container/terminal', 'h-full', 'min-h-0', 'min-w-0', 'overflow-y-auto']);
     assert.equal(root?.classList.contains('min-h-[560px]'), false);
     assert.equal(root?.querySelector('h1')?.textContent, '终端');
+    requireClasses(root, ['px-studio-compact', '@min-[1000px]/terminal-page:px-studio-gutter']);
+    requireClasses(root?.querySelector('[data-terminal-console]') ?? null, ['bg-studio-black', 'rounded-xl']);
+    assert.deepEqual([...root?.querySelectorAll('button[aria-expanded="false"]') ?? []]
+      .map(entry => entry.textContent?.trim()).filter(label => label === '会话记录' || label === '快捷键'), ['会话记录', '快捷键']);
+    assert.ok(root?.querySelector('[aria-label="服务器终端记录"]')?.closest('[hidden]'));
     for (const text of ['新会话', '刷新目录', '关闭会话', '服务器终端记录', '聚焦终端']) assert.match(root?.textContent ?? '', new RegExp(text));
     requireClasses(root?.querySelector(':scope > header') ?? null, ['shrink-0', 'min-w-0', 'flex-wrap']);
     requireClasses(root?.querySelector('[data-terminal-console]') ?? null, ['grow', 'shrink-0', 'basis-auto', 'min-w-0']);
@@ -205,11 +219,13 @@ test('Frida原脚本配置与输出由独立插件呈现，分栏按挂载容器
     const configuration = root?.querySelector('[aria-label="Frida 执行配置"]');
     assert.ok(configuration); assert.match(root?.textContent ?? '', /检查状态/);
     assert.match(root?.textContent ?? '', /脚本与目标/); assert.match(root?.textContent ?? '', /尚无执行结果/);
-    requireClasses(configuration.parentElement, ['min-w-0', 'gap-x-8', 'gap-y-6', '@min-[900px]/frida:grid-cols-[minmax(16.25rem,18.75rem)_minmax(0,1fr)]']);
+    requireClasses(configuration.parentElement, ['min-w-0', 'gap-5', '@min-[900px]/frida:gap-studio-gutter', '@min-[900px]/frida:grid-cols-[minmax(20rem,34%)_minmax(0,1fr)]']);
     requireClasses(configuration, ['border-b', '@min-[900px]/frida:border-r', '@min-[900px]/frida:border-b-0']);
     assert.equal(configuration.classList.contains('rounded-xl'), false, '原配置区是连续分隔，不套白卡');
     const output = root?.querySelector('[aria-label="Frida 执行输出"]');
-    requireClasses(output ?? null, ['min-w-0', 'min-h-60', '@min-[900px]/frida:min-h-[440px]']);
+    requireClasses(output ?? null, ['min-w-0', '@container/frida-result']);
+    assert.equal(output?.parentElement, configuration.parentElement);
+    assert.equal(output?.querySelector('h2')?.textContent, '执行结果');
     assert.equal(output?.classList.contains('rounded-xl'), false, '原结果区不套白卡');
     assert.equal(configuration.parentElement?.classList.contains('lg:grid-cols-[20rem_minmax(0,1fr)]'), false);
     const compiler = await compile('@theme { --spacing: 0.25rem; } @tailwind utilities;');
@@ -249,11 +265,12 @@ test('分析原上传与DEX工具由独立插件接回，来源分栏和字段�
     page = new JSDOM(renderToStaticMarkup(createElement(AnalysisPage, { services })));
     const root = page.window.document.querySelector('[data-product-page="analysis"]');
     requireClasses(root, ['@container/analysis', 'h-full', 'min-h-0', 'min-w-0', 'overflow-y-auto']);
-    assert.equal(root?.querySelector('h1')?.textContent, '分析与数据');
+    assert.equal(root?.querySelector('h1')?.textContent, 'DEX / MessagePack');
     const source = root?.querySelector('[aria-label="分析文件来源"]'); assert.ok(source);
     requireClasses(source.parentElement, ['min-w-0', '@min-[800px]/analysis:grid-cols-[17.5rem_minmax(0,1fr)]']);
     requireClasses(source, ['@min-[800px]/analysis:border-r', '@min-[800px]/analysis:border-b-0']);
-    assert.ok(source.querySelector('input[type="file"]'));
+    assert.equal(source.querySelector('input[type="file"]')?.getAttribute('accept'), '.dex');
+    assert.match(source.textContent ?? '', /Android DEX 文件/);
     for (const text of ['产物 ID', 'DEX', 'MessagePack', '读取 DEX 统计', '检查此 SDK 规则']) assert.match(root?.textContent ?? '', new RegExp(text));
     const fields = [...root?.querySelectorAll('div') ?? []].find((element) => element.classList.contains('@md/analysis-tool:grid-cols-2'));
     assert.ok(fields); assert.equal(fields.classList.contains('sm:grid-cols-2'), false);
@@ -333,44 +350,51 @@ test('AI原会话和输入区由业务插件保留，侧栏按本容器隐藏且
     const sidebars = [...root?.querySelectorAll('[aria-label="实时会话记录"]') ?? []];
     assert.equal(sidebars.length, 2);
     for (const sidebar of sidebars) {
-      requireClasses(sidebar, ['hidden', 'min-h-0', '@min-[800px]/ai:flex']);
-      assert.equal(sidebar.classList.contains('lg:flex'), false);
+      requireClasses(sidebar, ['flex', 'min-h-0', '@max-[800px]/ai:hidden']);
+      assert.equal(sidebar.classList.contains('hidden'), false);
     }
+    const pickers = [...root?.querySelectorAll('[aria-label="选择实时会话"]') ?? []];
+    assert.equal(pickers.length, sidebars.length);
+    for (const picker of pickers) requireClasses(picker.parentElement, ['flex-wrap', '@min-[800px]/ai:hidden']);
     for (const log of root?.querySelectorAll('[role="log"]') ?? []) {
       requireClasses(log, ['min-h-[160px]', 'min-w-0', 'overflow-y-auto']);
-      requireClasses(log.parentElement, ['min-h-0', 'min-w-0', 'overflow-y-auto']);
+      requireClasses(log.parentElement, ['@container/chat', 'min-h-0', 'min-w-0', 'overflow-y-auto']);
+      requireClasses(log.firstElementChild, ['mx-auto', 'max-w-3xl']);
     }
     for (const input of root?.querySelectorAll('textarea') ?? []) assert.ok(input.id.startsWith('responsive.ai-'));
     for (const text of ['还没有对话', '检查配置', '新建会话', '原始结果']) assert.match(root?.textContent ?? '', new RegExp(text));
     const compiler = await compile('@theme { --spacing: 0.25rem; } @tailwind utilities;');
-    assert.match(compiler.build([...sidebars[0]?.classList ?? []]), /@container ai \(width >= 800px\)/);
+    const css = compiler.build([...sidebars[0]?.classList ?? [], ...pickers[0]?.parentElement?.classList ?? []]);
+    assert.match(css, /@container ai \(width < 800px\)/);
+    assert.match(css, /@container ai \(width >= 800px\)/);
     assert.equal(f.calls(), 0, '自适应渲染不创建AI会话或派发命令');
   } finally { page?.window.close(); await services.dispose(); await f.close(); }
 });
 
-test('设置原分类及连接表单保留，窄容器用原分类选择而不被宽浏览器强制分栏', async () => {
+test('设置页按挂载容器排列草稿和已确认地址，六项分类保留独立页面', async () => {
   const f = fixture(), services = createSettingsServices(f.context, 'fixture.sections', 'fixture.settings');
   let page: JSDOM | undefined;
   try {
     page = new JSDOM(renderToStaticMarkup(createElement(SettingsView, { services })));
     const root = page.window.document.querySelector('[aria-label="设置工作区"]');
-    requireClasses(root, ['@container/settings', 'h-full', 'min-h-0', 'min-w-0', 'overflow-hidden']);
+    requireClasses(root?.parentElement ?? null, ['@container/settings-page', 'overflow-hidden']);
+    requireClasses(root, ['h-full', 'min-h-0', 'min-w-0', 'px-studio-compact', '@min-[1000px]/settings-page:px-studio-gutter']);
     assert.equal(root?.querySelector('h1')?.textContent, '设置');
-    const navigation = root?.querySelector('nav[aria-label="设置分类"]');
-    requireClasses(navigation ?? null, ['hidden', '@min-[800px]/settings:block']);
-    requireClasses(navigation?.parentElement ?? null, ['min-w-0', '@min-[800px]/settings:grid-cols-[209px_minmax(0,1fr)]']);
-    assert.equal(navigation?.classList.contains('min-[1100px]:block'), false);
+    const navigation = root?.querySelector('nav[aria-label="设置任务"]');
+    requireClasses(navigation ?? null, ['flex', 'h-[54px]', 'overflow-x-auto']);
+    assert.equal(navigation?.querySelectorAll('button[aria-controls]').length, 6);
     const select = root?.querySelector('button[aria-label="设置分类"]'); assert.ok(select);
-    requireClasses(select.parentElement, ['@min-[800px]/settings:hidden']);
-    const source = root?.querySelector('section[aria-label="服务连接"]');
-    requireClasses(source?.parentElement ?? null, ['@container/settings-content', 'min-h-0', 'min-w-0']);
-    const row = [...source?.querySelectorAll('div') ?? []].find((entry) => entry.classList.contains('@lg/settings-content:grid-cols-[104px_minmax(0,520px)]'));
-    assert.ok(row);
-    for (const text of ['服务连接', '外观与主题', '工具配置', '插件扩展', '服务地址']) assert.match(root?.textContent ?? '', new RegExp(text));
-    const compiler = await compile('@theme { --spacing: 0.25rem; --container-lg: 32rem; } @tailwind utilities;');
-    const css = compiler.build([...navigation?.classList ?? [], ...row.classList]);
-    assert.match(css, /@container settings \(width >= 800px\)/);
-    assert.match(css, /@container settings-content \(width >= 32rem\)/); assert.doesNotMatch(css, /@media/);
+    for (const label of ['连接服务器', '插件市场地址']) {
+      const source: Element | null | undefined = root?.querySelector(`section[aria-label="${label}"]`); assert.ok(source);
+      requireClasses(source.parentElement, ['@container/settings-content', 'min-w-0']);
+      requireClasses(source, ['grid', '@min-[1000px]/settings-page:grid-cols-[minmax(0,660fr)_minmax(0,430fr)]']);
+      assert.equal(source.firstElementChild?.tagName, 'ASIDE');
+      assert.ok(source.querySelector('form input[autocomplete="url"]'));
+      const compiler = await compile('@theme { --spacing: 0.25rem; } @tailwind utilities;');
+      const css = compiler.build([...source.classList]);
+      assert.match(css, /@container settings-page \(width >= 1000px\)/); assert.doesNotMatch(css, /@media/);
+    }
+    for (const text of ['要连接的服务器', '外观主题', '工具配置', '插件扩展', 'MCP 接入']) assert.match(root?.textContent ?? '', new RegExp(text));
     assert.equal(f.calls(), 0);
   } finally { page?.window.close(); services.operations.dispose(); services.settings.dispose(); await f.close(); }
 });

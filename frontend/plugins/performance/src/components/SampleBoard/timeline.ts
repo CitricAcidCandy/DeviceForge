@@ -1,3 +1,5 @@
+import type { CSSProperties } from 'react';
+
 export const TIMELINE_LAYOUT = Object.freeze({
   left: 224,
   right: 60,
@@ -10,6 +12,10 @@ export const TIMELINE_LAYOUT = Object.freeze({
 export function timelineRatio(t: number, span: number): number {
   if (!Number.isFinite(t) || !Number.isFinite(span) || span <= 0) return 0;
   return Math.max(0, Math.min(1, t / span));
+}
+
+export function timePosition(percent: number): CSSProperties & { '--time-position': string } {
+  return { '--time-position': `${percent}%` };
 }
 
 export function nearestSampleIndex(samples: readonly { readonly t: number }[], time: number): number {
@@ -33,7 +39,9 @@ export function visibleFrameIndices(
   selected: number,
 ): number[] {
   const separation = TIMELINE_LAYOUT.thumbnailWidth + TIMELINE_LAYOUT.thumbnailGap;
-  const position = (index: number) => timelineRatio(samples[index]?.t ?? 0, span) * plotWidth;
+  const half = Math.min(TIMELINE_LAYOUT.thumbnailWidth, plotWidth) / 2;
+  const position = (index: number) => Math.max(half, Math.min(plotWidth - half,
+    timelineRatio(samples[index]?.t ?? 0, span) * plotWidth));
   const indices: number[] = [];
   if (samples[selected]?.frameUrl) indices.push(selected);
   samples.forEach((sample, index) => {

@@ -76,6 +76,11 @@ impl Executor for InstallationOperations {
                 schema::<InstallationUpdate>(),
             ),
             (
+                "installation.migrate",
+                "显式迁移旧安装为复合发布并保留配置",
+                schema::<MigrationRequest>(),
+            ),
+            (
                 "installation.enabled",
                 "更改完整功能插件启停",
                 schema::<InstallationChange>(),
@@ -167,6 +172,9 @@ impl Executor for InstallationOperations {
                 biased;
                 _ = tokio::time::sleep_until(deadline.into()) => {
                     cancel.cancel();
+                    if operation == "installation.migrate" {
+                        return Err(Error::Timeout);
+                    }
                     // 提交阶段由独立生命周期任务持有门禁，必须等其恢复稳定。
                     let _ = execution.await;
                     Err(Error::Timeout)
@@ -197,6 +205,12 @@ impl InstallationOperations {
             .ok_or_else(|| Error::Dependency("安装服务未绑定".into()))?;
         let decode = |error: serde_json::Error| Error::Invalid(error.to_string());
         let record = match operation {
+            "installation.migrate" => {
+                let request: MigrationRequest = serde_json::from_value(input).map_err(decode)?;
+                service
+                    .migrate_with_execution(request, cancel, context, progress)
+                    .await?
+            }
             "installation.reload" | "installation.restore_successful" => {
                 let input: InstallationActionRequest =
                     serde_json::from_value(input).map_err(decode)?;

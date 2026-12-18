@@ -23,7 +23,7 @@ export interface ShellState {
   readonly notice: string | null;
   readonly preparing: number;
 }
-export const normalizeRoute = (route: string): string => `/${route.replace(/^#?\/?/, '').replace(/\/+$/, '')}`;
+export const normalizeRoute = (route: string): string => `/${route.replace(/\?.*$/, '').replace(/^#?\/?/, '').replace(/\/+$/, '')}`;
 function requireUi(value: UiAccess | undefined): UiAccess {
   if (!value) throw new Error('当前平台未提供工作区能力');
   return value;
@@ -140,11 +140,11 @@ export function createShellController(context: HostContext, pool: MountPool, ini
     } finally { refreshing = false; }
     for (const listener of [...listeners]) listener();
   }
-  function update(next: WorkspaceLayout) {
+  function update(next: WorkspaceLayout, report = true) {
     const page = currentPage();
     if (!page) throw new Error('请先选择可用页面');
     ui.writeLayout(page.workspaceId, next);
-    notice = '布局已更新';
+    notice = report ? '布局已更新' : null;
     refresh();
   }
   async function prepared(ref: WorkspaceViewRef, placement: Placement, previous?: string, caller?: AbortSignal) {
@@ -190,7 +190,7 @@ export function createShellController(context: HostContext, pool: MountPool, ini
     close(instanceId: string) { ui.close(instanceId); notice = '视图已关闭'; refresh(); },
     place(instanceId: string, placement: Placement) { update(placeView(layout(), instanceId, placement)); },
     reorder(instanceId: string, offset: -1 | 1) { update(reorderView(layout(), instanceId, offset)); },
-    selectTab(path: readonly number[], id: string) { update(selectTab(layout(), path, id)); },
+    selectTab(path: readonly number[], id: string) { update(selectTab(layout(), path, id), false); },
     resizeSplit(path: readonly number[], value: number) { update(resizeSplit(layout(), path, value)); },
     float(instanceId: string, value: Parameters<typeof changeFloating>[2]) { update(changeFloating(layout(), instanceId, value)); },
     ensureCustom(workspaceId: string, path: string, node: Extract<WorkspaceLayoutNode, { kind: 'custom' }>) {

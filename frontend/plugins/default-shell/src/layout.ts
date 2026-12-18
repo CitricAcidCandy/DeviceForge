@@ -10,6 +10,17 @@ export function instancesIn(node: WorkspaceLayoutNode | null): readonly string[]
   if (node.kind === 'tabs') return node.items.flatMap((item) => instancesIn(item.node));
   return (node.children ?? []).flatMap(instancesIn);
 }
+export function tabTitles(node: WorkspaceLayoutNode | null, titles = new Map<string, string>()) {
+  if (node?.kind === 'tabs') {
+    for (const item of node.items) {
+      if (item.title && item.node.kind === 'view') titles.set(item.node.instanceId, item.title);
+      else tabTitles(item.node, titles);
+    }
+  } else if (node?.kind === 'split') {
+    for (const child of node.children) tabTitles(child, titles);
+  }
+  return titles;
+}
 /** 自定义布局的children是交给提供者的数据，不属于外壳直接渲染的节点。 */
 export function directInstancesIn(node: WorkspaceLayoutNode | null): readonly string[] {
   if (!node || node.kind === 'custom') return [];

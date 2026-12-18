@@ -1,6 +1,11 @@
 use crate::live::{checked, wire::PAYLOAD_LIMIT};
 use deviceforge_plugin_runtime::InvocationContext;
 use tokio::{io::AsyncReadExt, net::TcpStream};
+use webrtc::rtp::{
+    codecs::h264::H264Payloader,
+    packetizer::{Packetizer, new_packetizer},
+    sequence::new_random_sequencer,
+};
 
 pub(super) struct Packet {
     pub flags: u8,
@@ -125,6 +130,44 @@ pub(super) fn h264_profile(packet: &Packet) -> Result<String, String> {
     Err("H264 配置缺少 SPS".into())
 }
 
+pub(super) struct VideoPacketizer {
+    rtp: Box<dyn Packetizer + Send + Sync>,
+    last_ticks: Option<u64>,
+}
+
+impl VideoPacketizer {
+    pub fn new() -> Self {
+        // 与 WebRTC 默认分包大小一致，负载类型和 SSRC 由已协商的轨道填充。
+        Self {
+            rtp: Box::new(new_packetizer(
+                1200,
+                0,
+                0,
+                Box::<H264Payloader>::default(),
+                Box::new(new_random_sequencer()),
+                90_000,
+            )),
+            last_ticks: None,
+        }
+    }
+
+    pub fn packetize(
+        &mut self,
+        packet: Packet,
+    ) -> Result<Vec<webrtc::rtp::packet::Packet>, String> {
+        // scrcpy 的 PTS 单位为微秒。write_sample 在发完当前帧后才累加 duration，
+        // 对可变帧率画面会将静止间隔推迟一帧。按当前 PTS 在分包前推进 RTP 时钟。
+        let ticks = (u128::from(packet.pts) * 90_000 / 1_000_000) as u64;
+        if let Some(previous) = self.last_ticks.replace(ticks) {
+            let delta = ticks.saturating_sub(previous).max(1);
+            self.rtp.skip_samples(delta as u32);
+        }
+        self.rtp
+            .packetize(&bytes::Bytes::from(packet.data), 0)
+            .map_err(|_| "WebRTC 视频分包失败".to_owned())
+    }
+}
+
 pub(super) fn sample_duration(
     previous: &mut Option<u64>,
     current: u64,
@@ -138,6 +181,27 @@ pub(super) fn sample_duration(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_gap_precedes_the_first_motion_frame_and_does_not_delay_the_next() {
+        let mut video = VideoPacketizer::new();
+        let timestamps = [0, 2_000_000, 2_033_333, 2_066_667].map(|pts| {
+            let packets = video
+                .packetize(Packet {
+                    flags: 0,
+                    pts,
+                    data: vec![0x41; 2500],
+                })
+                .unwrap();
+            assert!(packets.len() > 1);
+            let timestamp = packets[0].header.timestamp;
+            assert!(packets.iter().all(|p| p.header.timestamp == timestamp));
+            assert!(packets.last().unwrap().header.marker);
+            timestamp
+        });
+        let elapsed = timestamps.map(|value| value.wrapping_sub(timestamps[0]));
+        assert_eq!(elapsed, [0, 180_000, 182_999, 186_000]);
+    }
 
     #[test]
     fn validates_config_packets() {

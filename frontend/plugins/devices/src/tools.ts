@@ -19,6 +19,7 @@ export function synchronizeDeviceTools(context: HostContext): Dispose {
   if (!ui || !points) return () => {};
   const bindings = new Map<string, { instanceId: string; provider: WorkspaceViewRef }>();
   let sequence = 0, closed = false, updating = false;
+  let lastApplied = '';
   function refresh() {
     if (closed || updating || context.signal.aborted || !ui || !points) return;
     updating = true;
@@ -26,10 +27,15 @@ export function synchronizeDeviceTools(context: HostContext): Dispose {
     try {
       const entries = points.list(DEVICE_TOOLS_POINT).flatMap((entry) => {
         const provider = toolView(entry.data);
-        return entry.state === 'active' && entry.mode === 'append' && provider
-          ? [{ key: JSON.stringify([entry.provider.pluginId, entry.provider.generation, entry.id, provider]), provider }]
+        const data = entry.data;
+        const title = data && typeof data === 'object' && !Array.isArray(data) ? data.title : undefined;
+        return entry.state === 'active' && entry.mode === 'append' && provider && typeof title === 'string'
+          ? [{ key: JSON.stringify([entry.provider.pluginId, entry.provider.generation, entry.id, provider]), provider, title }]
           : [];
       });
+      const plan = JSON.stringify(entries.map(({ key, title }) => [key, title]));
+      if (plan === lastApplied) return;
+      lastApplied = '';
       const previous = new Set([...bindings.values()].map((binding) => binding.instanceId));
       const active = new Set(entries.map((entry) => entry.key));
       const instances = new Set(ui.snapshot().instances.map((instance) => instance.instanceId));
@@ -56,7 +62,7 @@ export function synchronizeDeviceTools(context: HostContext): Dispose {
       if (current) {
         const ordered = entries.flatMap((entry) => {
           const binding = bindings.get(entry.key);
-          return binding ? [binding.instanceId] : [];
+          return binding ? [{ instanceId: binding.instanceId, title: entry.title }] : [];
         });
         const next = deviceToolLayout(current, previous, ordered);
         if (JSON.stringify(next) !== JSON.stringify(current)) ui.writeLayout(DEVICES_WORKSPACE_ID, next);
@@ -66,6 +72,7 @@ export function synchronizeDeviceTools(context: HostContext): Dispose {
         bindings.delete(key);
         ui.close(binding.instanceId);
       }
+      if (current && bindings.size === entries.length) lastApplied = plan;
     } catch (error) {
       for (const [key, binding] of bindings) {
         if (!opened.includes(binding.instanceId)) continue;

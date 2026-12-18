@@ -1,6 +1,6 @@
 # 三个普通插件的真实服务验收
 
-本批写集仅为本目录，当前驱动冻结给主代理执行，不修改生产、前端或根记录。`ordinary-business-smoke.ts` 启动预构建的真实 Rust 宿主和 settings、ai-assistant、tool-supply 三个插件，直接调用 HTTP v2 与 MCP；驱动不调用 Cargo、rustc、旧工程或其他业务。所有文件为 UTF-8。主代理将本批交付及实际结果同步至根 todo.md。
+本批写集仅为本目录，当前驱动冻结给主代理执行，不修改生产、前端或根记录。`ordinary-business-smoke.ts` 启动预构建的真实 Rust 宿主和 settings、ai-assistant、tool-supply 三个插件，直接调用 HTTP v2 与 MCP；驱动不调用 Cargo、rustc、旧工程或其他业务。所有文件为 UTF-8。
 
 ## 主代理构建与运行
 

@@ -2,14 +2,14 @@
   "format_version": 2,
   "host_api_version": 2,
   "id": "ai-assistant",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "AI 测试助手",
   "description": "提供 CLI 单次请求、持续会话、线程查询与关闭及实时输出。通过本机发现、共享复用或声明的官方来源自动准备和绑定 Codex CLI；用户配置授权项目、认证与运行环境等业务输入。",
   "components": [
     {
       "id": "ai-assistant",
       "kind": "server",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "variants": []
     }
   ],

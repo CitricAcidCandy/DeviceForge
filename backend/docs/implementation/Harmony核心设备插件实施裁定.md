@@ -79,6 +79,6 @@ HDC 直接进程使用公开带 lease 的工具入口；插件只确认本次子
 
 ## 交接与写集
 
-本批插件实现写集为 `backend/plugins/harmony-device/` 及本裁定文档；测试助手独占该插件 `tests/` 与 Harmony smoke 夹具。主代理独占 workspace/Cargo.lock、宿主撤除、架构脚本、生成器、根 todo、服务、debug/release 构建和分发验证。未执行 Cargo、格式、服务或真机前，不记录为通过。
+本批插件实现写集为 `backend/plugins/harmony-device/` 及本裁定文档；测试助手独占该插件 `tests/` 与 Harmony smoke 夹具。主代理独占 workspace/Cargo.lock、宿主撤除、架构脚本、生成器、服务、debug/release 构建和分发验证。未执行 Cargo、格式、服务或真机前，不记录为通过。
 
 后续业务批按迁移清单另行冻结，不在本批加入详情/ability、启动/停止、重置、远程连接、设备信息、屏幕控制、降级安装或保留数据卸载。

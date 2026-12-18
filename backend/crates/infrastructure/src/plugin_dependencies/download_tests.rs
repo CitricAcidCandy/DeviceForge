@@ -105,6 +105,34 @@ async fn publish_is_pinned_before_binding_and_only_preparation_reference_is_rele
 }
 
 #[tokio::test]
+async fn official_download_reuses_market_resource_by_digest() {
+    let (_temporary, mut store) = super::super::tests::fixture().await;
+    let bytes = b"verified-tool";
+    let (missing, first) = response("404 Not Found", b"").await;
+    let (available, second) = response("200 OK", bytes).await;
+    let store_mut = Arc::make_mut(&mut store);
+    store_mut.client = client_builder().no_proxy().build().unwrap();
+    store_mut.mirrors = vec![missing.parse().unwrap(), available.parse().unwrap()];
+    let mut definition = super::super::tests::dependency("^1");
+    let mut official = source("https://example.invalid/tool".into(), bytes);
+    official.kind = SourceKind::Official;
+    definition.sources = vec![official];
+    let mut preparation = Preparation::new();
+    store
+        .download_dependency(
+            &definition,
+            &mut preparation,
+            CancellationToken::new(),
+            Instant::now() + Duration::from_secs(10),
+        )
+        .await
+        .unwrap();
+    first.await.unwrap();
+    second.await.unwrap();
+    store.release_preparation(preparation).await;
+}
+
+#[tokio::test]
 async fn cancelled_download_does_not_publish_or_register_references() {
     let (_temporary, store) = super::super::tests::fixture().await;
     let mut definition = super::super::tests::dependency("^1");

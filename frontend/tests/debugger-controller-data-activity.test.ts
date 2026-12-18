@@ -3,7 +3,8 @@ import test from 'node:test';
 import type { ExtensionAccess, HostContext, JsonValue } from '../src/plugin-sdk/index.ts';
 import { createDebuggerController } from '../../examples/browser-debugger/src/controller.ts';
 import { decodeActivity, json, object, text } from '../../examples/browser-debugger/src/protocol.ts';
-import type { Target } from '../../examples/browser-debugger/src/protocol.ts';
+import type { JsonObject, Target } from '../../examples/browser-debugger/src/protocol.ts';
+import { deferred } from './fixtures.ts';
 
 const target: Target = { kind: 'browser', instanceId: 'window', pluginId: 'example', generation: '1', version: '1' };
 const second: Target = { ...target, pluginId: 'second', generation: '2' };
@@ -18,6 +19,7 @@ function fixture(custom?: (value: Request) => JsonValue | undefined | Promise<Js
     catalog: () => ({ components: [], modules: [], commands: [], services: [] }),
     executeCommand: async () => { throw new Error('测试不直接调用公开命令'); },
     async callService(_id, _version, source, signal) {
+      assert.equal(_id, 'host.debugger'); assert.equal(_version, '1');
       const raw = object(source), name = text(raw.name), input = object(raw.input), action = text(raw.action);
       const request = { name, input, signal }; requests.push(request);
       const override = await custom?.(request);
@@ -50,6 +52,261 @@ function fixture(custom?: (value: Request) => JsonValue | undefined | Promise<Js
   const context: Pick<HostContext, 'signal' | 'extensions'> = { signal: lifetime.signal, extensions };
   return { requests, controller: createDebuggerController(context) };
 }
+
+function agentActivity(commandId: string, sequence: number, tool: string, state = 'succeeded', response: JsonValue = null): JsonObject {
+  return { command_id: commandId, sequence, tool, state, steps: [], response };
+}
+function agentPage(items: readonly JsonObject[], selected: Target = target, nextBefore: number | null = null): JsonObject {
+  return { target: dto(selected), items: [...items], next_before: nextBefore, gap: false, retained_only: true };
+}
+
+test('多记录阅读：手选立即确认身份，连续改选后旧详情不能覆盖当前调用', async () => {
+  const rows = [agentActivity('latest', 104, 'invoke'), agentActivity('history-a', 103, 'invoke'),
+    agentActivity('history-b', 102, 'invoke')];
+  const entered = deferred<void>(), pending = deferred<JsonValue | undefined>();
+  const { controller, requests } = fixture(({ name, input }) => {
+    if (name !== 'deviceforge.debug_activity') return undefined;
+    if (input.command_id === 'history-a') { entered.resolve(); return pending.promise; }
+    return agentPage(input.command_id ? rows.filter(item => item.command_id === input.command_id) : rows);
+  });
+  let reading: Promise<void> | undefined;
+  try {
+    await controller.open(); await controller.select(target);
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'latest');
+    reading = controller.selectActivity('history-a');
+    await entered.promise;
+    assert.equal(controller.snapshot().activitySelectedId, 'history-a', '详情等待期间也先确认新选择');
+    assert.equal(controller.snapshot().activityDetailState, 'loading');
+    assert.equal(controller.snapshot().activityDetail, null, '新名称下不能残留另一条旧结果');
+    await controller.selectActivity('history-b');
+    assert.equal(controller.snapshot().activitySelectedId, 'history-b');
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'history-b');
+    pending.resolve(agentPage([agentActivity('history-a', 103, 'invoke', 'failed', { error: { message: '旧调用失败' } })]));
+    await reading;
+    assert.equal(controller.snapshot().activitySelectedId, 'history-b');
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'history-b');
+    assert.equal(controller.snapshot().activityDetailState, 'ready');
+    assert.equal(controller.snapshot().error, null, '过期详情的状态不覆盖当前成功选择');
+    assert.equal(requests.some(request => /debug_(?:invoke|ui_action|data_write|automation_run)$/.test(request.name)), false);
+  } finally {
+    pending.resolve(agentPage([agentActivity('history-a', 103, 'invoke')]));
+    await reading; await controller.dispose();
+  }
+});
+
+test('多记录阅读：固定历史保留当前详情，三条新动作提示后显式跟随最新', async () => {
+  const history = agentActivity('history', 103, 'invoke');
+  let rows = [history, agentActivity('older', 102, 'ui_assert')];
+  const { controller, requests } = fixture(({ name, input }) => {
+    if (name !== 'deviceforge.debug_activity') return undefined;
+    if (input.command_id === 'history') return agentPage([history]);
+    return agentPage(input.command_id ? rows.filter(item => item.command_id === input.command_id) : rows);
+  });
+  try {
+    await controller.open(); await controller.select(target); await controller.selectActivity('history');
+    assert.equal(controller.snapshot().activityFollowing, false);
+    assert.equal(controller.snapshot().activityNewCount, 0);
+    rows = [agentActivity('own-inspect', 107, 'inspect'), agentActivity('new-106', 106, 'invoke'),
+      agentActivity('new-105', 105, 'data_read'), agentActivity('new-104', 104, 'ui_action')];
+    await controller.refreshActivity();
+    assert.equal(controller.snapshot().activitySelectedId, 'history');
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'history');
+    assert.equal(controller.snapshot().activityNewCount, 3, '自身inspect不计作新的业务调试动作');
+    assert.equal(controller.snapshot().activity?.items.some(item => item.commandId === 'history'), true);
+    await controller.refreshActivity();
+    assert.equal(controller.snapshot().activityNewCount, 3, '重复读取同一批动作不能重复计数');
+    await controller.followLatestActivity();
+    assert.equal(controller.snapshot().activityFollowing, true);
+    assert.equal(controller.snapshot().activitySelectedId, 'new-106');
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'new-106');
+    assert.equal(controller.snapshot().activityNewCount, 0);
+    assert.equal(requests.some(request => /debug_(?:invoke|ui_action|data_write|automation_run)$/.test(request.name)), false);
+  } finally { await controller.dispose(); }
+});
+
+test('多记录阅读：分页后刷新不丢已加载记录，换目标清除旧列表与跟随状态', async () => {
+  let newest = [agentActivity('first', 104, 'invoke'), agentActivity('second-row', 103, 'data_read')];
+  const older = agentActivity('older-row', 90, 'ui_assert');
+  const { controller, requests } = fixture(({ name, input }) => {
+    if (name !== 'deviceforge.debug_activity') return undefined;
+    if (input.session_id === 'session-2') return agentPage([agentActivity('other-target', 1, 'inspect')], second);
+    if (input.command_id) return agentPage([...newest, older].filter(item => item.command_id === input.command_id));
+    return input.before === undefined ? agentPage(newest, target, 100) : agentPage([older], target, 80);
+  });
+  try {
+    await controller.open(); await controller.select(target); await controller.refreshActivity(100);
+    await controller.selectActivity('older-row');
+    const detail = controller.snapshot().activityDetail;
+    newest = [agentActivity('newest', 105, 'invoke')];
+    await controller.refreshActivity();
+    assert.deepEqual(controller.snapshot().activity?.items.map(item => item.commandId),
+      ['newest', 'first', 'second-row', 'older-row']);
+    assert.equal(controller.snapshot().activitySelectedId, 'older-row');
+    assert.equal(controller.snapshot().activityDetail?.commandId, detail?.commandId);
+    assert.equal(controller.snapshot().activity?.nextBefore, 80, '已翻到的历史游标不能被最新一页倒退覆盖');
+    await controller.select(second);
+    assert.deepEqual(controller.snapshot().activity?.items.map(item => item.commandId), ['other-target']);
+    assert.equal(controller.snapshot().activitySelectedId, 'other-target');
+    assert.equal(controller.snapshot().activityFollowing, true);
+    assert.equal(controller.snapshot().activityNewCount, 0);
+    assert.equal(requests.some(request => /debug_(?:invoke|ui_action|data_write|automation_run)$/.test(request.name)), false);
+  } finally { await controller.dispose(); }
+});
+
+test('多记录边界：满500条后读取本地之外历史仍有界，保留固定项与分页游标', async () => {
+  const farHistory = agentActivity('far-history', 100, 'invoke', 'failed', { error: { message: '远期调用失败' } });
+  const { controller, requests } = fixture(({ name, input }) => {
+    if (name !== 'deviceforge.debug_activity') return undefined;
+    if (input.command_id === 'far-history') return agentPage([farHistory]);
+    if (input.command_id) {
+      const selected = Number(text(input.command_id).replace('history-', ''));
+      return agentPage([agentActivity(`history-${selected}`, selected, 'invoke')]);
+    }
+    const upper = typeof input.before === 'number' ? input.before : 1001;
+    const items = Array.from({ length: 20 }, (_, index) => {
+      const sequence = upper - index - 1;
+      return agentActivity(`history-${sequence}`, sequence, 'invoke');
+    });
+    return agentPage(items, target, upper - 20);
+  });
+  try {
+    await controller.open(); await controller.select(target);
+    for (let page = 1; page < 25; page++) {
+      const cursor = controller.snapshot().activity?.nextBefore;
+      assert.equal(typeof cursor, 'number');
+      await controller.refreshActivity(cursor ?? undefined);
+    }
+    assert.equal(controller.snapshot().activity?.items.length, 500);
+    const cursor = controller.snapshot().activity?.nextBefore;
+    assert.equal(cursor, 501);
+    await controller.selectActivity('far-history');
+    assert.equal(controller.snapshot().activitySelectedId, 'far-history');
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'far-history');
+    assert.equal(controller.snapshot().activity?.items.length, 500, '手选详情补回列表也必须执行原有界容量');
+    assert.equal(controller.snapshot().activity?.items.some(item => item.commandId === 'far-history'), true);
+    assert.equal(controller.snapshot().activity?.nextBefore, cursor, '补回固定项不能推进或重置原分页游标');
+    assert.equal(controller.snapshot().activityFollowing, false);
+    assert.equal(requests.some(request => /debug_(?:invoke|ui_action|data_write|automation_run)$/.test(request.name)), false);
+  } finally { await controller.dispose(); }
+});
+
+test('Agent活动跟踪：自动选择最新非inspect，继续跟新且仅有inspect时仍显示最新', async () => {
+  let rows = [agentActivity('self-inspect', 30, 'inspect'), agentActivity('agent-action', 29, 'ui_action'),
+    agentActivity('previous-plan', 28, 'automation_run')];
+  const { controller, requests } = fixture(({ name, input }) => name === 'deviceforge.debug_activity'
+    ? agentPage(input.command_id ? rows.filter((item) => item.command_id === input.command_id) : rows) : undefined);
+  try {
+    await controller.open(); await controller.select(target);
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'agent-action');
+    assert.deepEqual(controller.snapshot().activity?.items.map((item) => item.commandId), ['self-inspect', 'agent-action', 'previous-plan']);
+    rows = [agentActivity('new-inspect', 33, 'inspect'), agentActivity('latest-read', 32, 'data_read'), agentActivity('new-write', 31, 'data_write')];
+    await controller.refreshActivity();
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'latest-read');
+    rows = [agentActivity('only-inspect', 35, 'inspect'), agentActivity('older-inspect', 34, 'inspect')];
+    await controller.refreshActivity();
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'only-inspect');
+    await controller.selectActivity('older-inspect');
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'older-inspect');
+    assert.equal(requests.some((request) => /debug_(?:ui_action|invoke|data_write|automation_run)$/.test(request.name)), false);
+  } finally { await controller.dispose(); }
+});
+
+test('Agent活动跟踪：显式历史固定同一命令并更新结果，分页保详情而换目标恢复自动', async () => {
+  let rows = [agentActivity('latest', 30, 'invoke'), agentActivity('history', 20, 'automation_run')];
+  let historical = agentActivity('history', 20, 'automation_run', 'delivered');
+  const { controller, requests } = fixture(({ name, input }) => {
+    if (name !== 'deviceforge.debug_activity') return undefined;
+    const selected = input.session_id === 'session-2' ? second : target;
+    if (input.command_id) return agentPage([input.command_id === 'history' ? historical
+      : rows.find((item) => item.command_id === input.command_id) ?? agentActivity('missing', 0, 'inspect')], selected);
+    if (input.before !== undefined) return agentPage([agentActivity('older', 9, 'ui_assert')], selected);
+    return agentPage(rows, selected, 10);
+  });
+  try {
+    await controller.open(); await controller.select(target); await controller.selectActivity('history');
+    rows = [agentActivity('fresh', 40, 'data_write')];
+    historical = agentActivity('history', 20, 'automation_run', 'failed', { status: 'failed', steps: [] });
+    await controller.refreshActivity();
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'history');
+    assert.equal(controller.snapshot().activityDetail?.state, 'failed');
+    assert.equal(controller.snapshot().activity?.items.some((item) => item.commandId === 'fresh'), true);
+    assert.equal(requests.filter((request) => request.name === 'deviceforge.debug_activity').at(-1)?.input.command_id, 'history');
+    const detail = controller.snapshot().activityDetail;
+    const detailsBefore = requests.filter((request) => request.name === 'deviceforge.debug_activity' && request.input.command_id).length;
+    await controller.refreshActivity(10);
+    assert.equal(controller.snapshot().activityDetail, detail);
+    assert.deepEqual(controller.snapshot().activity?.items.map((item) => item.commandId), ['fresh', 'latest', 'history', 'older']);
+    assert.equal(requests.filter((request) => request.name === 'deviceforge.debug_activity' && request.input.command_id).length, detailsBefore);
+    await controller.select(second);
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'fresh');
+    assert.equal(controller.snapshot().target?.pluginId, 'second');
+  } finally { await controller.dispose(); }
+});
+
+test('Agent活动跟踪：详情选择失败不固定失败ID，也不丢失已有显式历史选择', async () => {
+  let rows = [agentActivity('first', 10, 'ui_action')];
+  const historical = agentActivity('history', 5, 'automation_run');
+  const { controller } = fixture(({ name, input }) => {
+    if (name !== 'deviceforge.debug_activity') return undefined;
+    if (input.command_id === 'missing') return agentPage([]);
+    if (input.command_id === 'history') return agentPage([historical]);
+    return agentPage(input.command_id ? rows.filter((item) => item.command_id === input.command_id) : rows);
+  });
+  try {
+    await controller.open(); await controller.select(target); await controller.selectActivity('missing');
+    assert.match(controller.snapshot().error?.message ?? '', /找不到/);
+    rows = [agentActivity('second-call', 20, 'invoke')];
+    await controller.refreshActivity();
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'second-call');
+    await controller.selectActivity('history'); await controller.selectActivity('missing');
+    assert.match(controller.snapshot().error?.message ?? '', /找不到/);
+    rows = [agentActivity('third-call', 30, 'data_write')];
+    await controller.refreshActivity();
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'history');
+  } finally { await controller.dispose(); }
+});
+
+test('Agent活动跟踪：详情未返回先发布最新列表，失败保列表且仅同命令能留旧详情', async () => {
+  let rows = [agentActivity('old-command', 10, 'invoke')];
+  let detailFailure = false;
+  const entered = deferred<void>(), pending = deferred<JsonValue | undefined>();
+  const { controller } = fixture(({ name, input }) => {
+    if (name !== 'deviceforge.debug_activity') return undefined;
+    if (input.command_id === 'new-command') { entered.resolve(); return pending.promise; }
+    if (input.command_id && detailFailure) throw new Error('所选详情暂不可读取');
+    return agentPage(input.command_id ? rows.filter((item) => item.command_id === input.command_id) : rows);
+  });
+  try {
+    await controller.open(); await controller.select(target);
+    const oldDetail = controller.snapshot().activityDetail;
+    assert.equal(oldDetail?.commandId, 'old-command');
+    detailFailure = true;
+    await controller.refreshActivity();
+    assert.equal(controller.snapshot().activityDetail, oldDetail);
+    assert.match(controller.snapshot().error?.message ?? '', /详情暂不可读取/);
+    rows = [agentActivity('new-command', 20, 'data_write')];
+    const refreshing = controller.refreshActivity();
+    await entered.promise;
+    try {
+      assert.deepEqual(controller.snapshot().activity?.items.map((item) => item.commandId), ['new-command', 'old-command']);
+      assert.equal(controller.snapshot().activityDetail, null);
+    } finally { pending.reject(new Error('最新详情暂不可读取')); await refreshing; }
+    assert.deepEqual(controller.snapshot().activity?.items.map((item) => item.commandId), ['new-command', 'old-command']);
+    assert.match(controller.snapshot().error?.message ?? '', /最新详情暂不可读取/);
+    assert.equal(controller.snapshot().activityDetail, null);
+  } finally { pending.resolve(undefined); await controller.dispose(); }
+  const initial = fixture(({ name, input }) => {
+    if (name !== 'deviceforge.debug_activity') return undefined;
+    if (input.command_id) throw new Error('首次详情暂不可读取');
+    return agentPage([agentActivity('first-list', 50, 'invoke')]);
+  });
+  try {
+    await initial.controller.open(); await initial.controller.select(target);
+    assert.deepEqual(initial.controller.snapshot().activity?.items.map((item) => item.commandId), ['first-list']);
+    assert.equal(initial.controller.snapshot().activityDetail, null);
+    assert.match(initial.controller.snapshot().error?.message ?? '', /首次详情暂不可读取/);
+  } finally { await initial.controller.dispose(); }
+});
 
 test('活动分页按观察会话顶层传参数并读取最新详情，label与状态独立', async () => {
   const { controller, requests } = fixture(({ name, input }) => name === 'deviceforge.debug_activity' ? {

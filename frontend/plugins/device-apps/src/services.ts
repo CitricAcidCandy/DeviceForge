@@ -56,7 +56,7 @@ export function createDeviceAppsServices(context: HostContext, target: DeviceRef
     snapshot,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     select() { throw new ApiError('protocol', 'device_apps_selection_owned',
-      '设备应用实例只消费工作区目标，请在设备目录选择设备'); },
+      '请先在设备工作台选择设备'); },
     refreshProviders: (current) => admitted(current, (next) => source.refreshProviders(next)),
     refreshDirectories: (current) => admitted(current, (next) => source.refreshDirectories(next)),
     refreshProvider: (id, generation, current) => admitted(current, (next) =>

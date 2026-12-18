@@ -5,7 +5,7 @@ import { pack } from 'it-tar';
 import { hash, inside, object } from './workspace-release-inputs.ts';
 
 const publicFiles = [
-  'component.mjs', 'configuration.mjs', 'contract.mjs', 'dependencies.mjs',
+  'component.mjs', 'configuration.mjs', 'contract.mjs', 'contributions.mjs', 'dependencies.mjs',
   'encoding.mjs', 'index.d.ts', 'index.mjs', 'manifest.mjs', 'market.mjs',
   'package.json', 'README.md', 'versions.mjs',
 ] as const;

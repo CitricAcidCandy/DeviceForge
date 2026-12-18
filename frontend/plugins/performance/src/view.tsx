@@ -1,22 +1,13 @@
 import { hostUi } from '@deviceforge/plugin-sdk';
-import { useEffect, useId, useRef, useState } from 'react';
-import { Activity, Cpu, History, Image, ListTree, MemoryStick, Play, Smartphone } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Activity, Cpu, History, Image, MemoryStick, Play, Smartphone } from 'lucide-react';
 const { Button } = hostUi();
 const { Checkbox } = hostUi();
 const { Label } = hostUi();
-import { SelectField } from '@deviceforge/business-kit/select-field';
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger,
 } from '@deviceforge/business-kit/sheet';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@deviceforge/business-kit/dialog';
 import type { HostContext } from '@deviceforge/plugin-sdk';
 import { createPerformanceServices } from './services.ts';
 import {
@@ -30,19 +21,12 @@ import type {
   ProfileReference,
   ProfileResult,
 } from './android-profile/index.ts';
-import {
-  appIdentifierInput,
-  capabilityGate,
-  decodeDeviceBusinessResult,
-  deviceAction,
-  deviceKey,
-  executeDeviceTask,
-} from '@deviceforge/business-kit/device';
+import { deviceKey } from '@deviceforge/business-kit/device';
 import type { PerformanceReading, PerformanceSession } from './performance/index.ts';
 import { PerformanceJobFailure, PerformanceWaitFailure } from './performance/index.ts';
 import type { PublishedResult } from '@deviceforge/business-kit/jobs';
 import type { DeviceSnapshot } from '@deviceforge/plugin-sdk';
-const { EmptyState, Field, JsonResult } = hostUi();
+const { Field, JsonResult } = hostUi();
 import { OperationNotice, useOperationAvailable } from '@deviceforge/business-kit/react';
 import { ActionFeedback, ErrorNotice } from '@deviceforge/business-kit/react';
 import { useAction, useSnapshot } from '@deviceforge/business-kit/react';
@@ -54,7 +38,7 @@ import { usePerformancePolling } from './hooks/usePerformancePolling.ts';
 import { useLiveFrames } from './hooks/useLiveFrames.ts';
 import { associateLiveFrames } from './models/live-frames.ts';
 import { LiveFramePreview } from './components/LiveFramePreview/index.tsx';
-import { CollectionField } from './collection-field.tsx';
+import { CollectDialog } from './collect-dialog.tsx';
 
 const stateLabel: Record<PerformanceSession['state'], string> = {
   running: '运行中',
@@ -64,22 +48,6 @@ const stateLabel: Record<PerformanceSession['state'], string> = {
   failed: '失败',
   interrupted: '已中断',
 };
-
-// 读数一律按"有值就报、没值就留空"，不用 0 或占位数字冒充观测。
-function readout(value: number | null | undefined, unit: string, digits = 0): string {
-  if (value == null || !Number.isFinite(value)) return '—';
-  return `${digits > 0 ? value.toFixed(digits) : Math.round(value)} ${unit}`;
-}
-
-function kibToGb(value: number | null | undefined): string {
-  if (value == null) return '—';
-  return `${(value / 1024 / 1024).toFixed(2)} GB`;
-}
-
-function peak(points: readonly number[]): number | null {
-  if (!points.length) return null;
-  return points.reduce((left, right) => (right > left ? right : left), points[0] ?? 0);
-}
 
 function useFrameUrls(frames: readonly OpenedProfileFrame[] | undefined): ReadonlyMap<string, string> {
   const [urls, setUrls] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -153,40 +121,21 @@ function readingSamples(
   return { samples, span: last ? (last.captured_at - origin) / 1000 : 0 };
 }
 
-function useSelectedSample(count: number): [number, (index: number) => void, () => void, boolean] {
-  const [selected, setSelected] = useState(0);
-  const [following, setFollowing] = useState(true);
-  const follows = useRef(true);
-  const previous = useRef(count);
+function useSelectedSample(samples: readonly BoardSample[], owner: string | OpenedProfileArchive | null) {
+  const [lock, setLock] = useState<{ owner: typeof owner; id: string } | null>(null);
+  const index = lock && lock.owner === owner ? samples.findIndex((sample) => sample.id === lock.id) : -1;
   useEffect(() => {
-    if (previous.current !== count) {
-      const reset = count < previous.current;
-      previous.current = count;
-      if (reset) { follows.current = true; setFollowing(true); }
-      if (reset || follows.current) setSelected(count > 0 ? count - 1 : 0);
-    }
-  }, [count]);
-  return [
-    Math.min(selected, Math.max(count - 1, 0)),
-    (index) => { follows.current = false; setFollowing(false); setSelected(index); },
-    () => { follows.current = true; setFollowing(true); setSelected(Math.max(count - 1, 0)); },
-    following,
-  ];
-}
-
-function deviceOptions(devices: DeviceSnapshot) {
-  return devices.directories.flatMap((directory) =>
-    directory.devices
-      .filter((device) => device.state === 'online')
-      .map((device) => ({
-        value: deviceKey({
-          providerId: directory.provider.id,
-          generation: directory.provider.generation,
-          localId: device.reference.localId,
-        }),
-        label: `${device.model ?? device.reference.localId} · ${device.reference.localId}`,
-      })),
-  );
+    if (lock && index < 0) setLock(null);
+  }, [lock, index]);
+  return {
+    selected: index < 0 ? Math.max(0, samples.length - 1) : index,
+    following: index < 0,
+    follow: () => setLock(null),
+    onSelect(position: number) {
+      const sample = samples[position];
+      if (sample) setLock({ owner, id: sample.id });
+    },
+  };
 }
 
 function SessionDrawer({
@@ -314,186 +263,64 @@ function SessionDrawer({
   );
 }
 
-function CollectDialog({
-  devices,
-  services,
-  packageId,
-  onPackage,
-  open,
-  onOpenChange,
-  onStarted,
-}: {
-  devices: DeviceSnapshot;
-  services: PerformanceServices;
-  packageId: string;
-  onPackage: (value: string) => void;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onStarted: (id: string) => void;
-}) {
-  const operations = useSnapshot(services.operations);
-  const action = useAction();
-  const launcher = useAction();
-  const [duration, setDuration] = useState('60');
-  const [interval, setInterval] = useState('1000');
-  const [launchApp, setLaunchApp] = useState(true);
-  const launchId = useId();
-  const reference = devices.selection;
-  const ready = !!reference && packageId.trim().length > 0 &&
-    Number.isInteger(Number(interval)) && Number(interval) >= 50 && Number(interval) <= 60000 &&
-    Number.isInteger(Number(duration)) && Number(duration) >= 1 && Number(duration) <= 3600;
-  const launchGate =
-    reference === null
-      ? null
-      : capabilityGate(devices, operations.result?.data ?? [], 'app.start', null, reference);
-  const busy = action.pending || launcher.pending;
-  const submit = () =>
-    void action.run(async (signal) => {
-      const selectedDevice = devices.selected;
-      if (!selectedDevice || !reference) throw new Error('尚未选择设备');
-      if (launchApp) {
-        if (!launchGate) throw new Error('当前设备不支持启动应用');
-        await executeDeviceTask(
-          services,
-          'app.start',
-          deviceAction(reference, launchGate, appIdentifierInput(launchGate, packageId)),
-          signal,
-          decodeDeviceBusinessResult,
-        );
-        if (signal.aborted) return null;
-      }
-      const result = await services.performance.start(
-        {
-          target: { device_id: reference.localId, package: packageId },
-          interval_ms: Number(interval),
-          duration_secs: Number(duration),
-        },
-        signal,
-      );
-      if (!signal.aborted) {
-        onOpenChange(false);
-        onStarted(result.data.id);
-      }
-      return result;
-    });
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] min-w-0 overflow-y-auto sm:max-w-[480px]">
-        <DialogHeader>
-          <DialogTitle>开始采集</DialogTitle>
-          <DialogDescription>选择设备与应用，采集期间可随时暂停或终止。</DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col gap-3 py-1">
-          <SelectField
-            label="设备"
-            value={reference ? deviceKey(reference) : undefined}
-            placeholder="选择在线设备"
-            options={deviceOptions(devices)}
-            onValueChange={(value) => {
-              const parsed: unknown = JSON.parse(value);
-              if (!Array.isArray(parsed) || parsed.length !== 3 ||
-                  !parsed.every((part: unknown) => typeof part === 'string')) return;
-              const [providerId, generation, localId] = parsed;
-              if (providerId && generation && localId)
-                void services.devices.select({ providerId, generation, localId });
-            }}
-          />
-          <div className="my-4 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] items-start gap-x-6 gap-y-4">
-            <CollectionField
-              label="应用包名"
-              value={packageId}
-              onChange={onPackage}
-              placeholder="com.forge.arena"
-            />
-            <CollectionField label="时长（秒）" type="number" min={1} max={3600} value={duration} onChange={setDuration} />
-            <CollectionField label="间隔（毫秒）" type="number" min={50} max={60000} value={interval} onChange={setInterval} />
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Checkbox
-              id={launchId}
-              checked={launchApp}
-              onCheckedChange={(value) => setLaunchApp(value === true)}
-            />
-            <Label htmlFor={launchId}>先启动应用</Label>
-            {launchApp && !launchGate?.capability && (
-              <span className="text-[12px] text-[color:var(--warning)]">
-                {launchGate?.reason ?? '当前设备不支持启动应用'}
-              </span>
-            )}
-          </div>
-          <p className="text-[12px] text-[color:var(--text-faint)]">
-            最低 50 ms；串行采样，实际点间距还包含设备读取耗时，不保证 20 Hz。画面另按低频采集。
-          </p>
-          <ActionFeedback {...launcher} />
-        </div>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button variant="ghost" size="sm" disabled={busy}>
-              取消
-            </Button>
-          </DialogClose>
-          <Button size="sm" disabled={!ready || busy} onClick={submit}>
-            开始采集
-          </Button>
-        </DialogFooter>
-        <ActionFeedback {...action} />
-      </DialogContent>
-    </Dialog>
-  );
+function SamplingMark() {
+  return <div aria-hidden="true" className="mb-6 flex h-26 w-full max-w-[284px] items-center justify-center gap-2">
+    {[14, 30, 50, 22, 42, 62, 32, 44, 20, 60, 36, 46, 22, 14].map((height, index) => (
+      <span key={index} style={{ height }} className={`w-2.5 rounded-full ${index === 4 || index === 9 ? 'bg-studio-lime' : 'bg-studio-selected'}`} />
+    ))}
+    <span className="absolute flex h-25 w-20 items-center justify-center rounded-[22px] bg-studio-black text-studio-lime shadow-lg ring-4 ring-card">
+      <Activity className="size-12" strokeWidth={1.8} />
+      <span className="absolute bottom-2.5 h-[3px] w-5 rounded-full bg-studio-white" />
+    </span>
+  </div>;
 }
 
-function CaptureEmptyState({
-  deviceName,
-  disabled,
-  onStart,
-  onHistory,
-}: {
-  deviceName: string;
+function CaptureEmptyState({ deviceName, disabled, onStart, onHistory }: {
+  deviceName: string | undefined;
   disabled: boolean;
   onStart: () => void;
   onHistory: () => void;
 }) {
   return (
-    <div className="flex flex-1 items-center justify-center py-2">
-      <section aria-label="采集准备" className="flex w-full max-w-[600px] flex-col rounded-xl border border-[color:var(--hairline)] bg-[color:var(--card)] px-5 @lg/performance:px-8">
-        <div className="flex items-center justify-center py-9">
-          <div className="flex w-full flex-col items-center gap-7 @lg/performance:flex-row @lg/performance:gap-8">
-          <div aria-hidden="true" className="relative flex h-40 w-32 shrink-0 items-center justify-center rounded-2xl border border-[color:var(--hairline)] bg-[color:var(--surface-sunken)]">
-            <div className="flex h-30 w-23 items-center justify-center rounded-lg border border-[color:var(--hairline)] bg-[color:var(--card)]">
-              <Activity className="size-12 text-[color:var(--primary)]" strokeWidth={1.4} />
-            </div>
-            <span className="absolute right-[-10px] bottom-4 flex size-9 items-center justify-center rounded-full border-4 border-[color:var(--card)] bg-[color:var(--accent)] text-[color:var(--primary)]">
-              <Smartphone className="size-4" />
-            </span>
-          </div>
-          <div className="flex min-w-0 flex-col items-center text-center @lg/performance:items-start @lg/performance:text-left">
-            <h2 className="text-[22px] font-semibold text-[color:var(--text-strong)]">开始性能采集</h2>
-            <p className="mt-3 max-w-full truncate text-[14px] text-[color:var(--text-muted)]" title={deviceName}>{deviceName}</p>
-            <div className="mt-8 flex flex-wrap justify-center gap-2 @lg/performance:justify-start">
-              <Button disabled={disabled} onClick={onStart}><Play className="size-4" aria-hidden />开始采集</Button>
-              <Button variant="ghost" onClick={onHistory}><History className="size-4" aria-hidden />查看已有会话</Button>
-            </div>
-          </div>
-        </div>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-t border-[color:var(--hairline)] py-4 text-[12px] text-[color:var(--text-faint)]">
-          <span className="mr-auto">采集指标</span>
-          <span className="flex items-center gap-2"><Activity className="size-4 text-[color:var(--primary)]" aria-hidden />帧率</span>
-          <span className="flex items-center gap-2"><Cpu className="size-4 text-[color:var(--info)]" aria-hidden />CPU</span>
-          <span className="flex items-center gap-2"><MemoryStick className="size-4 text-[color:var(--primary)]" aria-hidden />PSS / RSS</span>
-          <span className="flex items-center gap-2"><Image className="size-4" aria-hidden />采样画面 · 可选</span>
-        </div>
-      </section>
-    </div>
+    <section aria-label="采集准备" className="m-auto flex w-full max-w-[600px] flex-col items-center px-3 py-6 text-center @lg/performance:px-8">
+      <SamplingMark />
+      <h2 className="text-2xl font-semibold tracking-tight text-ink">开始性能采集</h2>
+      {deviceName && <p className="mt-2 max-w-full truncate text-sm font-medium" title={deviceName}>{deviceName}</p>}
+      <div className="mt-4 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[13px] text-muted-foreground">
+        <span className="flex items-center gap-1.5"><Activity className="size-4" aria-hidden />帧率</span>
+        <span className="flex items-center gap-1.5"><Cpu className="size-4" aria-hidden />CPU</span>
+        <span className="flex items-center gap-1.5"><MemoryStick className="size-4" aria-hidden />PSS / RSS</span>
+        <span className="flex items-center gap-1.5"><Image className="size-4" aria-hidden />采样画面 · 可选</span>
+      </div>
+      <div className="mt-7 flex flex-col items-center gap-2 @lg/performance:flex-row @lg/performance:gap-3">
+        <Button className="h-11 min-w-36 rounded-xl bg-studio-black text-studio-white hover:bg-studio-black/90" disabled={disabled} onClick={onStart}>
+          <Play className="size-4 fill-studio-lime text-studio-lime" aria-hidden />开始采集
+        </Button>
+        <Button className="h-11 rounded-xl" variant="ghost" onClick={onHistory}><History className="size-4" aria-hidden />查看已有会话</Button>
+      </div>
+    </section>
   );
 }
 
+function ArchiveEmptyState({ onChoose }: { onChoose: () => void }) {
+  return <div className="m-auto flex flex-col items-center py-6 text-center">
+    <SamplingMark />
+    <h2 className="text-xl font-semibold text-ink">选择录制目标</h2>
+    <p className="mt-2 mb-5 text-sm text-muted-foreground">选择 Android 设备上的应用，录制画面、指标与调用栈。</p>
+    <Button className="h-11 rounded-xl bg-studio-black px-5 text-studio-white hover:bg-studio-black/90" onClick={onChoose}>
+      <Smartphone className="size-4 text-studio-lime" aria-hidden />选择设备和应用
+    </Button>
+  </div>;
+}
+
 function PerformanceSessionPanel({
+  modes,
   services,
   devices,
   packageId,
   onPackage,
 }: {
+  modes: ReactNode;
   services: PerformanceServices;
   devices: DeviceSnapshot;
   packageId: string;
@@ -530,36 +357,20 @@ function PerformanceSessionPanel({
     sourceDevice.local_id === devices.selection.localId;
   const running = session?.state === 'running';
   const paused = session?.state === 'paused';
-  // 状态色只给状态本身，包名、进度、点数据保持中性灰。
   const stateTone = running
-    ? 'text-[color:var(--success)]'
+    ? 'text-primary'
     : paused
-      ? 'text-[color:var(--warning)]'
-      : 'text-[color:var(--text-faint)]';
+      ? 'text-warning'
+      : session?.state === 'failed' ? 'text-destructive' : 'text-muted-foreground';
   const waitJob =
     action.error instanceof PerformanceWaitFailure || action.error instanceof PerformanceJobFailure
       ? action.error.job.id
       : null;
   const readings = snapshot.readings;
-  const frameLinks = associateLiveFrames(readings, liveFrames.frames);
-  const tracks = readingSamples(readings, frameLinks);
-  const [selected, onSelect, followLatest, following] = useSelectedSample(tracks.samples.length);
+  const tracks = useMemo(() => readingSamples(readings, associateLiveFrames(readings, liveFrames.frames)),
+    [readings, liveFrames.frames]);
+  const { selected, onSelect, follow, following } = useSelectedSample(tracks.samples, snapshot.selection);
   const latest = readings.at(-1);
-  const fpsPoints = readings.flatMap((reading) => (reading.fps == null ? [] : [reading.fps]));
-  const fpsPeak = peak(fpsPoints);
-  const fpsAverage = fpsPoints.length
-    ? fpsPoints.reduce((left, right) => left + right, 0) / fpsPoints.length
-    : null;
-  const fpsLow = fpsPoints.length
-    ? fpsPoints.reduce((left, right) => (right < left ? right : left), fpsPoints[0] ?? 0)
-    : null;
-  const elapsed = tracks.span;
-  const targetDuration = session
-    ? session.request.duration_secs
-    : readings.length > 0
-      ? elapsed
-      : 0;
-  const progress = targetDuration > 0 ? Math.min(100, (elapsed / targetDuration) * 100) : 0;
 
   async function readSession(id: string, signal: AbortSignal) {
     return performance.snapshot().selection === id
@@ -580,86 +391,13 @@ function PerformanceSessionPanel({
     return result;
   }
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      {/* 一行工具条：左边只读状态，右边动作按主次收成一组，换行也不会散开。 */}
-      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
-          {session ? (
-            <>
-              <span className="flex min-w-0 items-center gap-x-2.5 font-mono text-[12px]">
-                <span className="flex shrink-0 items-center gap-1.5">
-                  <span className={stateTone} aria-hidden>
-                    ●
-                  </span>
-                  <span className={stateTone}>{stateLabel[session.state]}</span>
-                </span>
-                <span className="truncate text-[color:var(--text-muted)]">
-                  {session.request.target.package}
-                </span>
-                <span className="shrink-0 tabular-nums text-[color:var(--text-muted)]">
-                  {elapsed.toFixed(0)}s / {targetDuration}s
-                </span>
-                <span className="shrink-0 tabular-nums text-[color:var(--text-faint)]">
-                  {readings.length} 点
-                </span>
-              </span>
-              <div
-                className="h-[3px] w-28 overflow-hidden rounded-full bg-[color:var(--surface-sunken)]"
-                role="progressbar"
-                aria-label="采集进度"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(progress)}
-              >
-                <div
-                  className="h-full rounded-full bg-[color:var(--primary)]"
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
-            </>
-          ) : (
-            <span className="flex items-center gap-2 text-[13px] text-[color:var(--text-faint)]">
-              <span
-                className="size-1.5 rounded-full bg-[color:var(--hairline-strong)]"
-                aria-hidden
-              />
-              尚未开始采集
-            </span>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {session && (
-            <>
-              <div className="mr-2 flex items-center gap-2 text-[12px] text-[color:var(--text-muted)]">
-                <Checkbox
-                  id={captureId}
-                  checked={captureFrames}
-                  disabled={!liveFrames.available || !(running || paused)}
-                  onCheckedChange={(value) => setCaptureFrames(value === true)}
-                />
-                <Label htmlFor={captureId}>采样画面</Label>
-                <span className="font-mono tabular-nums" aria-label="画面数量">
-                  {liveFrames.frames.length}/20
-                </span>
-              </div>
-              <Button size="sm" variant="ghost" aria-pressed={following} onClick={followLatest}>
-                跟随最新
-              </Button>
-              <LiveFramePreview
-                url={tracks.samples[selected]?.frameUrl ?? null}
-                note={tracks.samples[selected]?.frameNote ?? null}
-              />
-            </>
-          )}
+  const historySheet = (
           <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
             <SheetTrigger asChild>
               <Button
                 size="sm"
-                variant="outline"
-                className="gap-1.5 rounded-[4px] bg-[color:var(--card)]"
+                variant="ghost"
               >
-                <ListTree className="size-3.5" aria-hidden />
                 会话与明细
               </Button>
             </SheetTrigger>
@@ -690,69 +428,42 @@ function PerformanceSessionPanel({
               </div>
             </SheetContent>
           </Sheet>
-          {session && (
-            <>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!pauseAvailable || !running || action.pending}
-                onClick={() => void action.run((signal) => performance.pause(session.id, signal))}
-              >
-                暂停
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={
-                  !resumeAvailable ||
-                  !paused ||
-                  !sameSource ||
-                  !snapshot.liveAvailable ||
-                  snapshot.needsReconcile ||
-                  action.pending
-                }
-                onClick={() => void action.run((signal) => performance.resume(session.id, signal))}
-              >
-                继续
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="text-[color:var(--destructive)] hover:bg-[color:var(--destructive)]/10 hover:text-[color:var(--destructive)]"
-                disabled={!stopAvailable || !(running || paused) || action.pending}
-                onClick={() => void action.run((signal) => performance.stop(session.id, signal))}
-              >
-                终止
-              </Button>
-            </>
-          )}
-          {session && (
-            <>
-              <span className="mx-1 h-5 w-px shrink-0 bg-[color:var(--hairline-strong)]" aria-hidden />
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!startAvailable || action.pending}
-                onClick={() => setOpen(true)}
-              >
-                重新采集
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-      {captureFrames && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[12px] text-[color:var(--text-muted)]">
-          <span>设备截图每次完成后间隔 3 秒，最多 20 张或 32 MiB；会增加采集开销。</span>
-          <span>按服务端产物时间近邻关联，非精确逐帧；画面只保留在本页，原产物留在任务记录。</span>
-          {liveFrames.pending && <span role="status">正在读取画面</span>}
-          {liveFrames.limit && <span role="status">{liveFrames.limit}</span>}
-          {!liveFrames.available && <span>{liveFrames.unavailableReason}</span>}
-          {liveFrames.error !== null && running && liveFrames.available && !liveFrames.limit && (
-            <Button size="sm" variant="ghost" onClick={liveFrames.retry}>重试画面读取</Button>
-          )}
-        </div>
-      )}
+  );
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <header className="mb-2 flex min-h-[59px] shrink-0 flex-wrap items-center gap-x-6 gap-y-2 text-studio-action @min-[940px]/performance:gap-x-16">
+        {modes}
+        {session && (
+          <>
+            <div className="flex min-w-0 flex-1 items-center gap-4 @min-[940px]/performance:gap-7 @max-[940px]/performance:order-last @max-[940px]/performance:basis-full @max-[480px]/performance:flex-wrap">
+              <span className={`flex shrink-0 items-center gap-2 ${stateTone}`}>
+                <span aria-hidden className="size-3 rounded-full bg-current" />{running ? '采样中' : stateLabel[session.state]}
+              </span>
+              <span className="truncate font-mono text-studio-note text-ink @min-[940px]/performance:text-studio-action" title={session.request.target.package}>
+                {session.request.target.package}
+              </span>
+              <span className="shrink-0 tabular-nums text-muted-foreground" aria-label="采集进度">
+                {Number(tracks.span.toFixed(3))} s / {session.request.duration_secs} s　·　{readings.length} 点
+              </span>
+            </div>
+            <div className="ml-auto flex flex-wrap items-center gap-2 @min-[940px]/performance:gap-3">
+              {running && <Button className="h-10 min-w-[86px] rounded-lg bg-studio-action-soft text-studio-action-ink hover:bg-studio-action-soft/80" disabled={!pauseAvailable || action.pending}
+                onClick={() => void action.run((signal) => performance.pause(session.id, signal))}>暂停</Button>}
+              {paused && <Button className="h-10 min-w-[86px] rounded-lg bg-studio-action-soft text-studio-action-ink hover:bg-studio-action-soft/80"
+                disabled={!resumeAvailable || !sameSource || !snapshot.liveAvailable || snapshot.needsReconcile || action.pending}
+                onClick={() => void action.run((signal) => performance.resume(session.id, signal))}>继续</Button>}
+              {(running || paused) && <>
+                <Button variant="ghost" className="h-10 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  disabled={!stopAvailable || action.pending}
+                  onClick={() => void action.run((signal) => performance.stop(session.id, signal))}>终止</Button>
+                <span className="h-5 w-px bg-hairline-strong" aria-hidden />
+              </>}
+              <Button variant="ghost" className="h-10 px-2" disabled={!startAvailable || action.pending} onClick={() => setOpen(true)}>重新采集</Button>
+            </div>
+          </>
+        )}
+      </header>
+      {paused && !sameSource && <p className="text-studio-note text-warning">请切回原采集设备后继续。</p>}
       <CollectDialog
         devices={devices}
         services={services}
@@ -766,9 +477,11 @@ function PerformanceSessionPanel({
           void action.run((signal) => readSession(id, signal), { success: null });
         }}
       />
-      {!session && tracks.samples.length === 0 ? (
+      {!session && snapshot.pending ? (
+        <p role="status" className="py-8 text-center text-studio-action text-muted-foreground">正在读取会话</p>
+      ) : !session ? (
         <CaptureEmptyState
-          deviceName={devices.selected?.model ?? devices.selection?.localId ?? '选择设备后开始'}
+          deviceName={devices.selected?.model ?? devices.selection?.localId}
           disabled={!startAvailable || action.pending}
           onStart={() => setOpen(true)}
           onHistory={() => {
@@ -782,23 +495,31 @@ function PerformanceSessionPanel({
           span={tracks.span}
           selected={selected}
           onSelect={onSelect}
+          session={{ running, following, follow }}
           frameNote={captureFrames ? '等待设备截图与指标近邻关联' : '未开启采样画面'}
           stackNote="无栈样本"
         />
       )}
-      {readings.length > 0 && (
-        <>
-          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[13px] text-[color:var(--text-muted)]">
-            <span>
-              帧率 峰 {fpsPeak == null ? '—' : Math.round(fpsPeak)} · 均{' '}
-              {fpsAverage == null ? '—' : Math.round(fpsAverage)} · 低{' '}
-              {fpsLow == null ? '—' : Math.round(fpsLow)}
-            </span>
-            <span>
-              CPU {readout(latest?.cpu_share_percent, '%')} · PSS {kibToGb(latest?.pss_kib)} · RSS{' '}
-              {kibToGb(latest?.rss_kib)}
-            </span>
-            <div className="flex-1" />
+      <footer className="flex min-h-[60px] shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-hairline text-studio-action @min-[940px]/performance:min-h-16">
+        {session && (
+          <>
+            <div className="flex items-center gap-2" title={liveFrames.unavailableReason ?? undefined}>
+              <Checkbox id={captureId} checked={captureFrames} disabled={!liveFrames.available || !(running || paused)}
+                onCheckedChange={(value) => setCaptureFrames(value === true)} />
+              <Label htmlFor={captureId}>采样画面</Label>
+              {(captureFrames || liveFrames.frames.length > 0) && (
+                <span className="font-mono tabular-nums" aria-label="画面数量">{liveFrames.frames.length}/20</span>
+              )}
+            </div>
+            {(captureFrames || liveFrames.frames.length > 0) && (
+              <LiveFramePreview url={tracks.samples[selected]?.frameUrl ?? null} note={tracks.samples[selected]?.frameNote ?? null} />
+            )}
+            <span className="text-studio-note text-muted-foreground @min-[940px]/performance:ml-8">调用栈　/　无栈样本</span>
+          </>
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-x-4">
+          {historySheet}
+          {session && <>
             <Button
               size="sm"
               variant="ghost"
@@ -814,7 +535,7 @@ function PerformanceSessionPanel({
               onClick={() =>
                 void action.run((signal) =>
                   performance.samples(
-                    session?.id ?? '',
+                    session.id,
                     { after: snapshot.nextAfter, limit: 100 },
                     signal,
                   ),
@@ -823,8 +544,20 @@ function PerformanceSessionPanel({
             >
               追加样本
             </Button>
-          </div>
-        </>
+          </>}
+        </div>
+      </footer>
+      {captureFrames && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-studio-meta text-muted-foreground">
+          <span>设备截图每次完成后间隔 3 秒，最多 20 张或 32 MiB；会增加采集开销。</span>
+          <span>按服务端产物时间近邻关联，非精确逐帧；画面只保留在本页，原产物留在任务记录。</span>
+          {liveFrames.pending && <span role="status">正在读取画面</span>}
+          {liveFrames.limit && <span role="status">{liveFrames.limit}</span>}
+          {!liveFrames.available && <span>{liveFrames.unavailableReason}</span>}
+          {liveFrames.error !== null && running && liveFrames.available && !liveFrames.limit && (
+            <Button size="sm" variant="ghost" onClick={liveFrames.retry}>重试画面读取</Button>
+          )}
+        </div>
       )}
       {!snapshot.liveAvailable && (
         <p className="px-1 text-[12px] text-[color:var(--warning)]">
@@ -852,12 +585,14 @@ function PerformanceSessionPanel({
 }
 
 function RootProfilePanel({
+  onChoose,
   services,
   reference,
   packageId,
 }: {
   services: PerformanceServices;
   reference: ProfileReference;
+  onChoose: () => void;
   packageId: string;
 }) {
   const resources = useRef<{ profile: AndroidProfile; lifetime: AbortController } | null>(null);
@@ -884,7 +619,7 @@ function RootProfilePanel({
   // 未读归档保持依赖稳定，避免空数组反复触发画面地址更新。
   const urls = useFrameUrls(archive?.frames);
   const tracks = archive ? archiveSamples(archive, urls) : { samples: [], span: 0 };
-  const [selected, onSelect] = useSelectedSample(tracks.samples.length);
+  const { selected, onSelect } = useSelectedSample(tracks.samples, archive);
   const requestContext = (signal: AbortSignal) => {
     const owned = resources.current;
     if (!owned) throw new Error('录制页面作用域尚未就绪');
@@ -1034,11 +769,9 @@ function RootProfilePanel({
           frameNote="无画面"
           stackNote="无栈样本"
         />
-      ) : (
-        <p className="px-1 text-[13px] text-[color:var(--text-faint)]">
-          {packageId ? '录制完成后在这里按采样点回看画面、指标与栈。' : '先填写目标应用包名。'}
-        </p>
-      )}
+      ) : packageId ? (
+        <p className="px-1 text-[13px] text-muted-foreground">录制完成后在这里按采样点回看画面、指标与栈。</p>
+      ) : <ArchiveEmptyState onChoose={onChoose} />}
       <ActionFeedback {...action} />
     </div>
   );
@@ -1046,14 +779,11 @@ function RootProfilePanel({
 
 type Source = 'session' | 'archive';
 
-// 模式切换按页头下划线 tab 处理：标题和切换共用一条发丝线，指示条压在线上的那 2px。
 const modeTabClass = [
-  'relative flex h-8 items-end px-0.5 pb-2.5 text-[13px] leading-none',
-  'text-[color:var(--text-muted)] transition-colors',
-  'after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-[color:var(--primary)]',
-  'after:opacity-0 after:transition-opacity',
-  'hover:text-[color:var(--text-strong)]',
-  'aria-pressed:text-[color:var(--text-strong)] aria-pressed:after:opacity-100',
+  'relative h-[58px] text-studio-label text-muted-foreground hover:text-ink',
+  'motion-safe:transition-colors motion-safe:duration-[120ms] focus-visible:ring-2 focus-visible:ring-ring',
+  'aria-pressed:font-semibold aria-pressed:text-primary aria-pressed:after:absolute aria-pressed:after:inset-x-0',
+  'aria-pressed:after:bottom-0 aria-pressed:after:h-[3px] aria-pressed:after:bg-primary',
 ].join(' ');
 
 export function PerformancePage({ services }: { services: PerformanceServices }) {
@@ -1061,23 +791,16 @@ export function PerformancePage({ services }: { services: PerformanceServices })
     void services.operations.list(services.context.signal).catch(() => undefined);
   }, [services]);
   const devices = useSnapshot(services.devices);
-  const [packageId, setPackageId] = useState('');
+  const selectedKey = deviceKey(devices.selection);
+  const [target, setTarget] = useState({ key: selectedKey, packageId: '' });
+  const packageId = target.key === selectedKey ? target.packageId : '';
+  const setPackageId = (value: string) => setTarget({ key: selectedKey, packageId: value });
+  const [choosingTarget, setChoosingTarget] = useState(false);
   const [source, setSource] = useState<Source>('session');
   const reference = devices.selected?.reference;
   const rootCompatible = reference?.providerId === 'android-device';
-  return (
-    <div className="@container/performance-page h-full min-h-0 min-w-0 w-full overflow-hidden">
-    <section
-      className="product-page performance-page @container/performance flex h-full min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden w-full px-6 pb-7 pt-[22px] @max-[900px]/performance-page:px-4 @max-[900px]/performance-page:pb-6 @max-[900px]/performance-page:pt-4"
-      data-product-page="performance"
-      aria-label="性能与调用栈"
-    >
-      {/* 页头用一条发丝线收口：标题停在线上，模式切换压在这条线上，不再是一块浮在角落的胶囊。 */}
-      <header className="flex min-w-0 shrink-0 flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b border-[color:var(--hairline)]">
-        <h1 className="pb-2 text-[24px] font-semibold leading-tight text-[color:var(--text-strong)]">
-          性能与调用栈
-        </h1>
-        <div role="group" aria-label="采集方式" className="flex items-center gap-5">
+  const modes = (
+        <div role="group" aria-label="采集方式" className="flex shrink-0 items-center gap-8">
           {(
             [
               ['session', '持续采样'],
@@ -1095,10 +818,26 @@ export function PerformancePage({ services }: { services: PerformanceServices })
             </button>
           ))}
         </div>
-      </header>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain" data-performance-content>
+  );
+  return (
+    <div className="@container/performance-page h-full min-h-0 min-w-0 w-full overflow-hidden">
+    <section className="product-page performance-page flex h-full min-h-0 min-w-0 flex-col bg-card px-studio-compact @min-[1000px]/performance-page:px-studio-gutter"
+      data-product-page="performance" aria-label="性能与调用栈">
+      <div className="@container/performance flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain" data-performance-content>
+        {source === 'archive' && <>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            {modes}
+            {rootCompatible && packageId && <Button variant="outline" className="min-w-0 max-w-full" onClick={() => setChoosingTarget(true)}>
+              <Smartphone className="size-4 shrink-0" aria-hidden />
+              <span className="truncate">{devices.selected?.model ?? reference.localId} · {packageId}</span>
+            </Button>}
+          </div>
+          <CollectDialog services={services} devices={devices} packageId={packageId}
+            onPackage={setPackageId} open={choosingTarget} onOpenChange={setChoosingTarget} />
+        </>}
         {source === 'session' ? (
           <PerformanceSessionPanel
+            modes={modes}
             services={services}
             devices={devices}
             packageId={packageId}
@@ -1106,13 +845,14 @@ export function PerformancePage({ services }: { services: PerformanceServices })
           />
         ) : rootCompatible && reference ? (
           <RootProfilePanel
+            onChoose={() => setChoosingTarget(true)}
             key={JSON.stringify(reference)}
             services={services}
             reference={reference}
             packageId={packageId}
           />
         ) : (
-          <EmptyState title="需要 Android 设备" description="归档录制只支持 Android 设备。" />
+          <ArchiveEmptyState onChoose={() => setChoosingTarget(true)} />
         )}
       </div>
     </section>
@@ -1120,9 +860,11 @@ export function PerformancePage({ services }: { services: PerformanceServices })
   );
 }
 
-export function mountPerformance(target: HTMLElement, context: HostContext) {
+export function mountPerformance(target: HTMLElement, context: HostContext,
+  observe?: (performance: PerformanceServices['performance'], signal: AbortSignal) => void) {
   const services = createPerformanceServices(context);
   try {
+    observe?.(services.performance, context.signal);
     const release = hostUi().mountReact(target, <PerformancePage services={services} />);
     return async () => { try { await release(); } finally { services.dispose(); } };
   } catch (error) { services.dispose(); throw error; }

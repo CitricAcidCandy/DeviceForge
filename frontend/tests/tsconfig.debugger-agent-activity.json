@@ -1,0 +1,15 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "react": ["../node_modules/@types/react/index.d.ts"],
+      "react/*": ["../node_modules/@types/react/*"]
+    }
+  },
+  "include": [
+    "./debugger-controller-data-activity.test.ts",
+    "./debugger-activity-presentation.test.ts",
+    "../../examples/browser-debugger/src/activity-view.tsx",
+    "../../examples/browser-debugger/src/view.tsx"
+  ]
+}

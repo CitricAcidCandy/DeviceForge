@@ -345,6 +345,8 @@ fn public_metadata_is_api3_protocol4_with_fourteen_short_names_and_thirteen_capa
         [
             "app.install",
             "app.install_apks",
+            "app.recents",
+            "app.reset",
             "app.start",
             "app.stop",
             "app.uninstall",
@@ -352,11 +354,13 @@ fn public_metadata_is_api3_protocol4_with_fourteen_short_names_and_thirteen_capa
             "disconnect",
             "discover",
             "input",
+            "logcat",
             "packages",
             "performance.sample",
             "profile.record",
             "screenshot",
-            "stack.probe"
+            "stack.probe",
+            "wifi"
         ]
     );
     assert!(
@@ -367,7 +371,7 @@ fn public_metadata_is_api3_protocol4_with_fourteen_short_names_and_thirteen_capa
             .all(|entry| entry.get("execution").is_none())
     );
     let capabilities = manifest["devices"]["capabilities"].as_array().unwrap();
-    assert_eq!(capabilities.len(), 13);
+    assert_eq!(capabilities.len(), 17);
     for name in names.iter().filter(|name| **name != "discover") {
         let matches: Vec<_> = capabilities
             .iter()
@@ -405,7 +409,7 @@ fn public_metadata_is_api3_protocol4_with_fourteen_short_names_and_thirteen_capa
         );
         assert_eq!(
             capability["access"],
-            if matches!(*name, "packages" | "performance.sample") {
+            if matches!(*name, "packages" | "app.recents" | "performance.sample" | "logcat") {
                 "read"
             } else {
                 "write"
@@ -447,7 +451,14 @@ fn public_metadata_is_api3_protocol4_with_fourteen_short_names_and_thirteen_capa
     for name in names.iter().filter(|name| {
         !matches!(
             **name,
-            "discover" | "performance.sample" | "stack.probe" | "profile.record"
+            "discover"
+                | "performance.sample"
+                | "stack.probe"
+                | "profile.record"
+                | "app.reset"
+                | "app.recents"
+                | "logcat"
+                | "wifi"
         )
     }) {
         let id = format!("android.{name}");

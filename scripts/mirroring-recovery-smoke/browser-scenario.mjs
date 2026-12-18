@@ -21,16 +21,24 @@ export async function recoveryPanelScenario(device) {
   };
   try {
     if (device !== null) {
-      await until(() => document.querySelector('button[aria-label="设备目录"]'), '真实产品设备目录入口未装配');
-      document.querySelector('button[aria-label="设备目录"]').click();
-      const discover = await until(() => button(document, '发现设备'), '设备发现菜单不存在');
+      const page = await until(() => document.querySelector('[data-product-page="devices"]'), '设备工作台未装配');
+      const legacy = page.classList.contains('device-workspace-page');
+      if (legacy) {
+        const picker = await until(() => button(page, '选择设备') ?? page.querySelector('button[aria-label="切换设备"]'), '选机入口未装配');
+        picker.click();
+      }
+      const discover = await until(() => legacy ? button(page, '发现设备')
+        : document.querySelector('button[aria-label="重新发现设备"]'), '设备发现入口不存在');
       if (discover.disabled || discover.getAttribute('data-disabled') !== null) throw new Error('设备发现入口异常禁用');
       discover.click();
-      const target = await until(() => [...document.querySelectorAll('button[aria-label^="选择设备 "]')]
-        .find((item) => item.getAttribute('aria-label').includes(device)), '没有发现本轮合成设备');
+      const selector = legacy ? 'button[aria-label^="选择设备 "]' : 'section[aria-label="可选设备"] button[aria-pressed]';
+      const target = await until(() => [...page.querySelectorAll(selector)]
+        .find((item) => !item.disabled && item.getAttribute('aria-label').includes(device)), '没有发现本轮合成设备');
       target.click();
-      const close = await until(() => document.querySelector('button[aria-label="退出设备选择"]'), '设备目录返回入口不存在');
-      close.click();
+      const confirm = await until(() => legacy ? page.querySelector('button[aria-label="退出设备选择"]')
+        : [...page.querySelectorAll('[aria-label="设备画布"] button')].find((item) => item.textContent.trim().startsWith('使用 ')),
+      '未能完成设备选择');
+      confirm.click();
     }
     const panel = await until(() => document.querySelector('section[aria-label="投屏恢复"]'), '真实恢复面板未装配');
     await until(() => /投屏连接待恢复/.test(panel.textContent), '面板未读取真实宿主的清理风险');

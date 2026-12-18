@@ -19,6 +19,7 @@ export function createInstalledCatalog(context: HostContext, api: ApiClient) {
   let state: InstalledState = { browser: null, serverPackages: [], serverPlugins: [], known: false, pending: false, error: null };
   let stop: Dispose | null = null, current: AbortController | null = null, generation = 0, observation = 0;
   let serverKnown = false;
+  let serverError: unknown = null;
   let reading: Promise<void> | null = null, dirty = false;
   function publish(next: InstalledState) {
     if (lifetime.signal.aborted || context.signal.aborted) return;
@@ -33,7 +34,7 @@ export function createInstalledCatalog(context: HostContext, api: ApiClient) {
       signal.throwIfAborted();
       if (expected !== observation) return;
       const value = decodeBrowserCatalog(result.data, result.logId);
-      publish({ ...state, browser: value, known: serverKnown && value.known && !state.pending, error: value.error });
+      publish({ ...state, browser: value, known: serverKnown && value.known && !state.pending, error: value.error ?? serverError });
     }).catch((error: unknown) => {
       if (!lifetime.signal.aborted && !context.signal.aborted && expected === observation)
         publish({ ...state, known: false, error });
@@ -53,22 +54,37 @@ export function createInstalledCatalog(context: HostContext, api: ApiClient) {
     current = new AbortController();
     const expected = ++generation, signal = AbortSignal.any([caller, context.signal, lifetime.signal, current.signal, AbortSignal.timeout(15_000)]);
     observation++;
+    serverKnown = false; serverError = null;
     publish({ ...state, pending: true, known: false, error: null });
     try {
       signal.throwIfAborted();
       observe();
-      const [directory, serverPackages, serverPlugins] = await abortable(Promise.all([
-        browser.refresh(signal), api.call(packagesEndpoint, 'server', signal), api.call(pluginsEndpoint, undefined, signal),
+      const [directory] = await abortable(Promise.allSettled([browser.refresh(signal)]), signal);
+      signal.throwIfAborted();
+      const [serverPackages, serverPlugins] = await abortable(Promise.allSettled([
+        api.call(packagesEndpoint, 'server', signal), api.call(pluginsEndpoint, undefined, signal),
       ]), signal);
       signal.throwIfAborted();
       if (expected !== generation) return;
-      const value = decodeBrowserCatalog(directory.data, directory.logId);
-      serverKnown = true; observation++;
-      publish({ browser: value, serverPackages: serverPackages.data, serverPlugins: serverPlugins.data,
+      serverKnown = serverPackages.status === 'fulfilled' && serverPlugins.status === 'fulfilled';
+      serverError = serverPackages.status === 'rejected' ? serverPackages.reason : serverPlugins.status === 'rejected' ? serverPlugins.reason : null;
+      if (directory.status === 'rejected' || serverPackages.status === 'rejected' || serverPlugins.status === 'rejected') {
+        const value = directory.status === 'fulfilled' ? decodeBrowserCatalog(directory.value.data, directory.value.logId) : state.browser;
+        observation++;
+        publish({ ...state, browser: value,
+          serverPackages: serverPackages.status === 'fulfilled' ? serverPackages.value.data : state.serverPackages,
+          serverPlugins: serverPlugins.status === 'fulfilled' ? serverPlugins.value.data : state.serverPlugins,
+          known: false,
+        });
+        throw directory.status === 'rejected' ? directory.reason : serverError;
+      }
+      const value = decodeBrowserCatalog(directory.value.data, directory.value.logId);
+      observation++;
+      publish({ browser: value, serverPackages: serverPackages.value.data, serverPlugins: serverPlugins.value.data,
         known: value.known, pending: false, error: value.error });
     } catch (error) {
       if (expected === generation && !signal.aborted) {
-        serverKnown = false; observation++;
+        observation++;
         publish({ ...state, pending: false, known: false, error });
       }
       throw error;
@@ -93,7 +109,7 @@ export function createInstalledCatalog(context: HostContext, api: ApiClient) {
       currentSignal.throwIfAborted();
       const value = decodeBrowserCatalog(result.data, result.logId);
       observation++;
-      publish({ ...state, browser: value, known: serverKnown && value.known && !state.pending, error: value.error }); return value;
+      publish({ ...state, browser: value, known: serverKnown && value.known && !state.pending, error: value.error ?? serverError }); return value;
     },
     async dispose() {
       lifetime.abort(); current?.abort(); current = null; generation++; listeners.clear();

@@ -278,6 +278,9 @@ test('文件实例可见性：隐藏只关闭所属删除确认，恢复保留�
   const second = await registeredFixture();
   try {
     await first.select(); await second.select();
+    assert.equal(first.root.querySelector('input[type=file]'), null);
+    assert.doesNotMatch(first.root.textContent ?? '', /下载原文件/);
+    assert.match(first.root.querySelector('[role=status]')?.textContent ?? '', /已打开产物.*visibility-metadata/);
     const firstSection = first.root.querySelector('section'); assert.ok(firstSection);
     const secondSection = second.root.querySelector('section'); assert.ok(secondSection);
     const firstInput = first.input, secondInput = second.input;
@@ -332,12 +335,14 @@ test('删除仅在明确确认时提交当前产物一次，等待中的重复�
     assert.deepEqual(f.removes, []);
     const confirm = button(dialog, '确认删除');
     await act(async () => { confirm.click(); });
+    assert.match(f.root.querySelector('[role=status]')?.textContent ?? '', /删除产物…/);
     assert.deepEqual(f.removes, [f.id]);
     await act(async () => { confirm.click(); });
     assert.deepEqual(f.removes, [f.id], '确认回执尚未返回时不得重放删除');
     assert.equal(dialogs().length, 0);
     await act(async () => { f.completed.resolve(); });
     assert.equal(f.browser.snapshot().metadata, null);
+    assert.match(f.root.querySelector('[role=status]')?.textContent ?? '', /已删除.*remove-log/);
     assert.deepEqual(f.removes, [f.id]);
     assert.equal(f.input.value, f.id, '结果确认后仍保留来源输入草稿');
     assert.deepEqual(f.metadataReads, [f.id]);

@@ -1,0 +1,15 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "../plugins/settings/src/**/*.ts",
+    "../plugins/settings/src/**/*.tsx",
+    "../plugins/settings/tests/settings-redesign.test.ts",
+    "../plugins/settings/tests/settings-tools-view.test.ts",
+    "../plugins/settings/tests/settings-tool-state.test.ts",
+    "../plugins/settings/tests/settings-scene.test.ts",
+    "../plugins/settings/tests/settings-message.test.ts",
+    "../plugins/settings/tests/tool-view-fixture.ts",
+    "./settings-form-ownership.test.ts",
+    "./settings-visibility.test.ts"
+  ]
+}

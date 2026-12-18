@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "../src/components/BentoGrid/index.tsx",
+    "../src/components/BlurFade/index.tsx"
+  ]
+}

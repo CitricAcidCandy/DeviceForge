@@ -1,14 +1,16 @@
+import './official-plugin-imports.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement } from 'react';
 import type { ComponentType } from 'react';
 import { JSDOM } from 'jsdom';
 import { createServer } from 'vite';
-import { createProductServices } from '../src/app/product/services.ts';
 import type { ProductServices } from '../src/app/product/services.ts';
 import type { DeviceProviderInfo } from '../src/plugin-sdk/index.ts';
 import { directory, provider } from './device-fixtures.ts';
 import { job, requestUrl, signal, success } from './fixtures.ts';
+
+const { createProductServices } = await import('../src/app/product/services.ts');
 
 function pageModule(value: unknown): value is {
   DevicesPage: ComponentType<{ services: ProductServices; active: boolean }>;
@@ -147,7 +149,7 @@ for (const partial of [false, true]) {
     }, async ({ services, target, renderPage }) => {
       await services.runtime.devices.refreshProviders(signal());
       await renderPage();
-      await act(async () => button(target, '设备目录').click());
+      await act(async () => button(target, '选择设备').click());
       await act(async () => button(target, '发现设备').click());
       await settled(
         () => services.messages.snapshot().some((item) => item.level === 'warning'),

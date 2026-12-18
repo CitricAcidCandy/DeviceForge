@@ -21,9 +21,9 @@ mod command_query;
 mod diagnostics;
 mod diagnostics_adapter;
 pub(super) mod guide;
-mod ui_tools;
 #[cfg(test)]
 mod guide_contract_tests;
+mod ui_tools;
 pub(crate) use diagnostics_adapter::PersistentDiagnostics;
 mod reload;
 mod report;
@@ -230,7 +230,7 @@ pub(crate) fn tools() -> Vec<Tool> {
         ),
         (
             "debug_invoke",
-            "显式试调用选定插件的公开入口，服务器调用仍返回原任务",
+            "显式试调用选定插件的公开入口，服务器可选parameters.label命名，省略使用原操作标题；调用仍返回原任务",
             invocation_schema(),
             false,
         ),
@@ -369,7 +369,7 @@ pub(crate) async fn invoke_with_ports(
         }
         "deviceforge.debug_events" => diagnostics::events(debugger, ports.diagnostics, input).await,
         "deviceforge.debug_command" => command_query::query(debugger, input),
-        "deviceforge.debug_activity" => activity::query(debugger, input),
+        "deviceforge.debug_activity" => activity::query_with_jobs(app, debugger, input).await,
         _ => {
             let input: CommandInput = if let Some(tool) = ui_tools::tool(name) {
                 ui_tools::decode(tool, input)?
@@ -421,8 +421,13 @@ pub(crate) async fn invoke_with_ports(
                     )?));
                 }
                 if name == "deviceforge.debug_invoke" {
-                    return super::server_target::invoke(app, &session.target, input.parameters)
-                        .await;
+                    return super::server_target::recorded_invoke(
+                        app,
+                        debugger,
+                        &session,
+                        input.parameters,
+                    )
+                    .await;
                 }
                 return Err(ApiError::new(
                     StatusCode::BAD_REQUEST,
@@ -454,6 +459,28 @@ pub(crate) async fn invoke_with_ports(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debugger_invoke_naming_schema_exposes_optional_label_only_for_server() {
+        let schema = invocation_schema();
+        let alternatives = schema["properties"]["parameters"]["anyOf"]
+            .as_array()
+            .unwrap();
+        let label = &alternatives[0]["properties"]["label"];
+        assert_eq!(label["type"], "string");
+        assert_eq!(label["minLength"], 1);
+        assert_eq!(label["maxLength"], 80);
+        assert_eq!(label["pattern"], "\\S");
+        assert!(
+            !alternatives[0]["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|field| field == "label")
+        );
+        assert!(alternatives[1]["properties"].get("label").is_none());
+        assert!(alternatives[0]["properties"].get("title").is_none());
+    }
 
     #[test]
     fn debugger_tools_are_unique_and_mutations_are_not_marked_read_only() {

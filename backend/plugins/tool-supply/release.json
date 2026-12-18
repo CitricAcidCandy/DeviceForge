@@ -2,14 +2,14 @@
   "format_version": 2,
   "host_api_version": 2,
   "id": "tool-supply",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "工具供应",
   "description": "根据部署者指定的工具清单检查本地差异、规划更新、校验归档并安装，支持本地产物导入及运行时功能准备。清单来源、安装目录和资源限额由插件配置管理。",
   "components": [
     {
       "id": "tool-supply",
       "kind": "server",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "variants": []
     }
   ],

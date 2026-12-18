@@ -1,16 +1,15 @@
 import { HostError } from '../plugin-sdk/index.ts';
 import type {
-  EsmImporter,
   InstalledWebPackage,
   PackageEntryResolver,
 } from '../plugin-sdk/index.ts';
 import type { createPluginManager, TrustedRegistration } from './manager.ts';
-import { createInstalledPackageLoader } from './package-loader.ts';
+import { createInstalledPackageLoader, type InstalledPackageImporter } from './package-loader.ts';
 
 export function createInstalledPackageController(
   manager: ReturnType<typeof createPluginManager>,
   resolveEntry: PackageEntryResolver,
-  importer?: EsmImporter,
+  importer?: InstalledPackageImporter,
 ) {
   const sources = new Map<string, InstalledWebPackage>();
   const bundled = new Set<string>();

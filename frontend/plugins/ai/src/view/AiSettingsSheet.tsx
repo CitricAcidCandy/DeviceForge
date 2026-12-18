@@ -1,4 +1,5 @@
 import { hostUi } from '@deviceforge/plugin-sdk';
+import type { AiModeAvailability } from '../model/mode-availability.ts';
 const { Button } = hostUi();
 const {
   Select,
@@ -31,7 +32,7 @@ export interface ThreadStatusView {
   readonly turns: string;
 }
 
-const modeLabels: Readonly<Record<AiMode, string>> = {
+export const modeLabels: Readonly<Record<AiMode, string>> = {
   stream: '实时回答',
   single: '单次任务',
   turn: '线程续聊',
@@ -47,6 +48,7 @@ export function AiSettingsSheet({
   onOpenChange,
   onReturnFocus,
   provider,
+  modes,
   onProviderChange,
   mode,
   onModeChange,
@@ -75,6 +77,7 @@ export function AiSettingsSheet({
   onOpenChange: (open: boolean) => void;
   onReturnFocus: () => void;
   provider: 'sdk' | 'cli';
+  modes: Readonly<Record<'sdk' | 'cli', AiModeAvailability>>;
   onProviderChange: (value: 'sdk' | 'cli') => void;
   mode: AiMode;
   onModeChange: (value: AiMode) => void;
@@ -103,31 +106,33 @@ export function AiSettingsSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full gap-0 sm:max-w-[22.5rem]"
         onCloseAutoFocus={(event) => { event.preventDefault(); onReturnFocus(); }}>
-        <SheetHeader className="border-b border-[color:var(--hairline)] px-5 py-4">
-          <SheetTitle className="text-[14px] font-semibold text-[color:var(--text-strong)]">
+        <SheetHeader className="border-b border-hairline px-5 py-4">
+          <SheetTitle className="text-studio-section font-semibold text-studio-black">
             对话设置
           </SheetTitle>
-          <SheetDescription className="text-[12px] text-[color:var(--text-faint)]">
+          <SheetDescription className="text-studio-note text-studio-legend">
             连接方式与线程操作只影响新请求。
           </SheetDescription>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
           <section className="flex flex-col gap-2">
-            <h3 className="text-[11px] font-medium tracking-[0.12em] text-[color:var(--text-faint)]">
+            <h3 className="text-studio-action font-medium">
               连接方式
             </h3>
-            <div className="flex gap-1 rounded-[7px] bg-[color:var(--surface-sunken)] p-1">
+            <div className="flex gap-1">
               {(['sdk', 'cli'] as const).map((item) => (
                 <button
                   key={item}
                   type="button"
+                  disabled={modes[item].status === 'unavailable'}
+                  aria-pressed={provider === item}
                   onClick={() => onProviderChange(item)}
                   className={cn(
-                    'flex-1 rounded-[5px] py-1.5 text-[12px] font-medium transition-colors',
+                    'min-h-10 flex-1 text-studio-action font-medium disabled:opacity-50',
                     provider === item
-                      ? 'bg-[color:var(--card)] text-[color:var(--text-strong)] shadow-sm'
-                      : 'text-[color:var(--text-muted)]',
+                      ? 'bg-studio-selected text-studio-black'
+                      : 'text-studio-legend enabled:hover:bg-studio-action-soft',
                   )}
                 >
                   {item === 'sdk' ? 'Codex SDK' : 'Codex CLI'}
@@ -137,7 +142,7 @@ export function AiSettingsSheet({
           </section>
 
           <section className="flex flex-col gap-2">
-            <h3 className="text-[11px] font-medium tracking-[0.12em] text-[color:var(--text-faint)]">
+            <h3 className="text-studio-action font-medium">
               执行方式
             </h3>
             <Select
@@ -163,7 +168,7 @@ export function AiSettingsSheet({
           </section>
 
           <section className="flex flex-col gap-3">
-            <h3 className="text-[11px] font-medium tracking-[0.12em] text-[color:var(--text-faint)]">
+            <h3 className="text-studio-action font-medium">
               项目与线程
             </h3>
             <Field
@@ -176,29 +181,31 @@ export function AiSettingsSheet({
           </section>
 
           <section className="flex flex-col gap-2">
-            <h3 className="text-[11px] font-medium tracking-[0.12em] text-[color:var(--text-faint)]">
+            <h3 className="text-studio-action font-medium">
               实时会话
             </h3>
             {records.length === 0 ? (
-              <p className="text-[12px] text-[color:var(--text-ghost)]">还没有记录。</p>
+              <p className="text-studio-note text-studio-legend">暂无记录</p>
             ) : (
-              <div className="flex flex-col gap-0.5">
+              <div className="max-h-48 overflow-y-auto">
                 {records.map((item) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => onResumeIdChange(item.id)}
+                    aria-pressed={resumeId === item.id}
+                    title={item.id}
                     className={cn(
-                      'flex items-center justify-between gap-2 rounded-[5px] px-2 py-1.5 text-left transition-colors',
+                      'flex min-h-9 w-full items-center justify-between gap-2 px-2 text-left',
                       resumeId === item.id
-                        ? 'bg-[color:var(--accent)]'
-                        : 'hover:bg-[color:var(--surface-hover)]',
+                        ? 'bg-studio-selected text-studio-black'
+                        : 'hover:bg-studio-action-soft',
                     )}
                   >
-                    <span className="truncate font-mono text-[11px] text-[color:var(--text-body)]">
-                      {item.id.slice(0, 12)}
+                    <span className="truncate font-mono text-studio-note">
+                      {item.id}
                     </span>
-                    <span className="shrink-0 text-[11px] text-[color:var(--text-faint)]">
+                    <span className="shrink-0 text-studio-meta text-studio-legend">
                       {item.status}
                     </span>
                   </button>
@@ -216,7 +223,7 @@ export function AiSettingsSheet({
           </section>
 
           <section className="flex flex-col gap-2">
-            <h3 className="text-[11px] font-medium tracking-[0.12em] text-[color:var(--text-faint)]">
+            <h3 className="text-studio-action font-medium">
               线程操作
             </h3>
             <div className="flex flex-wrap gap-1.5">
@@ -252,13 +259,13 @@ export function AiSettingsSheet({
               </Button>
             </div>
             {qualification && (
-              <p className="wrap-anywhere text-[12px] leading-[1.6] text-[color:var(--text-muted)]">
+              <p className="wrap-anywhere text-studio-note text-studio-legend">
                 <span
                   className={cn(
                     'mr-1',
                     qualification.ready
-                      ? 'text-[color:var(--success)]'
-                      : 'text-[color:var(--warning)]',
+                      ? 'text-success'
+                      : 'text-warning',
                   )}
                 >
                   ●
@@ -268,12 +275,12 @@ export function AiSettingsSheet({
               </p>
             )}
             {qualification && qualification.projects.length > 0 && (
-              <p className="wrap-anywhere font-mono text-[11px] leading-[1.6] text-[color:var(--text-ghost)]">
+              <p className="wrap-anywhere font-mono text-studio-meta text-studio-legend">
                 可用项目：{qualification.projects.join('、')}
               </p>
             )}
             {threadStatus && (
-              <p className="text-[12px] leading-[1.6] text-[color:var(--text-muted)]">
+              <p className="text-studio-note text-studio-legend">
                 线程{threadStatus.closed ? '已关闭' : '开放'} · {threadStatus.turns} 轮 ·{' '}
                 {threadStatus.uncertain ? '状态待确认' : '状态已确认'}
               </p>

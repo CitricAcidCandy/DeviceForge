@@ -13,6 +13,8 @@ import {
 } from '../../ui.tsx';
 import type { MarketplaceEntry } from '../../../model/index.ts';
 import { isReleaseEntry } from '../../installations.ts';
+import { MarketplacePreview } from '../../showcase/index.tsx';
+import type { MarketplaceExperienceKind } from '../../experience-preference.ts';
 import type { PackageInfo } from '../../api/index.ts';
 import {
   categoryLabels,
@@ -67,6 +69,8 @@ function Row({ label, value, mono = false }: { label: string; value: string; mon
 // 详情从居中弹层改成右侧抽屉：开着详情仍能对着列表比对，不打断当前位置。
 export function MarketplaceDetail({
   entry,
+  appearance = 'classic',
+  onAppearanceChange,
   installed,
   busy,
   visible = true,
@@ -75,10 +79,13 @@ export function MarketplaceDetail({
   onClose,
   onDownload,
   onInstall,
+  onMigrate,
   onDependencies,
   onDebug,
 }: {
   entry: MarketplaceEntry | null;
+  appearance?: MarketplaceExperienceKind;
+  onAppearanceChange?: ((value: MarketplaceExperienceKind) => void) | undefined;
   installed: Pick<PackageInfo, 'version'> | undefined;
   busy: boolean;
   visible?: boolean;
@@ -87,6 +94,7 @@ export function MarketplaceDetail({
   onClose(): void;
   onDownload(): void;
   onInstall(): void;
+  onMigrate?: (() => void) | undefined;
   onDependencies?: (() => void) | undefined;
   onDebug?: (() => void) | undefined;
 }) {
@@ -101,6 +109,9 @@ export function MarketplaceDetail({
   if (!entry) return null;
   const update = installed && newerVersion(entry.version, installed.version);
   const blocked = installBlock(entry);
+  const bundledError = entry.details['bundled'] === true && typeof entry.details['bundled_error'] === 'string' ? entry.details['bundled_error'].trim() : '';
+  const visibleDetails = Object.entries(entry.details).filter(([key]) => entry.details['bundled'] !== true || key !== 'bundled_error');
+  const showcase = appearance === 'showcase';
   return (
     <Sheet
       open
@@ -125,16 +136,16 @@ export function MarketplaceDetail({
           if (style?.display === 'none' || style?.visibility === 'hidden' || style?.visibility === 'collapse') return;
           target.focus();
         }}
-        className="w-full gap-0 border-l border-[color:var(--hairline)] bg-[color:var(--card)] p-0 sm:max-w-105"
+        className={`w-full gap-0 border-l border-[color:var(--hairline)] bg-[color:var(--card)] p-0 ${showcase ? 'sm:max-w-[760px]' : 'sm:max-w-105'}`}
       >
         <SheetHeader className="gap-2 border-b border-[color:var(--hairline)] p-5 pr-12">
           <div className="flex flex-wrap items-baseline gap-2">
-            <SheetTitle className="text-[18px] leading-6 text-[color:var(--text-strong)]">
+            <SheetTitle className={`${showcase ? 'text-[26px] leading-9' : 'text-[18px] leading-6'} text-[color:var(--text-strong)]`}>
               {entry.name}
             </SheetTitle>
-            <span className="font-mono text-[12px] text-[color:var(--text-ghost)]">
+            {!showcase && <span className="font-mono text-[12px] text-[color:var(--text-ghost)]">
               {entry.id} · v{entry.version}
-            </span>
+            </span>}
           </div>
           <SheetDescription className="text-[12px] text-[color:var(--text-faint)]">
             {entry.author || entry.sourceName} · {entry.license || '许可未声明'} ·{' '}
@@ -143,12 +154,13 @@ export function MarketplaceDetail({
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="outline">{kindLabels[entry.kind]}</Badge>
             {update && <Badge variant="warning">可更新至 v{entry.version}</Badge>}
-            {entry.supports_mcp !== 'none' && <Badge variant="info">{mcpLabels[entry.supports_mcp]}</Badge>}
-            {entry.supports_agent && <Badge variant="violet">支持 Agent</Badge>}
+            {!showcase && entry.supports_mcp !== 'none' && <Badge variant="info">{mcpLabels[entry.supports_mcp]}</Badge>}
+            {!showcase && entry.supports_agent && <Badge variant="violet">支持 Agent</Badge>}
           </div>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-5 py-4">
+          {showcase && <MarketplacePreview entry={entry} prominent className="min-h-52 w-full shrink-0 rounded-2xl @min-[600px]/marketplace:min-h-72" />}
           {entry.metadataIssues?.length ? (
             <div
               className="rounded-lg border border-[color:var(--warning)]/40 bg-[color:var(--warning)]/8 px-3 py-2 text-[13px] text-[color:var(--text-body)]"
@@ -159,11 +171,22 @@ export function MarketplaceDetail({
             </div>
           ) : null}
 
+          {bundledError && <p role="alert" className="text-[13px] leading-[1.75] text-destructive">{bundledError}</p>}
+
           <p className="text-[13px] leading-[1.75] text-[color:var(--text-body)]">
             {entry.description || entry.summary || '作者暂未提供完整描述。'}
           </p>
 
+          {showcase && (blocked || recoveryBlocked) && <p role="status" className="rounded-lg bg-[color:var(--warning)]/8 px-3 py-2 text-[13px] text-[color:var(--warning)]">
+            {blocked || '本次安装恢复尚未完成，请查看恢复信息。'}
+          </p>}
+
+          <details open={!showcase} className={showcase ? 'rounded-xl border border-[color:var(--hairline)] px-4 py-3' : 'contents'}>
+          <summary className={showcase ? 'cursor-pointer text-[13px] font-medium text-[color:var(--text-strong)]' : 'hidden'}>兼容性与技术信息</summary>
+
           <dl className="flex flex-col">
+            {showcase && <Row label="插件标识" value={entry.id} mono />}
+            {showcase && <Row label="发布版本" value={entry.version} mono />}
             <Row label="来源市场" value={entry.source || entry.sourceName} />
             <Row label="SHA-256" value={entry.resource_id || '未提供'} mono />
             <Row
@@ -182,11 +205,11 @@ export function MarketplaceDetail({
             {installed && <Row label="已安装版本" value={installed.version} mono />}
           </dl>
 
-          {Object.keys(entry.details).length > 0 && (
+          {visibleDetails.length > 0 && (
             <section className="flex flex-col gap-1">
               <h3 className="text-[12px] font-medium text-[color:var(--text-muted)]">专属信息</h3>
               <dl className="flex flex-col">
-                {Object.entries(entry.details).map(([key, value]) => (
+                {visibleDetails.map(([key, value]) => (
                   <Row key={key} label={detailLabels[key] ?? key} value={describeDetail(value)} />
                 ))}
               </dl>
@@ -202,11 +225,14 @@ export function MarketplaceDetail({
               ))}
             </div>
           )}
+          </details>
         </div>
 
         <SheetFooter className="flex-row flex-wrap items-center gap-2 border-t border-[color:var(--hairline)] p-4">
+          {showcase && onAppearanceChange && <Button variant="outline" onClick={() => onAppearanceChange('classic')}>切回旧版</Button>}
           {onDebug && <Button variant="outline" disabled={busy} onClick={onDebug}>调试此插件</Button>}
           {onDependencies && <Button variant="outline" onClick={onDependencies}>管理依赖</Button>}
+          {onMigrate && <Button variant="outline" disabled={busy} onClick={onMigrate}>合并旧安装</Button>}
           <Button variant="outline" disabled={busy || !entry.resource_id} onClick={onDownload}>
             <Download />
             {isReleaseEntry(entry) ? '下载发布清单' : '下载'}

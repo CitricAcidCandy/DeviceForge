@@ -32,9 +32,13 @@ fn view(required: bool, ready: bool, installable: bool) -> PluginDependencies {
             },
             source: ready.then_some(DependencyOrigin::Shared),
             version: ready.then(|| "1.0.0".into()),
+            policy: DependencyPolicy::Auto,
+            has_user_override: false,
+            using_user_override: false,
             installable,
             message: None,
         }],
+        repair_plan: DependencyRepairPlan::default(),
     }
 }
 
@@ -65,6 +69,15 @@ impl DependencyStore for Store {
     ) -> Result<PluginDependencies> {
         assert!(self.scans.load(Ordering::SeqCst) > 0);
         self.installs.fetch_add(1, Ordering::SeqCst);
+        Ok(view(true, true, true))
+    }
+    async fn repair(
+        &self,
+        _: DependencyRepairRequest,
+        _: CancellationToken,
+        _: ExecutionContext,
+        _: Arc<dyn ProgressReporter>,
+    ) -> Result<PluginDependencies> {
         Ok(view(true, true, true))
     }
     async fn forget(&self, _: DependencyTarget) -> Result<()> {
@@ -137,4 +150,77 @@ async fn rescan_never_downloads_and_cancel_never_starts_install() {
         Err(Error::Cancelled)
     ));
     assert_eq!(store.installs.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn configuration_patch_and_reset_trigger_dependency_rescan() {
+    struct MockConfigStore;
+    #[async_trait]
+    impl apk_domain::plugin_configurations::PluginConfigurationStore for MockConfigStore {
+        async fn list(&self) -> Result<Vec<apk_domain::plugin_configurations::PluginConfiguration>> {
+            Ok(vec![])
+        }
+        async fn get(&self, id: &str) -> Result<apk_domain::plugin_configurations::PluginConfiguration> {
+            Ok(apk_domain::plugin_configurations::PluginConfiguration {
+                kind: "server".into(),
+                id: id.into(),
+                definition: None,
+                values: serde_json::json!({}),
+                revision: 1,
+                applied_revision: 1,
+                pending_reload: false,
+                compatible: true,
+                field_errors: vec![],
+                source: apk_domain::plugin_configurations::ConfigurationSource::Managed,
+            })
+        }
+        async fn patch(&self, id: &str, _: u64, _: Value) -> Result<apk_domain::plugin_configurations::PluginConfiguration> {
+            self.get(id).await
+        }
+        async fn reset(&self, id: &str, _: u64) -> Result<apk_domain::plugin_configurations::PluginConfiguration> {
+            self.get(id).await
+        }
+        async fn mark_applied(&self, id: &str, _: u64) -> Result<apk_domain::plugin_configurations::PluginConfiguration> {
+            self.get(id).await
+        }
+        async fn invocation_path(&self, _: &str) -> Result<Option<std::path::PathBuf>> {
+            Ok(None)
+        }
+        async fn requirements_configured(&self, _: &str, _: &[String]) -> Result<bool> {
+            Ok(true)
+        }
+    }
+
+    let store = Arc::new(Store {
+        scanned: view(true, false, true),
+        scans: AtomicUsize::new(0),
+        installs: AtomicUsize::new(0),
+    });
+    let dependencies = DependencyService::new(store.clone());
+    let app = crate::Application::new(
+        Arc::new(apk_infrastructure::store::SqliteStore::open(":memory:").unwrap()),
+        vec![],
+        1,
+        4,
+    )
+    .unwrap();
+    struct MockCatalog;
+    #[async_trait]
+    impl apk_domain::plugins::PluginCatalog for MockCatalog {
+        async fn load(&self, id: &str) -> Result<apk_domain::plugins::PluginContribution> {
+            Err(Error::NotFound(id.into()))
+        }
+    }
+    let catalog = Arc::new(MockCatalog);
+    let plugins = crate::plugin_lifecycle::PluginService::new(app.clone(), catalog, Default::default());
+    let configs = crate::plugin_configurations::PluginConfigurationService::new(
+        Arc::new(MockConfigStore),
+        plugins,
+    );
+    configs.bind_dependencies(dependencies).unwrap();
+    configs.patch("third-party", 1, serde_json::json!({})).await.unwrap();
+    assert_eq!(store.scans.load(Ordering::SeqCst), 1);
+    configs.reset("third-party", 1).await.unwrap();
+    assert_eq!(store.scans.load(Ordering::SeqCst), 2);
+    app.shutdown().await.unwrap();
 }

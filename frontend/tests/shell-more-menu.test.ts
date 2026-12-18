@@ -87,6 +87,78 @@ function Header({ navigate, onReduced, reduced = false }: {
     onCollapse() {}, onFocus() {}, onRefresh() {}, navigate, onReduced });
 }
 
+test('Studio 快捷键搜索只导航可见插件页，不抢占输入中的快捷键', async () => {
+  const root = anchor(), routes: string[] = [];
+  const page = { id: 'probe.page', route: '/example', title: '插件工具', pluginId: 'probe', generation: 1, workspaceId: null };
+  const hidden = { ...page, id: 'probe.hidden', route: '/hidden', title: '插件内部', navigation: { hidden: true } };
+  const release = await mount(root, createElement(ShellHeader, {
+    state: { ...state, pages: [page, hidden] }, compact: false, focused: false, reduced: false,
+    connection: { state: 'connected', text: '服务器已连接', logId: null, error: null },
+    onCollapse() {}, onFocus() {}, onRefresh() {}, onReduced() {}, navigate: (route) => { routes.push(route); },
+  }));
+  try {
+    const search = root.querySelector<HTMLInputElement>('input[aria-label="搜索页面"]'); assert.ok(search?.form);
+    const shortcut = () => document.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true }));
+    await act(async () => { assert.equal(shortcut(), false); });
+    assert.equal(document.activeElement, search);
+    assert.equal(shortcut(), true);
+    assert.equal(root.querySelectorAll('[role="option"]').length, 1);
+    assert.doesNotMatch(root.textContent ?? '', /插件内部/);
+    await typeSearch(search, '插件');
+    await act(async () => { search.form?.requestSubmit(); });
+    assert.deepEqual(routes, ['/example']);
+    assert.equal(search.value, '');
+  } finally { await release(); root.remove(); }
+});
+
+async function typeSearch(input: HTMLInputElement, text: string) {
+  const update = Object.getOwnPropertyDescriptor(browser.window.HTMLInputElement.prototype, 'value')?.set;
+  assert.ok(update);
+  await act(async () => {
+    input.focus();
+    update.call(input, text);
+    input.dispatchEvent(new browser.window.Event('input', { bubbles: true }));
+  });
+}
+
+test('页面搜索区分重名和分组，按键选中的插件撤回后不误跳到其他页面', async () => {
+  const root = anchor(), routes: string[] = [];
+  const page = { id: 'probe.files', route: '/files', title: '文件', pluginId: 'probe', generation: 1, workspaceId: null, navigation: { group: '工作台' } };
+  const other = { ...page, id: 'addon.files', pluginId: 'addon', route: '/download', navigation: { group: '下载' } };
+  const details = { ...page, id: 'probe.details', route: '/details', title: '文件详情' };
+  let remove: () => void = () => {};
+  function SearchHeader() {
+    const [pages, setPages] = useState([page, other, details]);
+    remove = () => setPages([page, details]);
+    return createElement(ShellHeader, {
+      state: { ...state, pages }, compact: false, focused: false, reduced: false,
+      connection: { state: 'connected', text: '已连接', logId: null, error: null },
+      onCollapse() {}, onFocus() {}, onRefresh() {}, onReduced() {}, navigate: (route) => { routes.push(route); },
+    });
+  }
+  const release = await mount(root, createElement(SearchHeader));
+  try {
+    const input = root.querySelector<HTMLInputElement>('[role="combobox"]'); assert.ok(input?.form);
+    const submit = () => act(async () => { input.form?.requestSubmit(); });
+    await typeSearch(input, '文件'); await submit();
+    assert.equal(routes.length, 0);
+    await key(input, 'ArrowDown'); await key(input, 'ArrowDown');
+    assert.match(root.querySelector('[aria-selected="true"]')?.textContent ?? '', /download/);
+    await act(async () => remove()); await submit();
+    assert.equal(routes.length, 0);
+    assert.equal(input.hasAttribute('aria-activedescendant'), false);
+    await submit();
+    assert.deepEqual(routes, ['/files']);
+    await typeSearch(input, '工作台 DETAILS'); await key(input, 'ArrowUp'); await submit();
+    assert.deepEqual(routes, ['/files', '/details']);
+    await typeSearch(input, '不存在'); await key(input, 'ArrowDown'); await submit();
+    assert.match(root.textContent ?? '', /没有匹配的页面/);
+    await key(input, 'Escape');
+    assert.equal(input.value, '');
+    assert.equal(root.querySelector('[role="listbox"]'), null);
+  } finally { await release(); root.remove(); }
+});
+
 test('顶栏更多设置支持键盘选择主题和减少动态效果，Escape归还焦点且不重挂业务草稿', async () => {
   const root = anchor(), routes: string[] = [];
   let mounted = 0, unmounted = 0, reducedCalls = 0;

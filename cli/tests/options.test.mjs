@@ -38,7 +38,12 @@ after(() => {
 });
 
 test('默认局域网、分离 MCP 端口，并允许配置 IPv4/IPv6', () => {
+  assert.equal(DEFAULT_MARKETPLACE_URL, 'http://192.168.50.41:7040');
   const defaults = parseOptions(['start'], {});
+  assert.deepEqual(parseOptions([]), defaults);
+  assert.equal(defaults.command, 'start');
+  assert.equal(parseOptions(['--help']).command, 'help');
+  assert.equal(parseOptions(['start', '--ip', '127.0.0.1']).ip, '127.0.0.1');
   assert.equal(defaults.ip, '0.0.0.0');
   assert.equal(defaults.port, 7030);
   assert.equal(defaults.mcpPort, 7032);
@@ -128,6 +133,9 @@ test('网络 Host/Origin 列表由监听地址与网卡生成，DNS 名称不自
     ethernet: [{ address: '192.168.1.8', family: 'IPv4', internal: false }],
   });
   assert.ok(config.hosts.includes('192.168.1.8:7030'));
+  assert.deepEqual(config.urls.map(({ web }) => web), [
+    'http://192.168.1.8:7030', 'http://127.0.0.1:7030',
+  ]);
   assert.ok(config.hosts.includes('192.168.1.8:7032'));
   assert.ok(config.origins.includes('http://192.168.1.8:7030'));
   assert.equal(config.external, true);
@@ -148,4 +156,54 @@ test('在线来源与包内入口拒绝 URL、shell、绝对和越界路径', ()
     assert.throws(() => validateRegistrySource(value));
   for (const value of ['../escape', 'C:/bin', '/bin', 'bin\\plugin', 'bin/../plugin'])
     assert.throws(() => packagePath(process.cwd(), value));
+});
+
+test('迁移默认预检，沿用市场ID、URL和ZIP来源及API地址', () => {
+  const revision = 'a'.repeat(64);
+  const defaults = parseOptions(['plugin', 'migrate', 'demo@1.2.3']);
+  assert.equal(defaults.command, 'plugin.migrate');
+  assert.equal(defaults.source, 'demo@1.2.3');
+  assert.equal(defaults.confirm, undefined);
+  assert.equal(defaults.apiUrl, 'http://127.0.0.1:7030');
+  assert.equal(defaults.marketplaceUrl, DEFAULT_MARKETPLACE_URL);
+  const custom = parseOptions(
+    ['plugin', 'migrate', 'demo', '--confirm', revision, '--marketplace-url', 'https://market.test'],
+    { DEVICEFORGE_API_URL: 'http://127.0.0.1:7031', DEVICEFORGE_MARKETPLACE_URL: 'https://ignored.test' },
+  );
+  assert.equal(custom.confirm, revision);
+  assert.equal(custom.apiUrl, 'http://127.0.0.1:7031');
+  assert.equal(custom.marketplaceUrl, 'https://market.test');
+  assert.equal(parseOptions(['plugin', 'migrate', 'offline.zip']).source, 'offline.zip');
+  const url = parseOptions([
+    'plugin', 'migrate', 'https://market.test/release.json', '--release-id', 'demo',
+    '--release-version', '1.2.3', '--manifest-sha256', revision,
+  ]);
+  assert.equal(url.releaseId, 'demo');
+  assert.equal(url.manifestSha256, revision);
+  assert.match(help, /plugin migrate/);
+  assert.match(help, /重新预检/);
+});
+
+test('迁移拒绝隐式确认、旧修订、混合身份及无关命令的确认参数', () => {
+  const revision = 'a'.repeat(64);
+  for (const args of [
+    ['plugin', 'migrate'],
+    ['plugin', 'migrate', 'demo', '--confirm'],
+    ...['true', 'false', 'yes', 'opaque-token', 'A'.repeat(64), 'a'.repeat(63)].map((value) =>
+      ['plugin', 'migrate', 'demo', '--confirm', value]),
+    ['plugin', 'migrate', 'demo', '--confirm', revision, '--confirm', revision],
+    ['plugin', 'migrate', 'demo', '--expected-revision', revision],
+    ['plugin', 'migrate', 'demo', '--dry-run', 'false'],
+    ['plugin', 'migrate', 'demo', '--data-dir', 'ignored'],
+    ['plugin', 'migrate', 'demo', '--release-id', 'demo'],
+    ['plugin', 'migrate', 'offline.zip', '--release-version', '1.0.0'],
+    ['plugin', 'migrate', 'offline.zip', '--marketplace-url', 'https://market.test'],
+    ['plugin', 'migrate', 'https://market.test/release.json', '--marketplace-url', 'https://market.test'],
+    ['plugin', 'migrate', 'demo@^1.0.0'],
+    ['plugin', 'migrate', 'old.tgz'],
+    ['plugin', 'migrate', 'demo', '--api-url', 'https://user:secret@host'],
+    ['plugin', 'install', 'demo', '--confirm', revision],
+    ['plugin', 'list', '--confirm', revision],
+    ['start', '--confirm', revision],
+  ]) assert.throws(() => parseOptions(args), undefined, args.join(' '));
 });

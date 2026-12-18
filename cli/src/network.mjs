@@ -10,8 +10,6 @@ export function networkConfig(ip, webPort, mcpPort, interfaces = networkInterfac
   const addresses = wildcard
     ? [
         ...new Set([
-          '127.0.0.1',
-          ...(ip === '::' ? ['::1'] : []),
           ...Object.values(interfaces)
             .flat()
             .filter(Boolean)
@@ -22,6 +20,8 @@ export function networkConfig(ip, webPort, mcpPort, interfaces = networkInterfac
                 (ip === '::' || entry.family === 'IPv4'),
             )
             .map((entry) => entry.address),
+          '127.0.0.1',
+          ...(ip === '::' ? ['::1'] : []),
         ]),
       ]
     : [ip];

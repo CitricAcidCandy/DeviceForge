@@ -17,8 +17,10 @@ import { publicJob } from './api/jobs.ts';
 import { isLegacyCleanupWarning } from './installations.ts';
 import type { PluginInstallation } from './installations.ts';
 import type { DependencyTarget } from './dependencies/index.ts';
+import type { MigrationFactory } from './migration/ports.ts';
+import { createHttpMigrationFactory } from './migration/http-factory.ts';
 
-export function createMarketplaceServices(context: HostContext, marketplace: MarketplaceController) {
+export function createMarketplaceServices(context: HostContext, marketplace: MarketplaceController, migrationFactory?: MigrationFactory) {
   const client = createMarketplaceApi(context), management = createBrowserManagementClient(context);
   const packages = createMarketplacePackages(context, client), installed = createInstalledCatalog(context, client);
   const configurations = createMarketplaceConfigurations(context, client);
@@ -112,6 +114,7 @@ export function createMarketplaceServices(context: HostContext, marketplace: Mar
   };
   const services = {
     context, client, marketplace, management, packages, installed, installations,
+    migrationFactory: migrationFactory ?? createHttpMigrationFactory(client),
     pluginConfigurations: configurations, settings, toolSupply, artifacts,
     installationArtifacts: {
       upload: (filename: string, content: Blob, signal: AbortSignal) =>

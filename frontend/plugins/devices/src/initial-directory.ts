@@ -36,7 +36,7 @@ export function startInitialDirectoryRead(context: HostContext, waitMs = 5000): 
   let closed = false, expired = false, settled = false;
   const timer = setTimeout(() => {
     expired = true;
-    request.abort(new Error('首次设备目录读取超时，可从设备目录显式刷新'));
+    request.abort(new Error('首次读取设备列表超时，请刷新后重试'));
   }, waitMs);
   function dispose() {
     if (closed) return;
@@ -60,7 +60,7 @@ export function startInitialDirectoryRead(context: HostContext, waitMs = 5000): 
         observation.finish('unconfirmed');
         return;
       }
-      const message = error instanceof Error ? error.message : '首次设备目录读取失败，可从设备目录显式刷新';
+      const message = error instanceof Error ? error.message : '首次读取设备列表失败，请刷新后重试';
       observation.finish('failed', message, field(error, 'logId'));
       try {
         context.debug?.emit({ name: 'devices.initial_directory.failed', metadata: {

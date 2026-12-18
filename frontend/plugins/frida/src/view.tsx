@@ -21,7 +21,7 @@ const {
   TableRow,
 } = hostUi();
 import { RefreshCw, Download, FileCode2, Play } from 'lucide-react';
-const { PageTitle, EmptyState, JsonResult } = hostUi();
+const { JsonResult } = hostUi();
 import { FridaField as Field } from './field.tsx';
 import { useOperationAvailable } from '@deviceforge/business-kit/react';
 import { ActionFeedback } from '@deviceforge/business-kit/react';
@@ -40,8 +40,10 @@ import type { DeviceRef } from '@deviceforge/plugin-sdk';
 import { withSelectedDevice } from '@deviceforge/business-kit/platform';
 const { BlobDownload } = hostUi();
 
-const actionClass = 'justify-self-start @min-[641px]/frida:mt-[27px] @min-[900px]/frida:mt-0';
-const metadataClass = 'my-3 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 [&_dt]:text-muted-foreground [&_dd]:min-w-0 [&_dd]:wrap-anywhere @max-[640px]/frida-result:grid-cols-1 @max-[640px]/frida-result:gap-y-1 @max-[640px]/frida-result:[&_dd]:mb-3';
+const actionClass = 'h-10 text-studio-action text-studio-black hover:bg-studio-action-soft hover:text-studio-black';
+const optionClass = 'min-h-10 text-studio-action focus:bg-studio-action-soft focus:text-studio-black data-[state=checked]:bg-studio-selected data-[state=checked]:text-studio-black';
+const metadataClass = 'my-4 grid min-w-0 gap-x-5 gap-y-1 @min-[480px]/frida-result:grid-cols-[auto_minmax(0,1fr)] @min-[480px]/frida-result:gap-y-3 [&_dt]:text-studio-action [&_dt]:text-studio-legend [&_dd]:min-w-0 [&_dd]:wrap-anywhere @max-[480px]/frida-result:[&_dd]:mb-2';
+const previewClass = 'my-4 max-h-96 min-w-0 max-w-full overflow-auto bg-studio-scope p-4 font-mono text-studio-note text-studio-readout';
 
 type FridaView =
   | FridaDeployment
@@ -129,84 +131,11 @@ export function FridaPage({ services, instance }: { services: FridaServices; ins
     });
   return (
     <div hidden={!visible} inert={!visible} className="@container/frida-page h-full min-h-0 min-w-0 w-full overflow-hidden">
-    <section className="@container/frida mx-auto flex h-full min-h-0 min-w-0 w-full max-w-[1648px] flex-1 flex-col overflow-y-auto overscroll-contain px-6 pb-7 pt-[22px] text-[15px] @max-[900px]/frida-page:px-4 @max-[900px]/frida-page:pb-6 @max-[900px]/frida-page:pt-4" data-product-page="frida">
-      <PageTitle
-        eyebrow="深度调试"
-        title="Frida"
-        description="检查服务器状态、进程与脚本输出。部署和注入需要设备及服务端相应权限。"
-      >
-        <Button
-          variant="outline"
-          disabled={!ready || !statusAvailable || action.pending}
-          onClick={() => void run((target, signal) => services.frida.status(target, signal))}
-        >
-          <RefreshCw />
-          检查状态
-        </Button>
-      </PageTitle>
-      {!ready && (
-        <EmptyState
-          title="请选择支持 Frida 的在线设备"
-          description="注入与部署需要相应设备权限。"
-        />
-      )}
-      <div className="grid min-h-0 min-w-0 shrink-0 items-start gap-x-8 gap-y-6 @min-[900px]/frida:grid-cols-[minmax(16.25rem,18.75rem)_minmax(0,1fr)]">
-      <aside className="min-w-0 border-b border-border pb-6 @min-[900px]/frida:border-r @min-[900px]/frida:border-b-0 @min-[900px]/frida:pb-0 @min-[900px]/frida:pr-7" aria-label="Frida 执行配置">
-      <h2 className="text-base font-semibold">脚本与目标</h2>
-      <div className="my-4 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(12.5rem,100%),1fr))] items-start gap-4 @min-[900px]/frida:grid-cols-1">
-        <Field label="应用包名" value={packageId} onChange={setPackageId} />
-        <Field
-          label="执行时长（毫秒）"
-          value={duration}
-          type="number"
-          onChange={setDuration}
-          min={1000}
-          max={120000}
-        />
-        <div className="flex min-w-0 flex-col gap-[7px]">
-        <Label htmlFor={modeId}>注入模式</Label>
-        <Select
-          open={visible && modeOpen}
-          onOpenChange={(open) => setModeOpen(visibleRef.current && open)}
-          value={mode}
-          onValueChange={(value) => {
-            if (!visibleRef.current) return;
-            if (value === 'attach' || value === 'spawn') setMode(value);
-          }}
-        >
-          <SelectTrigger id={modeId} className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent onCloseAutoFocus={(event) => { if (!visibleRef.current) event.preventDefault(); }}>
-            <SelectItem value="attach">附加运行中的应用</SelectItem>
-            <SelectItem value="spawn">启动并注入应用</SelectItem>
-          </SelectContent>
-        </Select>
-        </div>
-      </div>
-      <details className="my-5 border-y border-border py-3 text-sm"><summary>服务器部署与进程</summary><div className="my-4 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(12.5rem,100%),1fr))] items-start gap-4 @min-[900px]/frida:grid-cols-1">
-        <div className="flex min-w-0 flex-col gap-[7px]">
-          <Label htmlFor={serverId}>Frida 服务器文件</Label>
-          <Input
-            id={serverId}
-            type="file"
-            onChange={(event) => setServer(event.target.files?.[0] ?? null)}
-          />
-        </div>
-        <Button
-          className={actionClass}
-          variant="outline"
-          disabled={!ready || !deployAvailable || !server || action.pending}
-          onClick={() =>
-            void run(async (target, signal) => {
-              if (!server) throw new Error('请选择服务器文件');
-              const upload = await services.frida.uploadServer(server, signal);
-              return services.frida.deploy(target, upload.data.id, signal);
-            })
-          }
-        >
-          上传并部署
-        </Button>
+    <section className="@container/frida mx-auto h-full min-h-0 min-w-0 w-full max-w-[1648px] overflow-y-auto overscroll-contain bg-background px-studio-compact py-5 text-studio-label text-studio-black @min-[960px]/frida-page:px-studio-gutter" data-product-page="frida">
+      <header className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-border pb-4">
+        <h1 className="text-studio-page font-semibold">Frida</h1>
+        {!ready && <p className="text-studio-action text-studio-legend">请选择支持 Frida 的在线设备</p>}
+        <div className="flex flex-wrap gap-2 @min-[600px]/frida:ml-auto">
         <Button
           className={actionClass}
           variant="outline"
@@ -218,19 +147,53 @@ export function FridaPage({ services, instance }: { services: FridaServices; ins
         <Button
           className={actionClass}
           variant="outline"
-          disabled={!ready || !runAvailable || action.pending}
-          onClick={() =>
-            void run((target, signal) => services.frida.runServer(target, Number(duration), signal))
-          }
+          disabled={!ready || !statusAvailable || action.pending}
+          onClick={() => void run((target, signal) => services.frida.status(target, signal))}
         >
-          <Play />
-          限时运行服务器
+          <RefreshCw />
+          检查状态
         </Button>
-      </div></details>
+        </div>
+      </header>
+      <div className="grid min-w-0 gap-5 @min-[900px]/frida:grid-cols-[minmax(20rem,34%)_minmax(0,1fr)] @min-[900px]/frida:gap-studio-gutter">
+      <aside className="min-w-0 border-b border-border pb-5 @min-[900px]/frida:border-r @min-[900px]/frida:border-b-0 @min-[900px]/frida:pb-0 @min-[900px]/frida:pr-studio-gutter" aria-label="Frida 执行配置">
+      <h2 className="text-studio-section font-semibold">脚本与目标</h2>
       <div className="my-4 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(12.5rem,100%),1fr))] items-start gap-4 @min-[900px]/frida:grid-cols-1">
-        <div className="flex min-w-0 flex-col gap-[7px]">
-          <Label htmlFor={scriptId}>UTF-8 脚本</Label>
+        <Field label="应用包名" value={packageId} onChange={setPackageId} />
+        <Field
+          label="执行时长（毫秒）"
+          value={duration}
+          type="number"
+          onChange={setDuration}
+          min={1000}
+          max={120000}
+        />
+        <div className="flex min-w-0 flex-col gap-2">
+        <Label htmlFor={modeId} className="text-studio-action text-studio-legend">注入模式</Label>
+        <Select
+          open={visible && modeOpen}
+          onOpenChange={(open) => setModeOpen(visibleRef.current && open)}
+          value={mode}
+          onValueChange={(value) => {
+            if (!visibleRef.current) return;
+            if (value === 'attach' || value === 'spawn') setMode(value);
+          }}
+        >
+          <SelectTrigger id={modeId} className="w-full min-w-0 text-studio-action data-[size=default]:h-10">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent onCloseAutoFocus={(event) => { if (!visibleRef.current) event.preventDefault(); }}>
+            <SelectItem className={optionClass} value="attach">附加运行中的应用</SelectItem>
+            <SelectItem className={optionClass} value="spawn">启动并注入应用</SelectItem>
+          </SelectContent>
+        </Select>
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-end gap-2">
+        <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-2">
+          <Label htmlFor={scriptId} className="text-studio-action text-studio-legend">UTF-8 脚本</Label>
           <Input
+            className="h-10 text-studio-action md:text-studio-action"
             id={scriptId}
             type="file"
             accept=".js,text/javascript"
@@ -238,7 +201,7 @@ export function FridaPage({ services, instance }: { services: FridaServices; ins
           />
         </div>
         <Button
-          className={actionClass}
+          className="h-10 text-studio-action"
           disabled={!ready || !scriptAvailable || !script || !packageId || action.pending}
           onClick={() =>
             void run(async (target, signal) => {
@@ -277,19 +240,59 @@ export function FridaPage({ services, instance }: { services: FridaServices; ins
           分析权限调用
         </Button>
       </div>
+      <p className="mt-2 text-studio-note text-studio-legend">部署和注入需要设备及服务端相应权限。</p>
+      <details className="mt-4 border-t border-border">
+        <summary className="cursor-pointer py-3 text-studio-action font-medium">服务器部署与运行</summary>
+        <div className="flex min-w-0 flex-wrap items-end gap-2">
+          <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-2">
+            <Label htmlFor={serverId} className="text-studio-action text-studio-legend">Frida 服务器文件</Label>
+            <Input
+              className="h-10 text-studio-action md:text-studio-action"
+              id={serverId}
+              type="file"
+              onChange={(event) => setServer(event.target.files?.[0] ?? null)}
+            />
+          </div>
+          <Button
+            className={actionClass}
+            variant="outline"
+            disabled={!ready || !deployAvailable || !server || action.pending}
+            onClick={() =>
+              void run(async (target, signal) => {
+                if (!server) throw new Error('请选择服务器文件');
+                const upload = await services.frida.uploadServer(server, signal);
+                return services.frida.deploy(target, upload.data.id, signal);
+              })
+            }
+          >
+            上传并部署
+          </Button>
+          <Button
+            className={actionClass}
+            variant="outline"
+            disabled={!ready || !runAvailable || action.pending}
+            onClick={() =>
+              void run((target, signal) => services.frida.runServer(target, Number(duration), signal))
+            }
+          >
+            <Play />
+            限时运行服务器
+          </Button>
+        </div>
+      </details>
       <ActionFeedback {...action} />
       </aside>
-      <div className="@container/frida-result min-h-60 min-w-0 space-y-3 @min-[900px]/frida:min-h-[440px]" aria-label="Frida 执行输出">
+      <div className="@container/frida-result min-w-0" aria-label="Frida 执行输出">
+      <h2 className="text-studio-section font-semibold">执行结果</h2>
       {output ? (
-        <section>
-          <h2 className="text-[17px] font-semibold">执行结果</h2>
-          <p className="mb-5 mt-2 break-all text-xs text-muted-foreground">来源 {output.reference.localId} · 任务 {output.outcome.job.id}</p>
+        <div className="min-w-0">
+          <p className="mb-4 mt-2 wrap-anywhere text-studio-note text-studio-legend">来源 <span className="font-mono">{output.reference.localId}</span> · 任务 <span className="font-mono">{output.outcome.job.id}</span></p>
           {JSON.stringify(output.reference) !== JSON.stringify(device.selection) && (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">以下属于先前设备的历史结果，不是当前设备状态。</p>
+            <p className="mb-4 border-l-2 border-warning bg-studio-scope px-4 py-2 text-studio-action text-warning">以下属于先前设备的历史结果，不是当前设备状态。</p>
           )}
-          <FridaResultView result={output.outcome.data.result} />
-          <div className="my-5 flex flex-wrap gap-2">
+          <div className="mb-4 flex flex-wrap gap-2">
             <Button
+              className={actionClass}
               variant="outline"
               disabled={download.pending}
               onClick={() => {
@@ -310,6 +313,7 @@ export function FridaPage({ services, instance }: { services: FridaServices; ins
             {output.outcome.data.artifacts.map((artifact) => (
               <Button
                 key={artifact.id}
+                className="h-auto min-h-10 max-w-full whitespace-normal text-left text-studio-action hover:bg-studio-action-soft hover:text-studio-black"
                 variant="ghost"
                 disabled={download.pending}
                 onClick={() => {
@@ -326,21 +330,22 @@ export function FridaPage({ services, instance }: { services: FridaServices; ins
                 }}
               >
                 <Download />
-                {artifact.filename}
+                <span className="min-w-0 wrap-anywhere font-mono">{artifact.filename}</span>
               </Button>
             ))}
           </div>
           <ActionFeedback {...download} />
-          {downloaded && <BlobDownload {...downloaded} label={`保存 ${downloaded.filename}`} />}
+          {downloaded && <div className="wrap-anywhere [&_a]:whitespace-normal"><BlobDownload {...downloaded} label={`保存 ${downloaded.filename}`} /></div>}
+          <FridaResultView result={output.outcome.data.result} />
           {log !== null && (
-            <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 font-mono text-xs">
+            <pre className={`${previewClass} whitespace-pre-wrap wrap-anywhere`}>
               {log || '运行日志为空'}
               {log.length === 512 * 1024 ? '\n预览最多显示 512 KiB；完整内容请下载。' : ''}
             </pre>
           )}
           <JsonResult value={output.outcome} />
-        </section>
-      ) : <div className="mb-2 pb-6 text-left"><h3 className="mb-2 text-[15px] font-semibold">尚无执行结果</h3><p className="max-w-[490px] text-sm text-muted-foreground">选择脚本并运行，输出会显示在这里。</p></div>}
+        </div>
+      ) : <p className="mt-4 text-studio-action text-studio-legend">尚无执行结果</p>}
       </div>
       </div>
     </section>
@@ -365,7 +370,7 @@ function FridaResultView({ result }: { result: FridaView }) {
         <dt>当前观测</dt>
         <dd>{result.running ? `发现进程 ${result.pids.join('、')}` : '没有发现运行进程'}</dd>
         <dt>版本输出</dt>
-        <dd className="font-mono text-xs">{result.version_output || '没有版本输出'}</dd>
+        <dd className="font-mono text-studio-note">{result.version_output || '没有版本输出'}</dd>
         <dt>所有权</dt>
         <dd>只读观测，不宣称由本次调用创建或持有</dd>
       </dl>
@@ -373,7 +378,8 @@ function FridaResultView({ result }: { result: FridaView }) {
   if ('processes' in result)
     return (
       <>
-        <h2 className="text-[17px] font-semibold">设备进程 · {result.processes.length}</h2>
+        <h3 className="mb-2 text-studio-label font-medium tabular-nums">设备进程 · {result.processes.length}</h3>
+        <div className="max-h-96 overflow-auto">
         <Table>
           <TableHeader>
             <TableRow>
@@ -384,30 +390,31 @@ function FridaResultView({ result }: { result: FridaView }) {
           <TableBody>
             {result.processes.slice(0, 1000).map((process) => (
               <TableRow key={`${process.pid}:${process.name}`}>
-                <TableCell className="font-mono text-xs">{process.pid}</TableCell>
-                <TableCell>{process.name}</TableCell>
+                <TableCell className="w-24 font-mono text-studio-note tabular-nums">{process.pid}</TableCell>
+                <TableCell className="whitespace-normal wrap-anywhere font-mono text-studio-action">{process.name}</TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
+        </div>
         {result.processes.length > 1000 && (
-          <p className="text-xs text-muted-foreground">先展示 1000 项；完整进程数据可下载产物查看。</p>
+          <p className="mt-2 text-studio-note text-studio-legend">先展示 1000 项；完整进程数据可下载产物查看。</p>
         )}
       </>
     );
   if ('deployed' in result)
     return (
       <>
-        <h2 className="text-[17px] font-semibold">服务器部署完成</h2>
-        <p className="text-xs text-muted-foreground">部署要求 Root；版本回执：</p>
-        <pre className="my-3 min-w-0 max-w-full max-h-[360px] overflow-auto rounded-[4px] bg-muted px-4 py-[14px] font-[Consolas,monospace] text-[13px] leading-[1.65]">{result.version_output}</pre>
+        <h3 className="text-studio-label font-medium text-success">服务器部署完成</h3>
+        <p className="text-studio-note text-studio-legend">部署要求 Root · 版本回执</p>
+        <pre className={previewClass}>{result.version_output}</pre>
       </>
     );
   if ('process_start_ticks' in result)
     return (
       <dl className={metadataClass}>
         <dt>本次服务器进程</dt>
-        <dd>
+        <dd className="font-mono tabular-nums">
           PID {result.pid} · 创建标识 {result.process_start_ticks}
         </dd>
         <dt>实际限时</dt>
@@ -421,7 +428,7 @@ function FridaResultView({ result }: { result: FridaView }) {
       <dl className={metadataClass}>
         <dt>脚本目标</dt>
         <dd>
-          {result.package} · {result.mode === 'attach' ? '附加进程' : '启动进程'}
+          <span className="font-mono">{result.package}</span> · {result.mode === 'attach' ? '附加进程' : '启动进程'}
         </dd>
         <dt>执行资格</dt>
         <dd>脚本已装载 · 请求 {result.duration_requested_ms} 毫秒</dd>
@@ -432,8 +439,8 @@ function FridaResultView({ result }: { result: FridaView }) {
       </dl>
       {result.hook_summary.length > 0 && (
         <details open>
-          <summary>钩子执行摘要</summary>
-          <pre className="my-3 min-w-0 max-w-full max-h-[360px] overflow-auto rounded-[4px] bg-muted px-4 py-[14px] font-[Consolas,monospace] text-[13px] leading-[1.65]">{JSON.stringify(result.hook_summary, null, 2)}</pre>
+          <summary className="cursor-pointer py-2 text-studio-action font-medium">钩子执行摘要</summary>
+          <pre className={previewClass}>{JSON.stringify(result.hook_summary, null, 2)}</pre>
         </details>
       )}
     </>

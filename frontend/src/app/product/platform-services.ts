@@ -10,6 +10,7 @@ import { createOfficialPlugins } from '../composition/official-plugins.ts';
 import type { OfficialPluginSource } from '../composition/manifest-sources.ts';
 import { registerBrowserManagementServices } from '../composition/browser-management.ts';
 import { bundledBrowserManagement } from '../composition/bundled-browser-management.ts';
+import { registerMessageService } from '../composition/message-service.ts';
 
 export interface ProductConnection {
   readonly baseUrl: string;
@@ -31,6 +32,7 @@ export function createProductPlatformServices(options: ProductPlatformOptions) {
   const runtime = createPlatformRuntime({
     ...options, mirroringSink: options.mirroringSink ?? mediaDisplay.sink,
   });
+  registerMessageService({ host: runtime.host, extensions: runtime.webPlugins.extensions }, messages);
   const pluginDefaults = createPluginDefaults({
     packages: runtime.pluginPackages, serverPlugins: runtime.serverPlugins,
     browserPlugins: runtime.webPlugins, installations: runtime.pluginInstallations,

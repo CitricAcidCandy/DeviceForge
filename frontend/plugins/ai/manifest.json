@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "deviceforge_ai",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "AI 助手",
   "description": "SDK 与 CLI 对话、实时会话和实例级资源管理",
   "market": {
