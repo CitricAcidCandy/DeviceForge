@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { RefObject } from 'react';
-import { CircleStop, Ellipsis, FileDown, PackagePlus, RefreshCw, RotateCcw, Search, Settings, Trash2, X } from 'lucide-react';
+import { CircleStop, FileDown, PackagePlus, RefreshCw, RotateCcw, Search, Settings, Trash2, X } from 'lucide-react';
 import type { LaunchSampling, StudioControls } from './StudioStage.tsx';
 import { RecentTasks, type RecentHandle } from './RecentTasks.tsx';
 import { Switch } from '../../../components/Switch/index.tsx';
@@ -35,6 +36,7 @@ function logFilename(app: Application) {
 }
 
 interface LauncherProps {
+  progressTarget: HTMLElement | null;
   services: ProductServices;
   target: DeviceRef | null;
   listing: CapabilityGate;
@@ -92,6 +94,8 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
   const sampling = useAction();
   const recentTasks = useRef<RecentHandle>(null);
   const [settings, setSettings] = useState(readSampling);
+  const [dismissed, setDismissed] = useState(false);
+  const [percent, setPercent] = useState<number>();
   const [step, setStep] = useState('');
   const [dragging, setDragging] = useState(false);
   const [autoSample, setAutoSample] = useState(() => {
@@ -114,7 +118,10 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
     }
     function accepts(data: DataTransfer, node: EventTarget | null) {
       if (internal || data.types.includes('text/uri-list') || data.types.includes('text/html')) return false;
-      if (data.files.length) return data.files.length === 1 && !!packageFormat(data.files[0]);
+      if (data.files.length) {
+        const file = data.files[0];
+        return data.files.length === 1 && !!file && !!packageFormat(file);
+      }
       // 拖动阶段文件名可能受保护，未知格式只在应用入口或抽屉内响应。
       const items = Array.from(data.items ?? []).filter((item) => item.kind === 'file');
       if (items.length > 1) return false;
@@ -187,22 +194,26 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
   function drop(files: FileList) {
     setDragging(false);
     if (!target || installation.pending) return;
+    setDismissed(false);
     const file = files[0];
     setStep('');
     void installation.run(async (signal) => {
       if (!file || files.length !== 1) throw new Error('请每次拖入一个安装包');
       try {
-        await installPackage(services, target, props.install, file, signal, (phase) => setStep(`${phase} · ${file.name}`));
+        await installPackage(services, target, props.install, file, signal, (phase, value) => {
+          setPercent(value);
+          setStep(phase + ' · ' + (file.size / 1048576).toFixed(1) + ' MiB · ' + file.name);
+        });
       } catch (error) {
         if (signal.aborted) setStep('已停止等待，请核对安装结果');
         throw error;
       }
       if (signal.aborted) return;
-      setStep(`安装完成 · ${file.name}`);
+      setStep('');
       cancel();
       setCache(null);
       setInstalled((value) => value + 1);
-    }, { pending: '正在安装应用', success: '安装完成' });
+    }, { quiet: true });
   }
   function launched(name: string) {
     const sample = props.sampleOnLaunch;
@@ -210,19 +221,31 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
       void sampling.run((signal) => sample(name, signal, settings), { pending: '正在检查采样会话', success: null });
     }
   }
+  const message = installation.error instanceof Error ? installation.error.message : step;
+  const progress = !dismissed && message && <div role={installation.pending ? 'status' : 'alert'}
+    className="min-w-0 rounded-xl bg-studio-action-soft px-3 py-2 text-xs font-medium text-studio-black">
+    <div className="flex items-center gap-2">
+      <PackagePlus aria-hidden className="size-4 shrink-0" />
+      <span className={installation.pending ? 'truncate' : 'max-h-20 flex-1 overflow-y-auto wrap-anywhere'} title={message}>{message}</span>
+      {!installation.pending && <button type="button" className="shrink-0 p-1" aria-label="关闭安装提示" onClick={() => setDismissed(true)}><X className="size-4" /></button>}
+    </div>
+    {installation.pending && <progress aria-label="安装进度" max={100} value={percent} className="mt-2 block h-1 w-full accent-studio-black" />}
+  </div>;
   return <>
+    {progress && (props.progressTarget ? createPortal(progress, props.progressTarget)
+      : <div className="absolute inset-x-1 top-full mt-1 text-left">{progress}</div>)}
     {props.frame && target && props.recents.capability && props.actions['app.start'].capability &&
       <RecentTasks ref={recentTasks} services={services} frame={props.frame} landscape={props.landscape} screen={props.screen} target={target}
         loadApps={() => { if (!cache?.list.applications && rich && !pending && !error) refresh(true); }}
         renderIcon={(app) => <AppIcon app={app} />}
-        listing={props.recents} start={props.actions['app.start']} apps={cache?.list.applications} launched={launched} />}
+        listing={props.recents} start={props.actions['app.start']} stop={props.actions['app.stop']}
+        apps={cache?.list.applications} launched={launched} />}
     {open && <LauncherPanel {...props} list={cache?.list ?? null} pending={pending}
     settings={settings} configure={(next) => {
       setSettings(next);
       try { window.localStorage.setItem(settingsKey, JSON.stringify(next)); } catch { /* 仅本次生效 */ }
     }}
     dragging={dragging} drop={drop} installing={installation.pending}
-    step={installation.error instanceof Error ? installation.error.message : step}
     autoSample={autoSample} toggleSample={(enabled) => {
       setAutoSample(enabled);
       try { window.localStorage.setItem(samplingKey, enabled ? 'on' : 'off'); } catch { /* 仅本次生效 */ }
@@ -238,7 +261,6 @@ interface PanelProps extends LauncherProps {
   configure: (settings: LaunchSampling) => void;
   dragging: boolean;
   installing: boolean;
-  step: string;
   drop: (files: FileList) => void;
   autoSample: boolean;
   toggleSample: (enabled: boolean) => void;
@@ -251,7 +273,7 @@ interface PanelProps extends LauncherProps {
 }
 
 function LauncherPanel({ services, target, listing, catalogPending, refreshCatalog, actions, trigger, close,
-  dragging, installing, step, drop, autoSample, toggleSample, launched, sampleOnLaunch,
+  dragging, installing, drop, autoSample, toggleSample, launched, sampleOnLaunch,
   settings, configure, beforeLaunch, list, pending, error, refresh, removeApp }: PanelProps) {
   const [configuring, setConfiguring] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -407,10 +429,6 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
       <PackagePlus className="size-9" /><strong>拖动到此处进行安装</strong>
       <span className="text-xs text-muted-foreground">APK · APKS · AAB</span>
     </div>}
-    {step && <div role="status" className="mx-1 mb-2 rounded-xl bg-studio-action-soft px-3 py-2 text-xs">
-      <p className="truncate" title={step}>{step}</p>
-      {installing && <progress aria-label="安装进度" className="mt-2 block h-1.5 w-full accent-studio-black" />}
-    </div>}
     {problem || !apps.length ? <div role="status" className="grid min-h-0 flex-1 place-items-center overflow-auto text-center text-sm text-muted-foreground">
       <div>
         {problem || (pending || !list ? '正在读取应用…' : term ? '没有匹配的应用' : '暂无可启动的应用')}
@@ -433,13 +451,12 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
           <div className="relative">
             <button type="button" aria-label={`启动 ${app.label}`} title={actions['app.start'].reason ?? app.identifier}
               aria-disabled={!actions['app.start'].capability || busy} onClick={() => perform('app.start', app)}
+              onContextMenu={(event) => { event.preventDefault(); showTools(event.currentTarget, app.identifier); }}
               onFocus={(event) => showTools(event.currentTarget, app.identifier)}
               className={`group flex w-full flex-col items-center gap-1.5 rounded-[18px] px-1 py-2.5 text-[13px] hover:bg-studio-selected/60 focus-visible:outline-primary ${selected ? 'bg-studio-selected' : ''}`}>
               <span className="grid size-[52px] place-items-center transition-transform group-hover:scale-105"><AppIcon app={app} /></span>
               <span className="w-full truncate">{app.label}</span>
             </button>
-            <button type="button" aria-label={`${app.label} 更多操作`} className="absolute top-0 right-0 grid size-7 place-items-center rounded-full bg-studio-action-soft [@media(hover:hover)]:hidden"
-              onClick={(event) => showTools(event.currentTarget.parentElement!, app.identifier)}><Ellipsis className="size-4" /></button>
           </div>
           {selected && <div role="toolbar" aria-label={`${app.label} 操作`} style={{ top: toolbar.top, left: toolbar.left }}
             className={`absolute z-20 w-[min(316px,calc(100%-16px))] ${toolbar.above ? '-translate-y-full pb-1' : 'pt-1'}`}>

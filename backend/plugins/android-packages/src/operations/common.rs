@@ -13,9 +13,17 @@ use std::{
 pub(super) const LIMIT: u64 = 64 * 1024 * 1024;
 
 pub(super) fn archive(path: &Path, control: &Control<'_>) -> Result<Archive> {
+    archive_with_limit(path, control, LIMIT)
+}
+
+pub(super) fn archive_with_limit(
+    path: &Path,
+    control: &Control<'_>,
+    limit: u64,
+) -> Result<Archive> {
     control.check()?;
     let metadata = fs::symlink_metadata(path).map_err(|_| Error::Io("读取包文件属性失败"))?;
-    regular(&metadata)?;
+    regular(&metadata, limit)?;
     control.check()?;
     let file = File::open(path).map_err(|_| Error::Io("读取包文件失败"))?;
     control.check()?;
@@ -23,6 +31,7 @@ pub(super) fn archive(path: &Path, control: &Control<'_>) -> Result<Archive> {
         &file
             .metadata()
             .map_err(|_| Error::Io("读取包文件属性失败"))?,
+        limit,
     )?;
     let archive = Archive::open(file, ArchiveProfile::Structure, control)?;
     let mut names = BTreeSet::new();
@@ -35,11 +44,11 @@ pub(super) fn archive(path: &Path, control: &Control<'_>) -> Result<Archive> {
     Ok(archive)
 }
 
-fn regular(metadata: &Metadata) -> Result<()> {
+fn regular(metadata: &Metadata, limit: u64) -> Result<()> {
     if !metadata.is_file() || metadata.file_type().is_symlink() || reparse(metadata) {
         return Err(Error::Invalid("包文件必须为普通文件"));
     }
-    if metadata.len() > LIMIT {
+    if metadata.len() > limit {
         return Err(Error::TooLarge);
     }
     Ok(())

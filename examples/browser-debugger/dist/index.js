@@ -1,7 +1,7 @@
 import * as e from "react";
 import { createRoot as t } from "react-dom/client";
 import { Fragment as n, jsx as r, jsxs as i } from "react/jsx-runtime";
-//#region ../examples/browser-debugger/src/geometry.ts
+//#region examples/browser-debugger/src/geometry.ts
 var a = (e, t, n) => Math.max(t, Math.min(e, Math.max(t, n)));
 function o(e, t) {
 	let n = Math.min(16, t.width / 20, t.height / 20), r = a(e.width, Math.min(640, t.width - n * 2), t.width - n * 2), i = a(e.height, Math.min(420, t.height - n * 2), t.height - n * 2);
@@ -57,7 +57,7 @@ function u(e, t, n, r, i = []) {
 	};
 }
 //#endregion
-//#region ../examples/browser-debugger/src/ball-obstacles.ts
+//#region examples/browser-debugger/src/ball-obstacles.ts
 var d = "[data-deviceforge-debugger]", f = "button,input:not([type=\"hidden\"]),select,textarea,a[href],summary,[role=\"button\"],[role=\"tab\"],[role=\"checkbox\"],[role=\"switch\"],[role=\"combobox\"],[contenteditable=\"true\"]", p = "p,h1,h2,h3,h4,h5,h6,[role=\"heading\"],dt,dd,label,output,th,td,pre";
 function m(e, t) {
 	let n = e.defaultView;
@@ -106,10 +106,10 @@ function h(e, t) {
 	};
 }
 //#endregion
-//#region ../examples/browser-debugger/src/style.ts
+//#region examples/browser-debugger/src/style.ts
 var g = "/*! tailwindcss v4.3.3 | MIT License | https://tailwindcss.com */\n@layer properties;\n@scope ([data-deviceforge-debugger]) {\n  .collapse {\n    visibility: collapse;\n  }\n  .visible {\n    visibility: visible;\n  }\n  .sr-only {\n    position: absolute;\n    width: 1px;\n    height: 1px;\n    padding: 0;\n    margin: -1px;\n    overflow: hidden;\n    clip-path: inset(50%);\n    white-space: nowrap;\n    border-width: 0;\n  }\n  .absolute {\n    position: absolute;\n  }\n  .fixed {\n    position: fixed;\n  }\n  .relative {\n    position: relative;\n  }\n  .sticky {\n    position: sticky;\n  }\n  .top-0 {\n    top: 0px;\n  }\n  .top-\\[var\\(--df-y\\)\\] {\n    top: var(--df-y);\n  }\n  .right-0 {\n    right: 0px;\n  }\n  .bottom-0 {\n    bottom: 0px;\n  }\n  .bottom-6 {\n    bottom: calc(0.25rem * 6);\n  }\n  .bottom-full {\n    bottom: 100%;\n  }\n  .left-0 {\n    left: 0px;\n  }\n  .left-1\\/2 {\n    left: calc(1 / 2 * 100%);\n  }\n  .left-\\[var\\(--df-x\\)\\] {\n    left: var(--df-x);\n  }\n  .z-10 {\n    z-index: 10;\n  }\n  .z-\\[2147483000\\] {\n    z-index: 2147483000;\n  }\n  .z-\\[2147483001\\] {\n    z-index: 2147483001;\n  }\n  .container {\n    width: 100%;\n    @media (width >= 40rem) {\n      max-width: 40rem;\n    }\n    @media (width >= 48rem) {\n      max-width: 48rem;\n    }\n    @media (width >= 64rem) {\n      max-width: 64rem;\n    }\n    @media (width >= 80rem) {\n      max-width: 80rem;\n    }\n    @media (width >= 96rem) {\n      max-width: 96rem;\n    }\n  }\n  .mx-6 {\n    margin-inline: calc(0.25rem * 6);\n  }\n  .my-2 {\n    margin-block: calc(0.25rem * 2);\n  }\n  .my-3 {\n    margin-block: calc(0.25rem * 3);\n  }\n  .mt-0\\.5 {\n    margin-top: calc(0.25rem * 0.5);\n  }\n  .mt-1 {\n    margin-top: 0.25rem;\n  }\n  .mt-2 {\n    margin-top: calc(0.25rem * 2);\n  }\n  .mt-3 {\n    margin-top: calc(0.25rem * 3);\n  }\n  .mt-4 {\n    margin-top: calc(0.25rem * 4);\n  }\n  .mr-2 {\n    margin-right: calc(0.25rem * 2);\n  }\n  .mr-auto {\n    margin-right: auto;\n  }\n  .mb-2 {\n    margin-bottom: calc(0.25rem * 2);\n  }\n  .mb-3 {\n    margin-bottom: calc(0.25rem * 3);\n  }\n  .mb-4 {\n    margin-bottom: calc(0.25rem * 4);\n  }\n  .block {\n    display: block;\n  }\n  .flex {\n    display: flex;\n  }\n  .grid {\n    display: grid;\n  }\n  .hidden {\n    display: none;\n  }\n  .inline-flex {\n    display: inline-flex;\n  }\n  .table {\n    display: table;\n  }\n  .size-4 {\n    width: calc(0.25rem * 4);\n    height: calc(0.25rem * 4);\n  }\n  .size-6 {\n    width: calc(0.25rem * 6);\n    height: calc(0.25rem * 6);\n  }\n  .size-7 {\n    width: calc(0.25rem * 7);\n    height: calc(0.25rem * 7);\n  }\n  .size-9 {\n    width: calc(0.25rem * 9);\n    height: calc(0.25rem * 9);\n  }\n  .size-12 {\n    width: calc(0.25rem * 12);\n    height: calc(0.25rem * 12);\n  }\n  .size-px {\n    width: 1px;\n    height: 1px;\n  }\n  .h-\\[var\\(--df-height\\)\\] {\n    height: var(--df-height);\n  }\n  .max-h-64 {\n    max-height: calc(0.25rem * 64);\n  }\n  .max-h-72 {\n    max-height: calc(0.25rem * 72);\n  }\n  .max-h-80 {\n    max-height: calc(0.25rem * 80);\n  }\n  .min-h-0 {\n    min-height: 0px;\n  }\n  .min-h-8 {\n    min-height: calc(0.25rem * 8);\n  }\n  .min-h-9 {\n    min-height: calc(0.25rem * 9);\n  }\n  .min-h-12 {\n    min-height: calc(0.25rem * 12);\n  }\n  .min-h-14 {\n    min-height: calc(0.25rem * 14);\n  }\n  .min-h-20 {\n    min-height: calc(0.25rem * 20);\n  }\n  .min-h-24 {\n    min-height: calc(0.25rem * 24);\n  }\n  .min-h-28 {\n    min-height: calc(0.25rem * 28);\n  }\n  .min-h-40 {\n    min-height: calc(0.25rem * 40);\n  }\n  .min-h-44 {\n    min-height: calc(0.25rem * 44);\n  }\n  .min-h-64 {\n    min-height: calc(0.25rem * 64);\n  }\n  .min-h-80 {\n    min-height: calc(0.25rem * 80);\n  }\n  .min-h-\\[52px\\] {\n    min-height: 52px;\n  }\n  .min-h-\\[72px\\] {\n    min-height: 72px;\n  }\n  .w-6 {\n    width: calc(0.25rem * 6);\n  }\n  .w-\\[var\\(--df-width\\)\\] {\n    width: var(--df-width);\n  }\n  .w-full {\n    width: 100%;\n  }\n  .max-w-24 {\n    max-width: calc(0.25rem * 24);\n  }\n  .max-w-80 {\n    max-width: calc(0.25rem * 80);\n  }\n  .max-w-xl {\n    max-width: 36rem;\n  }\n  .min-w-0 {\n    min-width: 0px;\n  }\n  .min-w-32 {\n    min-width: calc(0.25rem * 32);\n  }\n  .min-w-36 {\n    min-width: calc(0.25rem * 36);\n  }\n  .min-w-40 {\n    min-width: calc(0.25rem * 40);\n  }\n  .flex-1 {\n    flex: 1;\n  }\n  .shrink-0 {\n    flex-shrink: 0;\n  }\n  .-translate-x-1\\/2 {\n    --tw-translate-x: calc(calc(1 / 2 * 100%) * -1);\n    translate: var(--tw-translate-x) var(--tw-translate-y);\n  }\n  .cursor-pointer {\n    cursor: pointer;\n  }\n  .cursor-se-resize {\n    cursor: se-resize;\n  }\n  .touch-none {\n    touch-action: none;\n  }\n  .resize {\n    resize: both;\n  }\n  .list-inside {\n    list-style-position: inside;\n  }\n  .list-disc {\n    list-style-type: disc;\n  }\n  .grid-cols-1 {\n    grid-template-columns: repeat(1, minmax(0, 1fr));\n  }\n  .grid-cols-2 {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n  .grid-cols-\\[100px_minmax\\(0\\,1fr\\)\\] {\n    grid-template-columns: 100px minmax(0,1fr);\n  }\n  .grid-cols-\\[224px_minmax\\(0\\,1fr\\)\\] {\n    grid-template-columns: 224px minmax(0,1fr);\n  }\n  .grid-cols-\\[384px_minmax\\(0\\,1fr\\)\\] {\n    grid-template-columns: 384px minmax(0,1fr);\n  }\n  .grid-cols-\\[minmax\\(0\\,1\\.4fr\\)_minmax\\(230px\\,1fr\\)\\] {\n    grid-template-columns: minmax(0,1.4fr) minmax(230px,1fr);\n  }\n  .grid-cols-\\[minmax\\(190px\\,28\\%\\)_minmax\\(0\\,1fr\\)\\] {\n    grid-template-columns: minmax(190px,28%) minmax(0,1fr);\n  }\n  .flex-col {\n    flex-direction: column;\n  }\n  .flex-wrap {\n    flex-wrap: wrap;\n  }\n  .items-center {\n    align-items: center;\n  }\n  .items-start {\n    align-items: flex-start;\n  }\n  .justify-center {\n    justify-content: center;\n  }\n  .gap-1 {\n    gap: 0.25rem;\n  }\n  .gap-2 {\n    gap: calc(0.25rem * 2);\n  }\n  .gap-3 {\n    gap: calc(0.25rem * 3);\n  }\n  .gap-4 {\n    gap: calc(0.25rem * 4);\n  }\n  .gap-6 {\n    gap: calc(0.25rem * 6);\n  }\n  .space-y-1 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(0.25rem * var(--tw-space-y-reverse));\n      margin-block-end: calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .space-y-2 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(calc(0.25rem * 2) * var(--tw-space-y-reverse));\n      margin-block-end: calc(calc(0.25rem * 2) * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .space-y-3 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(calc(0.25rem * 3) * var(--tw-space-y-reverse));\n      margin-block-end: calc(calc(0.25rem * 3) * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .space-y-4 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(calc(0.25rem * 4) * var(--tw-space-y-reverse));\n      margin-block-end: calc(calc(0.25rem * 4) * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .space-y-5 {\n    :where(& > :not(:last-child)) {\n      --tw-space-y-reverse: 0;\n      margin-block-start: calc(calc(0.25rem * 5) * var(--tw-space-y-reverse));\n      margin-block-end: calc(calc(0.25rem * 5) * calc(1 - var(--tw-space-y-reverse)));\n    }\n  }\n  .gap-x-3 {\n    column-gap: calc(0.25rem * 3);\n  }\n  .gap-y-1 {\n    row-gap: 0.25rem;\n  }\n  .gap-y-2 {\n    row-gap: calc(0.25rem * 2);\n  }\n  .truncate {\n    overflow: hidden;\n    text-overflow: ellipsis;\n    white-space: nowrap;\n  }\n  .overflow-auto {\n    overflow: auto;\n  }\n  .overflow-hidden {\n    overflow: hidden;\n  }\n  .overflow-y-auto {\n    overflow-y: auto;\n  }\n  .overscroll-contain {\n    overscroll-behavior: contain;\n  }\n  .rounded {\n    border-radius: 0.25rem;\n  }\n  .rounded-\\[var\\(--studio-radius\\)\\] {\n    border-radius: var(--studio-radius);\n  }\n  .rounded-full {\n    border-radius: calc(infinity * 1px);\n  }\n  .rounded-lg {\n    border-radius: 0.5rem;\n  }\n  .rounded-md {\n    border-radius: 0.375rem;\n  }\n  .rounded-xl {\n    border-radius: 0.75rem;\n  }\n  .rounded-br-xl {\n    border-bottom-right-radius: 0.75rem;\n  }\n  .border {\n    border-style: var(--tw-border-style);\n    border-width: 1px;\n  }\n  .border-t {\n    border-top-style: var(--tw-border-style);\n    border-top-width: 1px;\n  }\n  .border-r {\n    border-right-style: var(--tw-border-style);\n    border-right-width: 1px;\n  }\n  .border-b {\n    border-bottom-style: var(--tw-border-style);\n    border-bottom-width: 1px;\n  }\n  .border-dashed {\n    --tw-border-style: dashed;\n    border-style: dashed;\n  }\n  .border-\\[var\\(--hairline\\)\\] {\n    border-color: var(--hairline);\n  }\n  .border-\\[var\\(--hairline-strong\\)\\] {\n    border-color: var(--hairline-strong);\n  }\n  .border-\\[var\\(--input\\)\\] {\n    border-color: var(--input);\n  }\n  .border-\\[var\\(--studio-divider\\)\\] {\n    border-color: var(--studio-divider);\n  }\n  .border-transparent {\n    border-color: transparent;\n  }\n  .bg-\\[var\\(--destructive\\)\\]\\/5 {\n    background-color: var(--destructive);\n    @supports (color: color-mix(in lab, red, red)) {\n      background-color: color-mix(in oklab, var(--destructive) 5%, transparent);\n    }\n  }\n  .bg-\\[var\\(--muted\\)\\] {\n    background-color: var(--muted);\n  }\n  .bg-\\[var\\(--primary\\)\\] {\n    background-color: var(--primary);\n  }\n  .bg-\\[var\\(--studio-action-soft\\)\\] {\n    background-color: var(--studio-action-soft);\n  }\n  .bg-\\[var\\(--studio-black\\)\\] {\n    background-color: var(--studio-black);\n  }\n  .bg-\\[var\\(--studio-selected\\)\\] {\n    background-color: var(--studio-selected);\n  }\n  .bg-\\[var\\(--success\\)\\]\\/5 {\n    background-color: var(--success);\n    @supports (color: color-mix(in lab, red, red)) {\n      background-color: color-mix(in oklab, var(--success) 5%, transparent);\n    }\n  }\n  .bg-\\[var\\(--surface-card\\)\\] {\n    background-color: var(--surface-card);\n  }\n  .bg-\\[var\\(--surface-chrome\\)\\] {\n    background-color: var(--surface-chrome);\n  }\n  .bg-\\[var\\(--surface-raised\\)\\] {\n    background-color: var(--surface-raised);\n  }\n  .bg-\\[var\\(--warning\\)\\]\\/10 {\n    background-color: var(--warning);\n    @supports (color: color-mix(in lab, red, red)) {\n      background-color: color-mix(in oklab, var(--warning) 10%, transparent);\n    }\n  }\n  .p-2 {\n    padding: calc(0.25rem * 2);\n  }\n  .p-3 {\n    padding: calc(0.25rem * 3);\n  }\n  .p-4 {\n    padding: calc(0.25rem * 4);\n  }\n  .p-5 {\n    padding: calc(0.25rem * 5);\n  }\n  .p-6 {\n    padding: calc(0.25rem * 6);\n  }\n  .px-1\\.5 {\n    padding-inline: calc(0.25rem * 1.5);\n  }\n  .px-2 {\n    padding-inline: calc(0.25rem * 2);\n  }\n  .px-3 {\n    padding-inline: calc(0.25rem * 3);\n  }\n  .px-4 {\n    padding-inline: calc(0.25rem * 4);\n  }\n  .px-5 {\n    padding-inline: calc(0.25rem * 5);\n  }\n  .px-6 {\n    padding-inline: calc(0.25rem * 6);\n  }\n  .py-0\\.5 {\n    padding-block: calc(0.25rem * 0.5);\n  }\n  .py-1 {\n    padding-block: 0.25rem;\n  }\n  .py-1\\.5 {\n    padding-block: calc(0.25rem * 1.5);\n  }\n  .py-2 {\n    padding-block: calc(0.25rem * 2);\n  }\n  .py-3 {\n    padding-block: calc(0.25rem * 3);\n  }\n  .py-4 {\n    padding-block: calc(0.25rem * 4);\n  }\n  .pt-1 {\n    padding-top: 0.25rem;\n  }\n  .pt-3 {\n    padding-top: calc(0.25rem * 3);\n  }\n  .pt-5 {\n    padding-top: calc(0.25rem * 5);\n  }\n  .pr-2 {\n    padding-right: calc(0.25rem * 2);\n  }\n  .pr-10 {\n    padding-right: calc(0.25rem * 10);\n  }\n  .pb-4 {\n    padding-bottom: calc(0.25rem * 4);\n  }\n  .pb-6 {\n    padding-bottom: calc(0.25rem * 6);\n  }\n  .pl-\\[var\\(--df-depth\\)\\] {\n    padding-left: var(--df-depth);\n  }\n  .text-center {\n    text-align: center;\n  }\n  .text-left {\n    text-align: left;\n  }\n  .text-right {\n    text-align: right;\n  }\n  .font-mono {\n    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',\n    monospace;\n  }\n  .text-base {\n    font-size: 1rem;\n    line-height: var(--tw-leading, calc(1.5 / 1));\n  }\n  .text-lg {\n    font-size: 1.125rem;\n    line-height: var(--tw-leading, calc(1.75 / 1.125));\n  }\n  .text-sm {\n    font-size: 0.875rem;\n    line-height: var(--tw-leading, calc(1.25 / 0.875));\n  }\n  .text-xl {\n    font-size: 1.25rem;\n    line-height: var(--tw-leading, calc(1.75 / 1.25));\n  }\n  .text-xs {\n    font-size: 0.75rem;\n    line-height: var(--tw-leading, calc(1 / 0.75));\n  }\n  .text-\\[11px\\] {\n    font-size: 11px;\n  }\n  .text-\\[13px\\] {\n    font-size: 13px;\n  }\n  .text-\\[15px\\] {\n    font-size: 15px;\n  }\n  .text-\\[18px\\] {\n    font-size: 18px;\n  }\n  .leading-relaxed {\n    --tw-leading: 1.625;\n    line-height: 1.625;\n  }\n  .font-medium {\n    --tw-font-weight: 500;\n    font-weight: 500;\n  }\n  .font-semibold {\n    --tw-font-weight: 600;\n    font-weight: 600;\n  }\n  .break-words {\n    overflow-wrap: break-word;\n  }\n  .break-all {\n    word-break: break-all;\n  }\n  .whitespace-pre-wrap {\n    white-space: pre-wrap;\n  }\n  .text-\\[color\\:var\\(--destructive\\)\\] {\n    color: var(--destructive);\n  }\n  .text-\\[color\\:var\\(--foreground\\)\\] {\n    color: var(--foreground);\n  }\n  .text-\\[color\\:var\\(--primary-foreground\\)\\] {\n    color: var(--primary-foreground);\n  }\n  .text-\\[color\\:var\\(--studio-action-ink\\)\\] {\n    color: var(--studio-action-ink);\n  }\n  .text-\\[color\\:var\\(--studio-lime\\)\\] {\n    color: var(--studio-lime);\n  }\n  .text-\\[color\\:var\\(--studio-white\\)\\] {\n    color: var(--studio-white);\n  }\n  .text-\\[color\\:var\\(--success\\)\\] {\n    color: var(--success);\n  }\n  .text-\\[color\\:var\\(--text-body\\)\\] {\n    color: var(--text-body);\n  }\n  .text-\\[color\\:var\\(--text-faint\\)\\] {\n    color: var(--text-faint);\n  }\n  .text-\\[color\\:var\\(--text-muted\\)\\] {\n    color: var(--text-muted);\n  }\n  .text-\\[color\\:var\\(--warning\\)\\] {\n    color: var(--warning);\n  }\n  .accent-\\[var\\(--primary\\)\\] {\n    accent-color: var(--primary);\n  }\n  .opacity-0 {\n    opacity: 0%;\n  }\n  .shadow-lg {\n    --tw-shadow: 0 10px 15px -3px var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 4px 6px -4px var(--tw-shadow-color, rgb(0 0 0 / 0.1));\n    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);\n  }\n  .select-none {\n    -webkit-user-select: none;\n    user-select: none;\n  }\n  .\\[overflow-anchor\\:none\\] {\n    overflow-anchor: none;\n  }\n  .hover\\:bg-\\[var\\(--studio-navigation\\)\\] {\n    &:hover {\n      @media (hover: hover) {\n        background-color: var(--studio-navigation);\n      }\n    }\n  }\n  .hover\\:bg-\\[var\\(--studio-selected\\)\\] {\n    &:hover {\n      @media (hover: hover) {\n        background-color: var(--studio-selected);\n      }\n    }\n  }\n  .hover\\:bg-\\[var\\(--surface-hover\\)\\] {\n    &:hover {\n      @media (hover: hover) {\n        background-color: var(--surface-hover);\n      }\n    }\n  }\n  .focus-visible\\:ring-2 {\n    &:focus-visible {\n      --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);\n      box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);\n    }\n  }\n  .focus-visible\\:ring-\\[var\\(--surface-card\\)\\] {\n    &:focus-visible {\n      --tw-ring-color: var(--surface-card);\n    }\n  }\n  .focus-visible\\:-outline-offset-2\\! {\n    &:focus-visible {\n      outline-offset: calc(2px * -1) !important;\n    }\n  }\n  .disabled\\:cursor-not-allowed {\n    &:disabled {\n      cursor: not-allowed;\n    }\n  }\n  .disabled\\:opacity-50 {\n    &:disabled {\n      opacity: 50%;\n    }\n  }\n  .disabled\\:opacity-60 {\n    &:disabled {\n      opacity: 60%;\n    }\n  }\n  .max-\\[700px\\]\\:grid-cols-1 {\n    @media (width < 700px) {\n      grid-template-columns: repeat(1, minmax(0, 1fr));\n    }\n  }\n  .\\[\\&_\\:focus-visible\\]\\:\\[outline\\:2px_solid_var\\(--ring\\)\\] {\n    & :focus-visible {\n      outline: 2px solid var(--ring);\n    }\n  }\n  .\\[\\&_\\:focus-visible\\]\\:outline-offset-2 {\n    & :focus-visible {\n      outline-offset: 2px;\n    }\n  }\n}\n@property --tw-translate-x {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0;\n}\n@property --tw-translate-y {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0;\n}\n@property --tw-translate-z {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0;\n}\n@property --tw-space-y-reverse {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0;\n}\n@property --tw-border-style {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: solid;\n}\n@property --tw-leading {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-font-weight {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@property --tw-shadow-color {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-shadow-alpha {\n  syntax: \"<percentage>\";\n  inherits: false;\n  initial-value: 100%;\n}\n@property --tw-inset-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@property --tw-inset-shadow-color {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-inset-shadow-alpha {\n  syntax: \"<percentage>\";\n  inherits: false;\n  initial-value: 100%;\n}\n@property --tw-ring-color {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-ring-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@property --tw-inset-ring-color {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-inset-ring-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@property --tw-ring-inset {\n  syntax: \"*\";\n  inherits: false;\n}\n@property --tw-ring-offset-width {\n  syntax: \"<length>\";\n  inherits: false;\n  initial-value: 0px;\n}\n@property --tw-ring-offset-color {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: #fff;\n}\n@property --tw-ring-offset-shadow {\n  syntax: \"*\";\n  inherits: false;\n  initial-value: 0 0 #0000;\n}\n@layer properties {\n  @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {\n    *, ::before, ::after, ::backdrop {\n      --tw-translate-x: 0;\n      --tw-translate-y: 0;\n      --tw-translate-z: 0;\n      --tw-space-y-reverse: 0;\n      --tw-border-style: solid;\n      --tw-leading: initial;\n      --tw-font-weight: initial;\n      --tw-shadow: 0 0 #0000;\n      --tw-shadow-color: initial;\n      --tw-shadow-alpha: 100%;\n      --tw-inset-shadow: 0 0 #0000;\n      --tw-inset-shadow-color: initial;\n      --tw-inset-shadow-alpha: 100%;\n      --tw-ring-color: initial;\n      --tw-ring-shadow: 0 0 #0000;\n      --tw-inset-ring-color: initial;\n      --tw-inset-ring-shadow: 0 0 #0000;\n      --tw-ring-inset: initial;\n      --tw-ring-offset-width: 0px;\n      --tw-ring-offset-color: #fff;\n      --tw-ring-offset-shadow: 0 0 #0000;\n    }\n  }\n}\n";
 //#endregion
-//#region ../examples/browser-debugger/src/protocol.ts
+//#region examples/browser-debugger/src/protocol.ts
 function _(e) {
 	return typeof e == "object" && !!e && !Array.isArray(e);
 }
@@ -381,7 +381,7 @@ function V(e) {
 	};
 }
 //#endregion
-//#region ../examples/browser-debugger/src/tree-utils.ts
+//#region examples/browser-debugger/src/tree-utils.ts
 function H(e, t) {
 	let n = new Map(t.map((e) => [e.id, e])), r = /* @__PURE__ */ new Set([e.id]), i = e.parentId, a = 0;
 	for (; i && a < 32 && !r.has(i);) r.add(i), a++, i = n.get(i)?.parentId ?? null;
@@ -405,7 +405,7 @@ function ee(e, t, n, r) {
 	});
 }
 //#endregion
-//#region ../examples/browser-debugger/src/ui.tsx
+//#region examples/browser-debugger/src/ui.tsx
 var U = "min-w-0 rounded-md border border-[var(--input)] bg-[var(--surface-card)] px-2 py-1.5 text-[13px] text-[color:var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50";
 function W({ children: e, primary: t = !1, soft: n = !1, ...i }) {
 	return /* @__PURE__ */ r("button", {
@@ -627,7 +627,7 @@ function ne({ value: e }) {
 	});
 }
 //#endregion
-//#region ../examples/browser-debugger/src/tree-view.tsx
+//#region examples/browser-debugger/src/tree-view.tsx
 var re = (e) => e === "yes" ? "是" : e === "no" ? "否" : "未知";
 function Z({ state: t, controller: a }) {
 	let [o, s] = e.useState(""), [c, l] = e.useState(""), [u, d] = e.useState(""), [f, p] = e.useState(""), [m, h] = e.useState(/* @__PURE__ */ new Set()), [g, _] = e.useState(!1), [x, S] = e.useState(!1), [w, T] = e.useState(""), [E, D] = e.useState("click"), [O, k] = e.useState("{\"query\":{\"role\":\"button\"},\"condition\":\"exists\"}"), [A, j] = e.useState(""), [M, N] = e.useState(""), [P, F] = e.useState(""), I = t.tree?.nodes ?? [], L = ee(I, {
@@ -1120,7 +1120,7 @@ function Z({ state: t, controller: a }) {
 	});
 }
 //#endregion
-//#region ../examples/browser-debugger/src/targets-view.tsx
+//#region examples/browser-debugger/src/targets-view.tsx
 function ie({ state: t, controller: a }) {
 	let [o, s] = e.useState("browser"), [c, l] = e.useState(t.instanceId ?? ""), [u, d] = e.useState("");
 	e.useEffect(() => {
@@ -1239,7 +1239,7 @@ function ie({ state: t, controller: a }) {
 				}, D(e)))
 			}) : /* @__PURE__ */ r(J, {
 				title: f ? "候选组件尚未出现在运行目录" : "尚无可调试目标",
-				children: "请在原市场入口启用组件，或确认选定实例在线后刷新目录。安装存在不代表此浏览器已经启用。"
+				children: o === "browser" && t.stale && !f ? "当前浏览器调试桥已断开。可切换到服务器插件，或更新 DeviceForge 启动器后重连。" : "请确认插件已启用、实例在线，然后刷新插件列表。"
 			}),
 			t.target && /* @__PURE__ */ i("details", {
 				className: "space-y-3 rounded-lg border border-[var(--hairline)] p-4",
@@ -1393,7 +1393,7 @@ function oe({ path: t, controller: n, disabled: a }) {
 	});
 }
 //#endregion
-//#region ../examples/browser-debugger/src/schema.ts
+//#region examples/browser-debugger/src/schema.ts
 function se(e, t = 0) {
 	let n = v(e);
 	if (n.default !== void 0) return S(n.default);
@@ -1426,7 +1426,7 @@ function ce(e) {
 }
 var le = (e) => b(v(e).title) || b(v(e).description);
 //#endregion
-//#region ../examples/browser-debugger/src/invoke-view.tsx
+//#region examples/browser-debugger/src/invoke-view.tsx
 function ue({ value: t, onChange: n, onError: i, label: a }) {
 	let [o, s] = e.useState(JSON.stringify(t, null, 2));
 	return /* @__PURE__ */ r("textarea", {
@@ -1649,7 +1649,7 @@ function fe({ state: t, controller: a }) {
 	});
 }
 //#endregion
-//#region ../examples/browser-debugger/src/report.ts
+//#region examples/browser-debugger/src/report.ts
 function pe(e) {
 	let t = e.activity, n = !!(t?.target && e.target && D(t.target) === D(e.target));
 	return {
@@ -1748,7 +1748,7 @@ function _e(e) {
 	};
 }
 //#endregion
-//#region ../examples/browser-debugger/src/report-pages.ts
+//#region examples/browser-debugger/src/report-pages.ts
 function ve(e) {
 	let t = v(e), n = v(v(t.report).evidence), r = [];
 	for (let e of y(n.cached_trees)) {
@@ -1790,7 +1790,7 @@ function ve(e) {
 	return null;
 }
 //#endregion
-//#region ../examples/browser-debugger/src/report-view.tsx
+//#region examples/browser-debugger/src/report-view.tsx
 function ye({ state: t, controller: n, context: a }) {
 	let [o, s] = e.useState(!1), [c, l] = e.useState(!1), [u, d] = e.useState(""), f = e.useRef(null), p = e.useRef(null), m = e.useRef(new AbortController());
 	e.useEffect(() => {
@@ -2054,7 +2054,7 @@ function ye({ state: t, controller: n, context: a }) {
 	});
 }
 //#endregion
-//#region ../examples/browser-debugger/src/activity-presentation.ts
+//#region examples/browser-debugger/src/activity-presentation.ts
 var be = {
 	inspect: "检查插件",
 	data_catalog: "查看数据目录",
@@ -2160,7 +2160,7 @@ function Te(e) {
 	}, r)];
 }
 //#endregion
-//#region ../examples/browser-debugger/src/activity-details.tsx
+//#region examples/browser-debugger/src/activity-details.tsx
 var Ee = {
 	neutral: "text-[color:var(--text-muted)]",
 	success: "text-[color:var(--success)]",
@@ -2300,7 +2300,7 @@ function De({ item: t, state: a, controller: o, compact: s, onData: c, onDetails
 	});
 }
 //#endregion
-//#region ../examples/browser-debugger/src/activity-view.tsx
+//#region examples/browser-debugger/src/activity-view.tsx
 function Oe({ state: t, controller: n, narrow: a, onData: o, onInspect: s, onDetails: c, onTargets: l }) {
 	let u = e.useRef(null), d = e.useRef(/* @__PURE__ */ new Map()), f = e.useRef(null), [p, m] = e.useState(null), h = t.activitySelectedId, g = t.activity?.items ?? [], _ = g.find((e) => e.commandId === h) ?? (t.activityDetail?.commandId === h ? t.activityDetail : null), v = t.busy === "读取调试调用" || t.busy === "读取调试调用结果", y = !!t.busy && !v, b = t.connected && !t.stale;
 	function x() {
@@ -2504,7 +2504,7 @@ function Oe({ state: t, controller: n, narrow: a, onData: o, onInspect: s, onDet
 	});
 }
 //#endregion
-//#region ../examples/browser-debugger/src/timeline-view.tsx
+//#region examples/browser-debugger/src/timeline-view.tsx
 function ke({ state: t, controller: a }) {
 	let [o, s] = e.useState(""), [c, l] = e.useState(!0), [u, d] = e.useState(""), [f, p] = e.useState(!1), [m, h] = e.useState(null), [g, _] = e.useState(""), [x, S] = e.useState(!0), C = e.useRef(null);
 	e.useEffect(() => {
@@ -2762,7 +2762,7 @@ function ke({ state: t, controller: a }) {
 	});
 }
 //#endregion
-//#region ../examples/browser-debugger/src/details-view.tsx
+//#region examples/browser-debugger/src/details-view.tsx
 function Ae({ state: e, controller: t, context: n, onInvoke: a, onResize: o }) {
 	return /* @__PURE__ */ i("div", {
 		className: "space-y-4",
@@ -2898,7 +2898,7 @@ function Ae({ state: e, controller: t, context: n, onInvoke: a, onResize: o }) {
 	});
 }
 //#endregion
-//#region ../examples/browser-debugger/src/data-view.tsx
+//#region examples/browser-debugger/src/data-view.tsx
 function je({ state: t, controller: n, narrow: a }) {
 	let [o, s] = e.useState(""), [c, l] = e.useState(""), [u, d] = e.useState(null), [f, p] = e.useState(!1), [m, h] = e.useState({}), [g, _] = e.useState("null"), [b, x] = e.useState(""), w = e.useRef(!0);
 	e.useEffect(() => (w.current = !0, () => {
@@ -3145,7 +3145,7 @@ function je({ state: t, controller: n, narrow: a }) {
 	});
 }
 //#endregion
-//#region ../examples/browser-debugger/src/view.tsx
+//#region examples/browser-debugger/src/view.tsx
 var Me = {
 	process: "调试过程",
 	targets: "选择调试插件",
@@ -3594,7 +3594,7 @@ function Ne({ controller: t, context: a }) {
 	});
 }
 //#endregion
-//#region ../examples/browser-debugger/src/controller-data.ts
+//#region examples/browser-debugger/src/controller-data.ts
 function Pe(e, t) {
 	let n = z(e, t);
 	if (!n || n.sourceId !== t) throw Error("插件数据回执缺少有效的源标识、修订或业务值，或来自其他数据源");
@@ -3648,7 +3648,7 @@ function Fe(e) {
 	};
 }
 //#endregion
-//#region ../examples/browser-debugger/src/activity-history.ts
+//#region examples/browser-debugger/src/activity-history.ts
 var Ie = 500;
 function Le(e, t, n, r, i) {
 	let a = /* @__PURE__ */ new Map();
@@ -3672,7 +3672,7 @@ function ze(e, t) {
 	return e.filter((e) => e.tool !== "inspect" && e.sequence > t).length;
 }
 //#endregion
-//#region ../examples/browser-debugger/src/controller.ts
+//#region examples/browser-debugger/src/controller.ts
 function Be(e) {
 	let t = V(e), n = new AbortController(), r = /* @__PURE__ */ new Set(), i = /* @__PURE__ */ new Set(), a = /* @__PURE__ */ new Map(), o = new AbortController(), s = 0, c = !1, l = 0, u = null, d = 0, f = {
 		open: !1,
@@ -3982,23 +3982,30 @@ function Be(e) {
 			}
 		});
 	}
-	async function U() {
+	async function U(e, t) {
+		if (f.target?.kind === "server" && f.sessionId) return R(e);
+		m({
+			connected: !1,
+			stale: !0,
+			sessionState: "disconnected",
+			notice: t + "。可选择服务器插件，浏览器插件请在更新宿主后重新连接。"
+		}), await R(e);
+	}
+	async function W() {
 		m({ open: !0 }), await C("连接调试桥", async (e) => {
 			let n = await t.service("capabilities", {}, e);
 			e.throwIfAborted(), m({ capabilities: n.data });
 			let r = v(v(n.data).bridge);
-			if (r.state === "disconnected") {
-				m({
-					instanceId: b(r.instanceId) || b(r.instance_id) || f.instanceId,
-					connected: !1,
-					stale: !0,
-					sessionState: "disconnected",
-					logId: n.logId ?? f.logId,
-					notice: b(r.reason, "调试桥已断开，请明确重新连接；不会自动选择目标或重放动作。")
-				});
-				return;
+			if (r.state === "disconnected") return m({
+				instanceId: b(r.instanceId) || b(r.instance_id) || f.instanceId,
+				logId: n.logId ?? f.logId
+			}), U(e, b(r.reason, "浏览器调试桥已断开"));
+			let i;
+			try {
+				i = await t.service("start", {}, e);
+			} catch (t) {
+				return e.throwIfAborted(), U(e, T(t).message);
 			}
-			let i = await t.service("start", {}, e);
 			e.throwIfAborted();
 			let a = b(v(i.data).instance_id);
 			if (!a) throw Error("调试桥未返回当前实例标识");
@@ -4009,9 +4016,9 @@ function Be(e) {
 			}), await R(e);
 		});
 	}
-	function W() {
+	function G() {
 		if (c) return;
-		c = !0, o.abort(), n.abort(), r.clear(), e.signal.removeEventListener("abort", W);
+		c = !0, o.abort(), n.abort(), r.clear(), e.signal.removeEventListener("abort", G);
 		let s = AbortSignal.timeout(2e3), l = [...i].map((e) => {
 			let n = a.get(e);
 			return n ? Promise.resolve(n()) : t.call("session", {
@@ -4021,14 +4028,14 @@ function Be(e) {
 		});
 		return i.clear(), a.clear(), E(Promise.allSettled(l), s).then(() => void 0, () => void 0);
 	}
-	return e.signal.addEventListener("abort", W, { once: !0 }), e.signal.aborted && W(), {
+	return e.signal.addEventListener("abort", G, { once: !0 }), e.signal.aborted && G(), {
 		snapshot: p,
 		subscribe(e) {
 			return r.add(e), () => {
 				r.delete(e);
 			};
 		},
-		open: U,
+		open: W,
 		collapse() {
 			m({ open: !1 });
 		},
@@ -4093,7 +4100,7 @@ function Be(e) {
 					installationId: t
 				},
 				open: !0
-			}), f.instanceId ? await C("带入市场目标", R, !0) : await U(), m({ notice: `市场已带入 ${e.length} 个候选组件，请核对实例、组件和代次后明确选择。` }));
+			}), f.instanceId ? await C("带入市场目标", R, !0) : await W(), m({ notice: `市场已带入 ${e.length} 个候选组件，请核对实例、组件和代次后明确选择。` }));
 		},
 		clearRequested() {
 			m({ requested: null });
@@ -4347,14 +4354,14 @@ function Be(e) {
 				notice: "已读取指定快照续页；报告仍保留分页与不完整观测说明。"
 			});
 		}),
-		dispose: W
+		dispose: G
 	};
 }
 //#endregion
-//#region ../examples/browser-debugger/src/index.tsx
+//#region examples/browser-debugger/src/index.tsx
 var Ve = {
 	id: "deviceforge_debugger",
-	version: "0.1.0",
+	version: "0.1.1",
 	apiVersion: 2,
 	panels: [],
 	contributions: { components: [{
@@ -4363,24 +4370,30 @@ var Ve = {
 		slot: "developer.tools",
 		mode: "append",
 		async mount(e, n) {
-			let i = e.ownerDocument.createElement("div");
-			i.setAttribute("data-deviceforge-debugger", ""), i.setAttribute("data-deviceforge-debugger-internal", ""), e.append(i);
-			let a = Be(n), o = t(i);
-			o.render(/* @__PURE__ */ r(Ne, {
-				controller: a,
+			let i = e.ownerDocument.location?.hostname;
+			if (!i || !([
+				"localhost",
+				"[::1]",
+				"[::ffff:7f00:1]"
+			].includes(i) || /^127(?:\.\d{1,3}){3}$/.test(i))) return () => {};
+			let a = e.ownerDocument.createElement("div");
+			a.setAttribute("data-deviceforge-debugger", ""), a.setAttribute("data-deviceforge-debugger-internal", ""), e.append(a);
+			let o = Be(n), s = t(a);
+			s.render(/* @__PURE__ */ r(Ne, {
+				controller: o,
 				context: n
 			}));
-			let s = n.extensions?.subscribeEvent("host.debugger.target_requested", (e) => {
+			let c = n.extensions?.subscribeEvent("host.debugger.target_requested", (e) => {
 				let t = v(e.data), n = (Array.isArray(t.candidates) ? y(t.candidates) : [t]).map((e) => ({
 					kind: b(v(e).target_kind),
 					pluginId: b(v(e).plugin_id)
 				})).filter((e) => (e.kind === "browser" || e.kind === "server") && e.pluginId);
-				a.requestTargets(n, b(t.installation_id) || null);
-			}), c = !1, l = n.onDispose(async () => {
-				c || (c = !0, s?.(), o.unmount(), i.remove(), await a.dispose());
+				o.requestTargets(n, b(t.installation_id) || null);
+			}), l = !1, u = n.onDispose(async () => {
+				l || (l = !0, c?.(), s.unmount(), a.remove(), await o.dispose());
 			});
 			return async () => {
-				await l();
+				await u();
 			};
 		}
 	}] }

@@ -190,8 +190,8 @@ pub(crate) fn validate_context(request: &Request, input: &Input) -> Result<()> {
             if !artifact.filename.to_ascii_lowercase().ends_with(extension) {
                 return Err(Error::Invalid(message));
             }
-            if artifact.size > FILE_LIMIT {
-                return Err(Error::TooLarge);
+            if artifact.size == 0 {
+                return Err(Error::Invalid("安装包为空"));
             }
             if artifact.sha256.len() != 64
                 || !artifact.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -278,6 +278,13 @@ mod tests {
     }
 
     #[test]
+    fn large_package_uses_authorized_length() {
+        let mut value = request();
+        value.artifacts.as_mut().unwrap().inputs[0].size = FILE_LIMIT * 9;
+        assert!(validate_context(&value, &install()).is_ok());
+    }
+
+    #[test]
     fn installation_rejects_bad_metadata_and_wrong_id_before_io() {
         for mutation in 0..4 {
             let mut value = request();
@@ -285,7 +292,7 @@ mod tests {
             match mutation {
                 0 => input.artifact_id = "ffffffff-ffff-ffff-ffff-ffffffffffff".into(),
                 1 => input.filename = "package.hap".into(),
-                2 => input.size = FILE_LIMIT + 1,
+                2 => input.size = 0,
                 _ => input.sha256 = "invalid".into(),
             }
             assert!(validate_context(&value, &install()).is_err());

@@ -1,3 +1,4 @@
+import { windowsInstaller } from '../distribution.ts';
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import { useReducedMotion } from 'motion/react';
@@ -62,13 +63,13 @@ export interface StudioInspectorProps {
   recoveryBlocked?: boolean;
   cleanupWarning?: boolean;
   onClose(): void;
+  onInstaller?: () => void;
   onDownload(): void;
   onInstall(): void;
   onMigrate?: (() => void) | undefined;
   onBeginInstall?: (() => void) | undefined;
   onDependencies?: (() => void) | undefined;
   onDebug?: (() => void) | undefined;
-  onAppearanceChange?: ((value: 'classic') => void) | undefined;
   activity?: ReactNode;
 }
 
@@ -151,10 +152,10 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
   const summaryDetails: readonly [string, string][] = summary && summary !== content && summary !== bundledError && summary !== defaultSummary
     ? [['用途', summary]] : [];
   const details: readonly [string, string][] = [
-    ['标识', entry.id], ['类型', kindLabels[entry.kind]], ['版本', entry.version], ...summaryDetails, ['来源', entry.source || entry.sourceName],
+    ['标识', entry.id], ['类型', kindLabels[entry.kind]], ['版本', entry.version], ...summaryDetails, ['来源', entry.sourceName || entry.source],
     ['平台', entry.platforms.map(platformName).join(' · ') || '未声明'], ['架构', entry.architectures.join(' · ') || '未声明'],
     ['适用范围', entry.applies_to.join(' · ') || '未声明'], ['应用方式', restartLabels[entry.restart_policy]],
-    ['调用支持', `${mcpLabels[entry.supports_mcp]}${entry.supports_agent ? ' · Agent' : ''}`], ['许可证', entry.license || '未声明'],
+    ['调用支持', `${mcpLabels[entry.supports_mcp]}${entry.supports_agent ? ' · Agent' : ''}`], ...(entry.license ? [['许可证', entry.license] as [string, string]] : []),
     ['分类', entry.categories.map((value) => categoryLabels[value] ?? value).join(' · ') || '未声明'],
     ['资源摘要', entry.resource_id || '未提供'], ...Object.entries(entry.details)
       .filter(([key]) => entry.details['bundled'] !== true || key !== 'bundled_error')
@@ -176,9 +177,9 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
     <div className={`${studioContentWidth} mb-3 shrink-0`}><Button type="button" variant="ghost" size="sm" aria-label="返回市场目录" onClick={closeInspector}><ArrowLeft className="size-4" />返回目录</Button></div>
     <div data-marketplace-detail-scroll className={studioScrollViewport}>
       <div className={`@container/inspection ${studioScrollContent} pb-4`}>
-      <div className="min-w-0 space-y-6">
+      <div className="min-w-0 space-y-4">
       <header data-cover-obstacle className="min-w-0">
-        <div className="flex min-w-0 flex-wrap items-center gap-5">
+        <div className="flex min-w-0 flex-wrap items-center gap-4">
           <StudioPreview entry={entry} usage="inspector" compact />
           <div className="min-w-0 flex-1 basis-48">
             <BlurFade key={resourceKey(entry)} duration={0.18} offset={4} blur="2px" {...(reducedMotion ? { initial: false, transition: { duration: 0, delay: 0 } } : {})}>
@@ -216,18 +217,22 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
           onReview={() => setConfirmation({ version: installed?.version ?? null, revision: installation?.revision ?? null })} />
         {installationWarning && <p role="status" className={`mt-4 ${warningClass}`}>{installationWarning}</p>}
       </CardContent></Card>}
+      {props.onInstaller && windowsInstaller(entry) && <div className="flex flex-wrap items-center gap-3 rounded-xl bg-studio-action-soft p-4">
+        <Button type="button" onClick={props.onInstaller}>下载 Windows 安装器</Button>
+        <p className="max-w-xl text-sm leading-6">安装 Node.js 22.18+ 后，停止旧服务，双击下载的 .cmd 文件。安装器会核对 SHA-256，在当前目录安装并启动，保留已有配置。</p>
+      </div>}
       {props.onMigrate && <Button type="button" variant="outline" disabled={busy} onClick={props.onMigrate} className="mt-4">合并旧安装</Button>}
       <div className={`grid min-w-0 grid-cols-1 items-start gap-y-6 ${hasOverview ? '@min-[960px]/inspection:grid-cols-[minmax(0,1fr)_370px] @min-[960px]/inspection:gap-x-12' : ''}`}>
             <div data-marketplace-overview hidden={!hasOverview} className="min-w-0">
               <BlurFade key={resourceKey(entry)} duration={0.18} offset={4} blur="2px" {...(reducedMotion ? { initial: false, transition: { duration: 0, delay: 0 } } : {})} className="min-w-0">
-              <div data-cover-obstacle className="min-w-0 space-y-5">{content && <p className="whitespace-pre-wrap break-words text-[15px] leading-7 text-body">{content}</p>}
+              <div data-cover-obstacle className="min-w-0 space-y-5">{content && <h2 className="text-lg font-semibold">简介</h2>}{content && <p className="whitespace-pre-wrap break-words text-[15px] leading-7 text-body">{content}</p>}
                 {homepage && <a href={homepage} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center gap-1 text-[13px] text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">项目主页<ArrowUpRight className="size-3.5" /></a>}
               </div>
               </BlurFade>
             </div>
             <div className={`min-w-0 ${hasOverview ? '@min-[960px]/inspection:relative @min-[960px]/inspection:before:absolute @min-[960px]/inspection:before:inset-y-0 @min-[960px]/inspection:before:-left-6 @min-[960px]/inspection:before:w-px @min-[960px]/inspection:before:bg-border' : ''}`}>
               <BlurFade duration={0.18} offset={4} blur="2px" {...(reducedMotion ? { initial: false, transition: { duration: 0, delay: 0 } } : {})}>
-                <Card data-marketplace-technical className="min-w-0 gap-0 py-0"><CardHeader className="p-5 pb-4"><CardTitle><h2 className="text-[16px] leading-6">技术资料</h2></CardTitle></CardHeader><CardContent className="px-5 pb-5"><dl data-cover-obstacle className="space-y-4">{details.map(([label, value], index) => <div key={`${label}:${index}`} className="grid grid-cols-[64px_minmax(0,1fr)] gap-4 border-b border-border pb-3 text-[13px] leading-6 last:border-b-0 last:pb-0"><dt className="text-muted-foreground">{label}</dt><dd className={`whitespace-pre-wrap break-all text-body ${label === '标识' || label === '版本' || label === '资源摘要' ? 'font-mono' : ''}`}>{value}</dd></div>)}</dl></CardContent></Card>
+                <Card data-marketplace-technical className="min-w-0 gap-0 py-0"><CardHeader className="p-5 pb-4"><CardTitle><h2 className="text-[16px] leading-6">技术资料</h2></CardTitle></CardHeader><CardContent className="px-5 pb-5"><dl data-cover-obstacle className="space-y-2">{details.map(([label, value], index) => <div key={`${label}:${index}`} className="grid grid-cols-[64px_minmax(0,1fr)] gap-3 border-b border-border pb-2 text-[13px] leading-6 last:border-b-0 last:pb-0"><dt className="text-muted-foreground">{label}</dt><dd className={`whitespace-pre-wrap break-all text-body ${label === '标识' || label === '版本' || label === '资源摘要' ? 'font-mono' : ''}`}>{value}</dd></div>)}</dl></CardContent></Card>
               </BlurFade>
             </div>
       </div>

@@ -1,3 +1,4 @@
+import { trackUpload } from '../../../services/api/upload-progress.ts';
 import type { ProductServices } from '../../../app/product/services.ts';
 import { withSelectedDevice } from '../../../app/product/device-target.ts';
 import {
@@ -13,7 +14,7 @@ export function packageFormat(file: File) {
 }
 
 export function installPackage(services: ProductServices, target: DeviceRef, gates: InstallGates,
-  file: File, signal: AbortSignal, progress: (step: string) => void) {
+  file: File, signal: AbortSignal, progress: (step: string, percent?: number) => void) {
   const format = packageFormat(file);
   if (!format || !file.size) throw new Error('请选择有效的 APK、APKS 或 AAB 文件');
   const gate = format === 'apk' ? gates.apk : gates.apks;
@@ -21,7 +22,12 @@ export function installPackage(services: ProductServices, target: DeviceRef, gat
   return withSelectedDevice(services, signal, async (reference, active) => {
     if (!sameDevice(target, reference)) throw new Error('设备已切换，请重新拖入安装包');
     progress('正在上传');
-    const uploaded = await services.artifactBrowser.upload(file.name, file, active);
+    const uploaded = await trackUpload(file, bytes => {
+      if (active.aborted) return;
+      const percent = Math.floor(bytes / file.size * 100);
+      if (percent >= 100) progress('正在校验安装包');
+      else progress('正在上传 ' + percent + '%', percent);
+    }, () => services.artifactBrowser.upload(file.name, file, active));
     active.throwIfAborted();
     let artifactId = uploaded.data.id;
     if (format === 'aab') {

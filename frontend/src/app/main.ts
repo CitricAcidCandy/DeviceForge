@@ -1,3 +1,4 @@
+import { withUploadProgress } from '../services/api/upload-progress.ts';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
@@ -82,7 +83,7 @@ export async function startFrontendApp(documentRef: Document, windowRef: Window)
       if (lifetime.signal.aborted) throw new Error('页面已关闭');
       services = createProductPlatformServices({
         baseUrl: origin,
-        transport: windowRef.fetch.bind(windowRef),
+        transport: withUploadProgress(windowRef.fetch.bind(windowRef), windowRef.location.origin),
         esmImporter: createInstalledPackageImporter(origin, import.meta.env.DEV ? officialSources.sources : undefined),
         tokenProvider: () => token || null,
         panelTarget: () => panel,

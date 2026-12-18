@@ -78,7 +78,7 @@ impl Session {
         if input.field != "artifact_id" || input.artifact_id != id {
             return Err(Error::Invalid("输入产物关联不一致"));
         }
-        if input.size > FILE_LIMIT {
+        if input.size > FILE_LIMIT && request.operation != "build_apks" {
             return Err(Error::TooLarge);
         }
         if input.sha256.len() != 64 || !input.sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
