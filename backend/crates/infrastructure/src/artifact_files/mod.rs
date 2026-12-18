@@ -47,6 +47,7 @@ async fn copy_verified(
     id: &str,
     extensions: &[&str],
     file: &mut File,
+    limit: u64,
     cancel: &CancellationToken,
     deadline: Option<Instant>,
 ) -> Result<Artifact> {
@@ -61,7 +62,7 @@ async fn copy_verified(
             extensions.join("、")
         )));
     }
-    if artifact.size > LIMIT {
+    if artifact.size > limit {
         return Err(Error::TooLarge);
     }
     let mut size = 0u64;
@@ -72,8 +73,10 @@ async fn copy_verified(
             break;
         };
         let chunk = chunk?;
-        size += chunk.len() as u64;
-        if size > artifact.size || size > LIMIT {
+        size = size
+            .checked_add(chunk.len() as u64)
+            .ok_or(Error::TooLarge)?;
+        if size > artifact.size || size > limit {
             return Err(Error::TooLarge);
         }
         hash.update(&chunk);
@@ -112,6 +115,17 @@ pub(crate) async fn materialize_until(
     cancel: CancellationToken,
     deadline: Option<Instant>,
 ) -> Result<Materialized> {
+    materialize_with_limit(store, id, extensions, cancel, deadline, LIMIT).await
+}
+
+pub(crate) async fn materialize_with_limit(
+    store: &dyn ArtifactStore,
+    id: &str,
+    extensions: &[&str],
+    cancel: CancellationToken,
+    deadline: Option<Instant>,
+    limit: u64,
+) -> Result<Materialized> {
     execution_deadline::check(&cancel, deadline)?;
     let directory = Arc::new(Temporary::new()?);
     let input = directory.path().join("package.input");
@@ -130,6 +144,7 @@ pub(crate) async fn materialize_until(
             id,
             extensions,
             &mut file,
+            limit,
             &cancel,
             Some(copy_deadline),
         ),

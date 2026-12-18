@@ -10,15 +10,35 @@ pub fn validate_apks(
     mode: BuildMode,
     control: &Control<'_>,
 ) -> Result<ApksSummary> {
-    control.check()?;
     if archive.file_size() > MAX_FILE_BYTES {
         return Err(Error::limit(LimitKind::ArchiveBytes, MAX_FILE_BYTES));
     }
-    if archive.directory().declared_size() > MAX_APKS_EXPANDED_BYTES {
-        return Err(Error::limit(
-            LimitKind::ExpandedBytes,
-            MAX_APKS_EXPANDED_BYTES,
-        ));
+    validate_with_budget(archive, mode, control, MAX_APKS_EXPANDED_BYTES)
+}
+
+/// 安装按实际包大小给出展开预算，仍检查声明长度和解压后的累计长度。
+pub fn validate_install_apks(
+    archive: &mut Archive,
+    mode: BuildMode,
+    control: &Control<'_>,
+) -> Result<ApksSummary> {
+    let budget = archive
+        .file_size()
+        .saturating_mul(4)
+        .max(MAX_APKS_EXPANDED_BYTES)
+        .min(crate::profiles::MAX_DECLARED_EXPANDED_BYTES);
+    validate_with_budget(archive, mode, control, budget)
+}
+
+fn validate_with_budget(
+    archive: &mut Archive,
+    mode: BuildMode,
+    control: &Control<'_>,
+    budget: u64,
+) -> Result<ApksSummary> {
+    control.check()?;
+    if archive.directory().declared_size() > budget {
+        return Err(Error::limit(LimitKind::ExpandedBytes, budget));
     }
     let mut names = BTreeSet::new();
     for entry in archive.directory().entries() {
@@ -54,15 +74,11 @@ pub fn validate_apks(
                 break;
             }
             count += length as u64;
-            total = total.checked_add(length as u64).ok_or(Error::limit(
-                LimitKind::ExpandedBytes,
-                MAX_APKS_EXPANDED_BYTES,
-            ))?;
-            if total > MAX_APKS_EXPANDED_BYTES {
-                return Err(Error::limit(
-                    LimitKind::ExpandedBytes,
-                    MAX_APKS_EXPANDED_BYTES,
-                ));
+            total = total
+                .checked_add(length as u64)
+                .ok_or(Error::limit(LimitKind::ExpandedBytes, budget))?;
+            if total > budget {
+                return Err(Error::limit(LimitKind::ExpandedBytes, budget));
             }
             if count > entry.size {
                 return Err(Error::InvalidArchive("APKS 成员实际长度超过声明"));

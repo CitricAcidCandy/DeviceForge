@@ -9,7 +9,7 @@ interface Request {
   readonly name: string;
   readonly input: Readonly<Record<string, unknown>>;
 }
-function fixture(phase: 'disconnected' | 'idle' | 'connected' = 'disconnected', snakeCase = false) {
+function fixture(phase: 'disconnected' | 'idle' | 'connecting' | 'connected' = 'disconnected', snakeCase = false) {
   const lifetime = new AbortController();
   const requests: Request[] = [];
   const extensions: ExtensionAccess = {
@@ -26,6 +26,7 @@ function fixture(phase: 'disconnected' | 'idle' | 'connected' = 'disconnected', 
           ...(snakeCase ? { instance_id: 'old-instance' } : { instanceId: 'old-instance' }) },
       } };
       if (request.action === 'start') {
+        if (phase === 'connecting') throw new Error('调试连接尚未就绪');
         if (phase === 'disconnected') throw new Error('调试桥已经连接或断开，请先关闭并重新创建实例');
         return { logId: null, data: { instance_id: 'current-instance' } };
       }
@@ -33,7 +34,7 @@ function fixture(phase: 'disconnected' | 'idle' | 'connected' = 'disconnected', 
       if (request.action === 'call' && request.name === 'deviceforge.debug_targets') return { logId: 'directory-log', data: {
         browser_instances: [{ instance_id: 'new-instance', plugins: [
           { plugin_id: 'business', version: '1.0.0', generation: '2' },
-        ] }], server_plugins: [],
+        ] }], server_plugins: [{ id: 'service', generation: '1', version: '1' }],
       } };
       throw new Error(`连接入口不应派发 ${request.action}/${request.name}`);
     },
@@ -56,8 +57,9 @@ test('尚未选择目标时打开断线桥显示真实断线观测，不误调�
     assert.equal(state.target, null); assert.equal(state.sessionId, null);
     assert.equal(state.error, null); assert.equal(state.busy, null);
     assert.match(state.notice, /上次心跳已断开/);
-    assert.equal(state.logId, 'bridge-observation-log');
-    assert.deepEqual(requests.map((entry) => entry.action), ['capabilities']);
+    assert.equal(state.logId, 'directory-log');
+    assert.deepEqual(requests.map((entry) => entry.action), ['capabilities', 'call']);
+    assert.equal(requests[1]?.name, 'deviceforge.debug_targets');
   } finally { await controller.dispose(); }
 });
 
@@ -68,7 +70,7 @@ test('收起后再次打开仍只观察旧桥，不隐式重建实例或回放�
     assert.equal(controller.snapshot().instanceId, 'old-instance');
     assert.equal(controller.snapshot().stale, true);
     assert.equal(controller.snapshot().error, null);
-    assert.deepEqual(requests.map((entry) => entry.action), ['capabilities', 'capabilities']);
+    assert.deepEqual(requests.map((entry) => entry.action), ['capabilities', 'call', 'capabilities', 'call']);
   } finally { await controller.dispose(); }
 });
 
@@ -85,9 +87,10 @@ test('只有显式确认才重连并读取新目录，不自动选插件或建�
     assert.equal(state.connected, true); assert.equal(state.stale, false);
     assert.equal(state.target, null); assert.equal(state.sessionId, null);
     assert.equal(state.error, null);
-    assert.deepEqual(state.targets.map((entry) => entry.pluginId), ['business']);
+    assert.deepEqual(state.targets.map((entry) => entry.pluginId), ['business', 'service']);
     assert.deepEqual(requests, [
       { action: 'capabilities', name: '', input: {} },
+      { action: 'call', name: 'deviceforge.debug_targets', input: {} },
       { action: 'reconnect', name: '', input: { confirmed: true } },
       { action: 'call', name: 'deviceforge.debug_targets', input: {} },
     ]);
@@ -106,4 +109,17 @@ test('未启动和已连接桥仍沿原启动及目录入口，不把正常打�
       assert.equal(requests[2]?.name, 'deviceforge.debug_targets');
     } finally { await controller.dispose(); }
   }
+});
+
+test('首次连接超时仍可查看服务器目标，不自动创建会话', async () => {
+  const { controller, requests } = fixture('connecting');
+  try {
+    await controller.open();
+    const state = controller.snapshot();
+    assert.equal(state.busy, null);
+    assert.equal(state.connected, false);
+    assert.equal(state.stale, true);
+    assert.ok(state.targets.some(target => target.kind === 'server' && target.pluginId === 'service'));
+    assert.deepEqual(requests.map(entry => entry.name), ['', '', 'deviceforge.debug_targets']);
+  } finally { await controller.dispose(); }
 });

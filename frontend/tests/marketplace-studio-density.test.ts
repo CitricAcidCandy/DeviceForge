@@ -324,6 +324,19 @@ test('已安装五十条在本地按十二条分页，搜索和排序回第一�
   assert.equal(state.writes(), 0); assert.equal(state.network(), 0);
 });
 
+test('已安装列表直接显示启停状态，切换仅触发对应插件的管理请求', async (unit) => {
+  const values: readonly PluginInstallation[] = [installation(0), { ...installation(1), enabled: false, status: 'installed' }];
+  const state = await fixture(unit, { catalog: [entry(0), entry(1)], installations: values });
+  await enterInstalled(state);
+  const enabled = named(state.target, '启用 资源 50');
+  assert.equal(enabled.getAttribute('aria-checked'), 'true');
+  assert.equal(named(state.target, '启用 资源 49').getAttribute('aria-checked'), 'false');
+  assert.equal(state.writes(), 0);
+  await click(enabled);
+  assert.equal(state.writes(), 1);
+  assert.equal(state.target.querySelector('[data-studio-inspector]'), null);
+});
+
 test('已安装状态筛选显示真实启停、升级与需处理资源，筛选过程不执行管理动作', async (unit) => {
   const values: readonly PluginInstallation[] = [
     installation(0),
@@ -475,16 +488,15 @@ test('已安装本地详情在元数据延迟到达后更新真实资料，保�
   assert.deepEqual(metadataIssues(remote), []);
   const state = await fixture(unit, { catalog: [], installations: [local], metadata });
   await enterInstalled(state);
-  await click(named(state.target, '卡片'));
   assert.ok(state.queries.some((query) => query.get('kind') === 'plugin' && query.get('limit') === '100'));
-  const title = named(state.target, `查看 ${local.name} 详情`);
+  const title = named(state.target, `打开 ${local.name} 详情`);
   const selectedCard = title.closest<HTMLElement>('article[data-studio-card]'); assert.ok(selectedCard);
   await click(title);
   const initial = state.target.querySelector<HTMLElement>(`section[role="region"][aria-label="${local.name} 详情"]`); assert.ok(initial);
   assert.doesNotMatch(initial.textContent ?? '', /作者暂未提供详细说明/u, '缺少作者正文时不追加市场占位说明');
   assert.equal(initial.closest('article'), null);
   await act(async () => { deliver([remote]); await new Promise<void>((resolve) => setImmediate(resolve)); });
-  assert.equal(named(state.target, `查看 ${local.name} 详情`), title, '补齐市场资料不能替换已安装条目的真实标题入口');
+  assert.equal(named(state.target, `打开 ${local.name} 详情`), title, '补齐市场资料不能替换已安装条目的真实标题入口');
   assert.equal(title.closest('article[data-studio-card]'), selectedCard);
   const current = state.target.querySelector<HTMLElement>('section[role="region"]'); assert.ok(current);
   assert.equal(current.closest('article'), null, '补齐资料后仍为独立主内容详情');

@@ -1,6 +1,6 @@
 {
   "name": "@deviceforge/browser-debugger",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "exports": { ".": { "types": "./index.d.ts", "import": "./dist/index.js" } },
   "description": "通过公开宿主服务调试浏览器与服务器插件的官方普通浏览器插件",

@@ -65,6 +65,8 @@ async function fixture(unit: TestContext, initialPreference?: string) {
     getComputedStyle: browser.window.getComputedStyle.bind(browser.window),
     requestAnimationFrame: browser.window.requestAnimationFrame.bind(browser.window),
     cancelAnimationFrame: browser.window.cancelAnimationFrame.bind(browser.window),
+    IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
     IS_REACT_ACT_ENVIRONMENT: true,
   })) {
     saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
@@ -121,7 +123,7 @@ async function fixture(unit: TestContext, initialPreference?: string) {
   const root = browser.window.document.getElementById('market');
   assert.ok(root);
   async function mount() {
-    await act(async () => { release = await mountMarketplace(root, context, instance, marketplace); });
+    await act(async () => { release = await mountMarketplace(root!, context, instance, marketplace); });
   }
   await mount();
   return { browser, root, managementCalls, transportPaths, mount, unmount, network: () => actualNetwork };
@@ -151,58 +153,18 @@ async function typeSearch(input: HTMLInputElement, content: string) {
   });
 }
 
-test('真实市场默认新版，新旧往返保留搜索与筛选且不重放管理调用', async (unit) => {
-  const fixtureState = await fixture(unit);
-  assert.ok(button(fixtureState.root, '切回旧版'));
-  for (const label of ['本地导入', '上传发布', '发现资源']) assert.ok(button(fixtureState.root, label));
-  await typeSearch(search(fixtureState.root), '保留的搜索草稿');
-  const initialNav = fixtureState.root.querySelector('[aria-label="市场导航"]');
-  assert.ok(initialNav);
-  await act(async () => { button(initialNav, '工具').click(); });
-  const originalCalls = [...fixtureState.managementCalls];
-  const originalPaths = [...fixtureState.transportPaths];
-  await act(async () => { button(fixtureState.root, '切回旧版').click(); });
-  assert.ok(button(fixtureState.root, '体验新版'));
-  assert.equal(search(fixtureState.root).value, '保留的搜索草稿');
-  const classicNav = fixtureState.root.querySelector('[aria-label="市场导航"]');
-  assert.ok(classicNav);
-  assert.equal(button(classicNav, '工具').getAttribute('data-current'), 'true');
-  assert.equal(fixtureState.browser.window.localStorage.getItem(MARKETPLACE_EXPERIENCE_KEY), 'classic');
-  await act(async () => { button(fixtureState.root, '体验新版').click(); });
-  assert.ok(button(fixtureState.root, '切回旧版'));
-  assert.equal(search(fixtureState.root).value, '保留的搜索草稿');
-  const restoredNav = fixtureState.root.querySelector('[aria-label="市场导航"]');
-  assert.ok(restoredNav);
-  assert.equal(button(restoredNav, '工具').getAttribute('data-current'), 'true');
-  assert.deepEqual(fixtureState.managementCalls, originalCalls);
-  assert.deepEqual(fixtureState.transportPaths, originalPaths);
-  assert.equal(fixtureState.browser.window.localStorage.getItem(MARKETPLACE_EXPERIENCE_KEY), 'showcase');
-  assert.equal(fixtureState.network(), 0);
-});
-
-test('选择旧版后重新挂载仍进入旧版，安装目录无需迁移', async (unit) => {
-  const fixtureState = await fixture(unit);
-  await act(async () => { button(fixtureState.root, '切回旧版').click(); });
-  await fixtureState.unmount();
-  assert.equal(fixtureState.root.childElementCount, 0);
-  await fixtureState.mount();
-  assert.ok(button(fixtureState.root, '体验新版'));
-  assert.equal(fixtureState.browser.window.localStorage.getItem(MARKETPLACE_EXPERIENCE_KEY), 'classic');
-  for (const label of ['本地导入', '上传发布', '发现资源']) assert.ok(button(fixtureState.root, label));
-  assert.equal(fixtureState.network(), 0);
-});
-
-test('本机偏好存储拒绝写入时仍可切换界面并保留草稿', async (unit) => {
-  const fixtureState = await fixture(unit);
-  unit.mock.method(fixtureState.browser.window.Storage.prototype, 'setItem', () => {
-    throw new Error('浏览器拒绝保存偏好');
-  });
-  await typeSearch(search(fixtureState.root), '不应丢失的草稿');
-  await act(async () => { button(fixtureState.root, '切回旧版').click(); });
-  assert.ok(button(fixtureState.root, '体验新版'));
-  assert.equal(search(fixtureState.root).value, '不应丢失的草稿');
-  await act(async () => { button(fixtureState.root, '体验新版').click(); });
-  assert.ok(button(fixtureState.root, '切回旧版'));
-  assert.equal(search(fixtureState.root).value, '不应丢失的草稿');
-  assert.equal(fixtureState.network(), 0);
+test('仅显示市场列表，忽略旧版偏好，搜索及目录管理仍可用', async (unit) => {
+  const state = await fixture(unit, 'classic');
+  for (const label of ['本地导入', '上传发布', '发现资源']) assert.ok(button(state.root, label));
+  assert.doesNotMatch(state.root.textContent ?? '', /切回旧版|体验新版|卡片/);
+  await typeSearch(search(state.root), '设备');
+  assert.equal(search(state.root).value, '设备');
+  const nav = state.root.querySelector('[aria-label="市场导航"]');
+  assert.ok(nav);
+  await act(async () => { button(nav, '工具').click(); });
+  assert.equal(search(state.root).value, '设备');
+  await state.unmount();
+  await state.mount();
+  assert.doesNotMatch(state.root.textContent ?? '', /切回旧版|体验新版|卡片/);
+  assert.equal(state.network(), 0);
 });

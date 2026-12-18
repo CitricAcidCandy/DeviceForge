@@ -580,7 +580,11 @@ fn sample_unknown_wrong_exit_and_mixed_metric_diagnostics_remain_hard_failures()
             fixture.plan(stage, b"", diagnostic.as_bytes(), 1);
             failure(
                 &performance::complete(&fixture, performance::request(&fixture), stage),
-                "工具依赖失败：设备连接工具执行失败，目前无法确认具体原因，请查看任务详情",
+                if diagnostic == "device offline" {
+                    "工具依赖失败：设备已离线，请检查连接后重新获取设备列表"
+                } else {
+                    "工具依赖失败：设备连接工具执行失败，目前无法确认具体原因，请查看任务详情"
+                },
             );
         }
     }

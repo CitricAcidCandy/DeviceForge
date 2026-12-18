@@ -14,6 +14,9 @@ pub const MAX_ARTIFACT_RETENTION_SECONDS: u64 = 10 * 365 * 24 * 60 * 60;
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema, PartialEq, Eq)]
 pub struct ArtifactStoreConfig {
     pub max_size: u64,
+    /// Android 安装包单独使用流式配额。旧配置仍按原单文件上限执行。
+    #[serde(default)]
+    pub install_max_size: Option<u64>,
     pub max_total_bytes: u64,
     pub retention_seconds: Option<u64>,
 }
@@ -22,6 +25,7 @@ impl Default for ArtifactStoreConfig {
     fn default() -> Self {
         Self {
             max_size: DEFAULT_ARTIFACT_MAX_SIZE,
+            install_max_size: Some(u64::MAX),
             max_total_bytes: DEFAULT_ARTIFACT_MAX_TOTAL_BYTES,
             retention_seconds: None,
         }
@@ -30,7 +34,7 @@ impl Default for ArtifactStoreConfig {
 
 impl ArtifactStoreConfig {
     pub fn validate(&self) -> Result<()> {
-        if self.max_size == 0 {
+        if self.max_size == 0 || self.install_max_size == Some(0) {
             return Err(crate::Error::Invalid("产物大小上限必须大于零".into()));
         }
         if self.max_total_bytes < self.max_size {

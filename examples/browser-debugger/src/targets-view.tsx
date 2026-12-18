@@ -24,7 +24,9 @@ export function TargetsView({ state, controller }: { state: DebuggerState; contr
         </select></label>}</>}
       <input aria-label="筛选插件" className={`${fieldClass} min-w-36 flex-1`} value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="输入插件名称或标识" />
     </div>
-    {!targets.length ? <Empty title={requested ? '候选组件尚未出现在运行目录' : '尚无可调试目标'}>请在原市场入口启用组件，或确认选定实例在线后刷新目录。安装存在不代表此浏览器已经启用。</Empty>
+    {!targets.length ? <Empty title={requested ? '候选组件尚未出现在运行目录' : '尚无可调试目标'}>{kind === 'browser' && state.stale && !requested
+        ? '当前浏览器调试桥已断开。可切换到服务器插件，或更新 DeviceForge 启动器后重连。'
+        : '请确认插件已启用、实例在线，然后刷新插件列表。'}</Empty>
       : <div className="grid grid-cols-2 gap-3 max-[700px]:grid-cols-1">{targets.map((target) => <article key={targetKey(target)}
         className={`${state.target && targetKey(state.target) === targetKey(target) ? 'border-[var(--hairline-strong)] bg-[var(--studio-selected)]' : 'border-[var(--hairline)] bg-[var(--surface-card)]'} min-w-0 space-y-2 rounded-lg border p-4`}>
         <div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 flex-1 break-all text-sm font-semibold">{target.pluginId}</h3><Badge>{target.kind === 'browser' ? '浏览器' : '服务器'}</Badge></div>

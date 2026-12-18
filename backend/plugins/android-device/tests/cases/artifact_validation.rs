@@ -1,6 +1,6 @@
 use crate::support::{
     self, Fixture,
-    artifacts::{self, ARTIFACT_ID, FILE_LIMIT},
+    artifacts::{self, ARTIFACT_ID},
     failure, success,
 };
 use serde_json::{Value, json};
@@ -102,7 +102,7 @@ fn installation_metadata_rejects_filename_extension_size_and_hash_before_configu
             json!("package.hap"),
             "输入无效：安装仅接受APK产物",
         ),
-        ("size", json!(FILE_LIMIT + 1), "数据超过插件限额"),
+        ("size", json!(0), "输入无效：安装包为空"),
         (
             "sha256",
             json!("0".repeat(63)),

@@ -262,6 +262,13 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
       }
     });
   }
+  // 服务器目录走独立的宿主调用。浏览器桥离线时仍可明确选择服务器插件。
+  async function offlineDirectory(signal: AbortSignal, reason: string) {
+    if (state.target?.kind === 'server' && state.sessionId) return directory(signal);
+    patch({ connected: false, stale: true, sessionState: 'disconnected',
+      notice: reason + '。可选择服务器插件，浏览器插件请在更新宿主后重新连接。' });
+    await directory(signal);
+  }
   async function open() {
     patch({ open: true });
     await run('连接调试桥', async (signal) => {
@@ -271,12 +278,15 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
       if (bridge.state === 'disconnected') {
         // 打开面板只观察旧连接；重建实例必须由现有显式重连入口确认。
         patch({ instanceId: text(bridge.instanceId) || text(bridge.instance_id) || state.instanceId,
-          connected: false, stale: true, sessionState: 'disconnected',
-          logId: capabilities.logId ?? state.logId,
-          notice: text(bridge.reason, '调试桥已断开，请明确重新连接；不会自动选择目标或重放动作。') });
-        return;
+          logId: capabilities.logId ?? state.logId });
+        return offlineDirectory(signal, text(bridge.reason, '浏览器调试桥已断开'));
       }
-      const start = await gateway.service('start', {}, signal);
+      let start;
+      try { start = await gateway.service('start', {}, signal); }
+      catch (error) {
+        signal.throwIfAborted();
+        return offlineDirectory(signal, failure(error).message);
+      }
       signal.throwIfAborted();
       const instanceId = text(object(start.data).instance_id);
       if (!instanceId) throw new Error('调试桥未返回当前实例标识');

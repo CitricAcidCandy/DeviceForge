@@ -71,7 +71,14 @@ fn copy(
 ) -> Result<()> {
     control.check()?;
     let before = regular(source, false)?;
-    if before.len() > FILE_LIMIT {
+    let limit = expected.map(|(size, _)| size).unwrap_or_else(|| {
+        if target.file_name().is_some_and(|name| name == "built.apks") {
+            before.len()
+        } else {
+            FILE_LIMIT
+        }
+    });
+    if before.len() > limit {
         return Err(Error::TooLarge);
     }
     if expected.is_some_and(|(size, _)| size != before.len()) {
@@ -101,7 +108,7 @@ fn copy(
         }
         count = count
             .checked_add(length as u64)
-            .filter(|size| *size <= FILE_LIMIT)
+            .filter(|size| *size <= limit)
             .ok_or(Error::TooLarge)?;
         output
             .write_all(&buffer[..length])

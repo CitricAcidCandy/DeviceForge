@@ -192,7 +192,7 @@ function inspection(root: ParentNode, name: string) {
 }
 
 function card(root: ParentNode, name: string) {
-  const result = named(root, `查看 ${name} 详情`).closest<HTMLElement>('article[data-studio-card]');
+  const result = (root.querySelector(`[aria-label="选择 ${name}"]`) ?? named(root, `查看 ${name} 详情`)).closest<HTMLElement>('article[data-studio-card]');
   assert.ok(result);
   return result;
 }
@@ -201,7 +201,7 @@ test('新版市场搜索、类型与分类只更新当前查询，保留真实�
   const state = await fixture(unit);
   const search = state.target.querySelector<HTMLInputElement>('[aria-label="搜索市场"]');
   assert.ok(search);
-  assert.ok(named(state.target, '切回旧版'));
+  assert.doesNotMatch(state.target.textContent ?? '', /切回旧版|卡片/);
   assert.ok(named(state.target, '查看 设备管理插件 详情'));
   assert.equal(state.target.querySelectorAll('button[aria-label="查看 设备管理插件 详情"]').length, 1);
   await type(search, '设备');
@@ -228,14 +228,12 @@ test('新版市场搜索、类型与分类只更新当前查询，保留真实�
 
 test('名称与默认图标分别往返同一资源，同屏技术资料保持身份且不伪造功能演示', async (unit) => {
   const state = await fixture(unit);
-  await click(named(state.target, '卡片'));
   const selectedCard = card(state.target, '设备管理插件');
-  const trigger = named(selectedCard, '查看 设备管理插件 详情');
-  assert.equal(selectedCard.querySelectorAll('button[aria-label="查看 设备管理插件 详情"]').length, 1);
+  const trigger = named(state.target, '查看 设备管理插件 详情');
   const previewTrigger = named(selectedCard, '打开 设备管理插件 详情');
   const catalogueCover = previewTrigger.closest('[data-studio-cover]'); assert.ok(catalogueCover);
   assert.equal(previewTrigger === trigger, false, '名称和媒体预览各自提供真实详情入口');
-  assert.equal(trigger.querySelector('[data-resource-title]')?.textContent, '设备管理插件');
+  assert.equal(selectedCard.querySelector('[data-resource-title]')?.textContent, '设备管理插件');
   const originalQueries = state.queries.map((query) => query.toString());
   await click(trigger);
   const detail = inspection(state.target, '设备管理插件');
@@ -277,7 +275,6 @@ test('名称与默认图标分别往返同一资源，同屏技术资料保持�
 test('返回目录后查看另一资源不串资料，默认封面不注入假截图和业务写入', async (unit) => {
   const state = await fixture(unit);
   const originalQueries = state.queries.map((query) => query.toString());
-  await click(named(state.target, '卡片'));
   const toolCard = card(state.target, '日志导出工具');
   const resourceCards = [...state.target.querySelectorAll('article[data-studio-card]')];
   assert.equal(resourceCards.length, entries.length);
@@ -292,7 +289,7 @@ test('返回目录后查看另一资源不串资料，默认封面不注入假�
   }
   const toolCover = toolCard.querySelector('[data-studio-cover-key]'); assert.ok(toolCover);
   const coverIdentity = toolCover.getAttribute('data-studio-cover-key'); assert.ok(coverIdentity);
-  await click(named(toolCard, '查看 日志导出工具 详情'));
+  await click(named(toolCard, '打开 日志导出工具 详情'));
   const toolDetail = inspection(state.target, '日志导出工具');
   const compactCover = toolDetail.querySelector('[data-studio-cover-key]'); assert.ok(compactCover);
   assert.equal(compactCover.getAttribute('data-studio-cover-key'), coverIdentity);
@@ -328,12 +325,11 @@ test('主内容详情返回后保留搜索查询、筛选和目录滚动位置',
   const navigation = state.target.querySelector('[aria-label="市场导航"]'); assert.ok(navigation);
   await click(named(navigation, '插件')); await state.settleCatalog();
   const originalQueries = state.queries.map((query) => query.toString());
-  await click(named(state.target, '卡片'));
   const deviceCard = card(state.target, '设备管理插件');
   const catalogue = state.target.querySelector('[data-marketplace-catalogue]'); assert.ok(catalogue);
   const viewport = state.target.querySelector<HTMLElement>('[data-marketplace-scroll]'); assert.ok(viewport);
   viewport.scrollTop = 184;
-  const title = named(deviceCard, '查看 设备管理插件 详情');
+  const title = named(deviceCard, '打开 设备管理插件 详情');
   await click(title);
   const detail = inspection(state.target, '设备管理插件');
   await click(named(detail, '返回市场目录'));
@@ -351,7 +347,6 @@ test('主内容详情返回后保留搜索查询、筛选和目录滚动位置',
 
 test('条目安装入口先进入同资源详情核对，确认前不执行安装写入', async (unit) => {
   const state = await fixture(unit);
-  await click(named(state.target, '卡片'));
   const selectedCard = card(state.target, '设备管理插件');
   const install = named(selectedCard, '安装');
   assert.equal(install.isConnected, true, '安装入口必须来自当前目录');
@@ -434,7 +429,6 @@ test('随附目录不重复用途副标题，详情分开保留作者资料与�
     .find((button) => button.textContent?.trim().startsWith('已安装'));
   assert.ok(installed);
   await click(installed); await state.settleCatalog();
-  await click(named(state.target, '卡片'));
   const describedCard = card(state.target, summaryTitle);
   const legacyCard = card(state.target, legacyTitle);
   const errorCard = card(state.target, errorTitle);
@@ -451,7 +445,7 @@ test('随附目录不重复用途副标题，详情分开保留作者资料与�
   assert.equal(errorCard.textContent?.includes(errorSummary), false);
   assert.equal(errorCard.textContent?.includes(generic), false);
   assert.equal(state.writes(), 0);
-  await click(named(describedCard, `查看 ${summaryTitle} 详情`));
+  await click(named(describedCard, `打开 ${summaryTitle} 详情`));
   const detail = inspection(state.target, summaryTitle);
   assert.equal(detail.textContent?.includes(summary), true, '详情保留同一资源的完整真实简介');
   assert.equal(detail.textContent?.includes(generic), false);
@@ -459,14 +453,14 @@ test('随附目录不重复用途副标题，详情分开保留作者资料与�
   assert.equal(state.writes(), 0);
   await click(named(detail, '返回市场目录'));
   assert.equal(card(state.target, summaryTitle) === describedCard, true);
-  await click(named(legacyCard, `查看 ${legacyTitle} 详情`));
+  await click(named(legacyCard, `打开 ${legacyTitle} 详情`));
   const legacyDetail = inspection(state.target, legacyTitle);
   assert.ok([...legacyDetail.querySelectorAll('[role="alert"],[role="status"]')]
     .every((message) => !metadataWarnings.test(message.textContent ?? '')), '已装随附概览不把缺摘要提升成主警告');
   assert.equal(state.writes(), 0);
   await click(named(legacyDetail, '返回市场目录'));
   assert.equal(card(state.target, legacyTitle) === legacyCard, true);
-  await click(named(errorCard, `查看 ${errorTitle} 详情`));
+  await click(named(errorCard, `打开 ${errorTitle} 详情`));
   const errorDetail = inspection(state.target, errorTitle);
   assert.equal(errorDetail.textContent?.includes(error), true, '错误条目详情也保留当前真实失败资料');
   assert.equal([...errorDetail.querySelectorAll('[role="alert"]')].some((message) => message.textContent === error), true, '错误独立呈现，不替换作者正文');
@@ -480,16 +474,6 @@ test('随附目录不重复用途副标题，详情分开保留作者资料与�
   assert.equal(technical.textContent?.includes(error), false, '错误留在所属反馈位置，不作为插件资料重复出现');
   await click(named(errorDetail, '返回市场目录'));
   assert.equal(card(state.target, errorTitle) === errorCard, true);
-  await click(named(state.target, '切回旧版'));
-  await state.settleCatalog();
-  const classicCard = named(state.target, `查看 ${errorTitle} 详情`).closest('article'); assert.ok(classicCard);
-  assert.equal(classicCard.textContent?.includes(errorSummary), true, '经典回退仍能读取作者摘要');
-  assert.equal([...classicCard.querySelectorAll('[role="alert"]')].some((message) => message.textContent === error), true, '经典回退保留同一真实错误');
-  await click(named(classicCard, `查看 ${errorTitle} 详情`));
-  const classicDetail = state.document.querySelector('[role="dialog"]'); assert.ok(classicDetail);
-  assert.equal(classicDetail.textContent?.includes(errorSummary), true);
-  assert.equal([...classicDetail.querySelectorAll('[role="alert"]')].some((message) => message.textContent === error), true);
-  assert.equal(classicDetail.textContent?.includes('bundled_error'), false);
   assert.equal(state.writes(), 0, '读取目录、查看简介与往返详情不提交安装或启停操作');
   assert.equal(state.network(), 0);
 });
@@ -509,7 +493,7 @@ test('市场对随附与第三方统一缺图呈现，不注入专属图形、�
   };
   let defaultIcon = '';
   for (const id of ['deviceforge_ai', 'deviceforge_automation', 'deviceforge_frida', 'deviceforge_files', 'deviceforge_devices', 'deviceforge_performance', 'third_party']) {
-    const entry = { ...original, id, name: `${id} 性能设备日志`, details: { bundled: id !== 'third_party' } };
+    const entry: MarketplaceEntry = { ...original, id, name: `${id} 性能设备日志`, details: { bundled: id !== 'third_party' } };
     const before = structuredClone(entry);
     await render(createElement(StudioCard, { ...callbacks, entry }));
     const media = state.target.querySelector('[data-marketplace-media="default"]'); assert.ok(media);
@@ -616,7 +600,7 @@ test('发现页已装随附资源不误报安装摘要，真实更新阻断与�
     .map((item) => item.textContent ?? '').join(' ');
   await render(createElement(StudioCard, {
     ...callbacks, entry: bundled, installed: { version: bundled.version }, cleanupWarning: true,
-    clientState: { phase: 'failed', message: '本次客户端启动失败' },
+    clientState: { id: bundled.id, revision: 'a'.repeat(64), logId: null, phase: 'failed', message: '本次客户端启动失败' },
   }));
   assert.doesNotMatch(messages(), /缺少有效资源摘要|元数据不完整/u, '仅管理随附资源不要求独立安装摘要');
   assert.match(messages(), /上次组件操作告警/u);

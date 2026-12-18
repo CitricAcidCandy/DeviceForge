@@ -3,7 +3,7 @@ import { isLoopbackDebuggerAddress } from '../../features/debugger/index.ts';
 import { createInstallationCatalog } from '../composition/installation-catalog.ts';
 
 export const BUNDLED_DEBUGGER_ID = 'deviceforge_debugger';
-export const BUNDLED_DEBUGGER_VERSION = '0.1.0';
+export const BUNDLED_DEBUGGER_VERSION = '0.1.1';
 export interface BundledDebuggerSnapshot {
   readonly phase: 'idle' | 'loading' | 'loaded' | 'disabled' | 'external' | 'unavailable' | 'failed';
   readonly message: string | null;

@@ -2,14 +2,14 @@
   "format_version": 2,
   "host_api_version": 2,
   "id": "android-device",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "name": "Android 设备",
   "description": "提供设备发现与连接、应用安装和启停、截图、输入、性能采样及 Root 分析。通过本机发现、共享复用或声明的官方来源自动准备和绑定 ADB；Java 和 bundletool 为可选工具，缺失时相应扩展能力不可用。用户负责目标设备、权限及设备端业务条件。",
   "components": [
     {
       "id": "android-device",
       "kind": "server",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "variants": []
     }
   ],

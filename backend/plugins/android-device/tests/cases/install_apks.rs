@@ -301,14 +301,14 @@ fn apks_requires_exact_unique_authorization_before_configuration_or_source_io() 
 }
 
 #[test]
-fn apks_rejects_wrong_extension_oversize_and_bad_sha_metadata_before_configuration() {
+fn apks_rejects_wrong_extension_empty_and_bad_sha_metadata_before_configuration() {
     for (key, value, expected) in [
         (
             "filename",
             json!("package.apk"),
             "输入无效：分包安装仅接受APKS产物",
         ),
-        ("size", json!(FILE_LIMIT + 1), "数据超过插件限额"),
+        ("size", json!(0), "输入无效：安装包为空"),
         (
             "sha256",
             json!("0".repeat(63)),

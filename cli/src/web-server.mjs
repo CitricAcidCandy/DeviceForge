@@ -71,6 +71,50 @@ function proxy(request, response, backendPort) {
   request.pipe(upstream);
 }
 
+// /tasks 与 /debugger 共用连接。保留真实同源 Origin，让后端按命名空间限制调试。
+function proxyRealtime(request, client, head, backendPort, allowedHosts, mcpOnly) {
+  const { host, origin, upgrade } = request.headers;
+  const reject = (status) => client.end('HTTP/1.1 ' + status + ' Rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+  client.on('error', () => client.destroy());
+  const path = request.url.split('?', 1)[0];
+  if (mcpOnly || !['/api/v2/realtime/socket.io', '/api/v2/realtime/socket.io/'].includes(path))
+    return reject(404);
+  if (request.method !== 'GET' || upgrade?.toLowerCase() !== 'websocket' ||
+      request.headers['content-length'] || request.headers['transfer-encoding']) return reject(400);
+  if (!allowedHosts.includes(host) || origin !== 'http://' + host) return reject(403);
+  // 回环后端看到的是代理地址，不能让远端请求通过 Host 冒充本机。
+  const peer = client.remoteAddress?.replace(/^::ffff:/, '');
+  if (/^(localhost|127\.|\[::1\])/i.test(host) && peer !== '::1' && !peer?.startsWith('127.'))
+    return reject(403);
+  const upstream = upstreamRequest({
+    host: '127.0.0.1', port: backendPort, path: request.url, agent: false,
+    headers: { ...headers(request.headers), host: '127.0.0.1:' + backendPort,
+      origin, connection: 'Upgrade', upgrade: 'websocket' },
+  });
+  client.once('close', () => upstream.destroy());
+  upstream.setTimeout(10000, () => upstream.destroy());
+  upstream.once('error', () => { if (!client.destroyed && !client.writableEnded) reject(502); });
+  upstream.once('response', (response) => {
+    response.resume();
+    reject(response.statusCode >= 400 ? response.statusCode : 502);
+  });
+  upstream.once('upgrade', (response, socket, initial) => {
+    if (client.destroyed) return socket.destroy();
+    socket.setTimeout(0);
+    socket.on('error', () => socket.destroy());
+    socket.once('close', () => client.destroy());
+    client.once('close', () => socket.destroy());
+    const lines = ['HTTP/1.1 101 Switching Protocols'];
+    for (let i = 0; i < response.rawHeaders.length; i += 2)
+      lines.push(response.rawHeaders[i] + ': ' + response.rawHeaders[i + 1]);
+    client.write(lines.join('\r\n') + '\r\n\r\n');
+    if (initial.length) client.write(initial);
+    if (head.length) socket.write(head);
+    socket.pipe(client).pipe(socket);
+  });
+  upstream.end();
+}
+
 async function staticFile(request, response, root, pathname) {
   if (!['GET', 'HEAD'].includes(request.method)) {
     failure(response, 405, '静态资源只支持 GET/HEAD');
@@ -166,6 +210,8 @@ export async function startWebServer({
         failure(response, 500, '静态资源读取失败'),
       );
   });
+  server.on('upgrade', (request, client, head) =>
+    proxyRealtime(request, client, head, backendPort, allowedHosts, mcpOnly));
   const sockets = new Set();
   server.on('connection', (socket) => {
     sockets.add(socket);

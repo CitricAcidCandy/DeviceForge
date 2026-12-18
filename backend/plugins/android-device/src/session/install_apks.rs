@@ -86,7 +86,7 @@ impl Session {
             let control = Control::new(Some(deadline), &cancelled);
             let mut archive = Archive::open(file, ArchiveProfile::Structure, &control)
                 .map_err(apks::structure_error)?;
-            android::validate_apks(&mut archive, BuildMode::Default, &control)
+            android::validate_install_apks(&mut archive, BuildMode::Default, &control)
                 .map_err(apks::package_error)?;
             check()
         })
