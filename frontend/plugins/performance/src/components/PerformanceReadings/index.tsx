@@ -52,6 +52,24 @@ export function PerformanceReadings({ readings }: { readings: readonly Performan
         description="读取当前会话样本；首个 CPU 差分或无有效观测的指标保留为空。"
       />
     );
+  if (readings[0]?.metrics) return (
+    <ol className="divide-y">
+      {readings.map((reading) => (
+        <li key={reading.sequence} className="py-2 text-sm">
+          <p>{reading.sequence} · {new Date(reading.captured_at).toLocaleString()} · PID {reading.pid}</p>
+          <dl className="grid grid-cols-[1fr_auto] gap-x-2 tabular-nums">
+            {reading.metrics?.map((metric) => (
+              <div className="contents" key={metric.id}>
+                <dt title={metric.id}>{metric.label} · {metric.scope === 'device' ? '设备' : '进程'}</dt>
+                <dd>{metric.value ?? '—'} {metric.unit}</dd>
+              </div>
+            ))}
+          </dl>
+          <JsonResult value={reading} />
+        </li>
+      ))}
+    </ol>
+  );
   return (
     <div className="table-scroll">
       <Table>

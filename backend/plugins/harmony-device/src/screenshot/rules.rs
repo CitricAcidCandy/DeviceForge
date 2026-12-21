@@ -1,8 +1,9 @@
 use super::{models::FILE_LIMIT, scripts};
 use crate::{Error, Result};
 
-pub(super) fn utf8(bytes: &[u8]) -> Result<&str> {
-    std::str::from_utf8(bytes).map_err(|_| Error::Dependency("截图回执不是有效UTF-8"))
+pub(super) fn utf8(bytes: &[u8]) -> Result<String> {
+    let raw = std::str::from_utf8(bytes).map_err(|_| Error::Dependency("截图回执不是有效UTF-8"))?;
+    crate::rules::receipt_lines(raw).ok_or(Error::Dependency("截图缺少完整终端回执"))
 }
 
 pub(super) fn terminal<'a>(text: &'a str, kind: &str, token: &str) -> Result<&'a str> {

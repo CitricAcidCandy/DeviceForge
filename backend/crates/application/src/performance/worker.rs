@@ -1,4 +1,5 @@
 //! 有界后台采样与会话提交序列；采样不占普通 Job 工作线程，也不创建嵌套 Job。
+use super::source::StreamReader;
 use super::*;
 use deviceforge_observability::LogContext;
 use futures_util::FutureExt;
@@ -6,6 +7,11 @@ use std::{future::pending, panic::AssertUnwindSafe, time::Duration};
 use tokio::{sync::OwnedSemaphorePermit, time::MissedTickBehavior};
 use tokio_util::task::task_tracker::TaskTrackerToken;
 use tracing::Instrument;
+
+enum Sample {
+    Pull(Box<RawPerformance>),
+    Stream(StreamSample),
+}
 
 struct SampleFlight {
     runtime: Arc<Runtime>,
@@ -134,6 +140,7 @@ impl PerformanceService {
             session.request.interval_ms,
         )));
         interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let mut stream = StreamReader::default();
         loop {
             if Instant::now() >= runtime.deadline {
                 return self
@@ -158,7 +165,13 @@ impl PerformanceService {
             if current.state.terminal() {
                 return Ok(());
             }
+            if current.samples >= 3600 {
+                return self
+                    .finish(&session.id, &runtime, PerformanceState::Completed, None)
+                    .await;
+            }
             if current.state == PerformanceState::Paused {
+                stream.pause();
                 tokio::select! {
                     biased;
                     _ = tokio::time::sleep_until(runtime.deadline) => {},
@@ -182,11 +195,16 @@ impl PerformanceService {
                 },
                 _ = interval.tick() => {},
             }
-            self.tick(session, runtime.clone()).await?;
+            self.tick(session, runtime.clone(), &mut stream).await?;
         }
     }
 
-    async fn tick(&self, session: &PerformanceSession, runtime: Arc<Runtime>) -> Result<()> {
+    async fn tick(
+        &self,
+        session: &PerformanceSession,
+        runtime: Arc<Runtime>,
+        stream: &mut StreamReader,
+    ) -> Result<()> {
         let admitted = Instant::now();
         let deadline = runtime
             .binding
@@ -216,10 +234,25 @@ impl PerformanceService {
         let span = tracing::info_span!("性能采样", session_id = %session.id, sample_revision = current.revision,
             source_plugin_id = %runtime.binding.as_ref().map(|binding| binding.reference.plugin_id.as_str()).unwrap_or(""),
             source_generation = %runtime.binding.as_ref().map(|binding| binding.reference.generation.as_str()).unwrap_or(""));
-        let result = self
-            .execute_sample(&session.request.target, &runtime, &context, &mut flight)
-            .instrument(span)
-            .await;
+        let result = async {
+            if let (Source::Registered(access), Some(binding)) = (&self.0.source, &runtime.binding)
+                && binding.is_stream()
+            {
+                let permit = context
+                    .wait(self.0.sample_workers.clone().acquire_owned())
+                    .await?
+                    .map_err(|_| Error::Conflict("性能采样工作池已关闭".into()))?;
+                let value = context
+                    .wait(stream.next(binding, access, current.revision))
+                    .await??;
+                return Ok((Sample::Stream(value), permit));
+            }
+            self.execute_sample(&session.request.target, &runtime, &context, &mut flight)
+                .await
+                .map(|(raw, permit)| (Sample::Pull(Box::new(raw)), permit))
+        }
+        .instrument(span)
+        .await;
         let outcome = match result {
             Ok(sample) => {
                 self.append_sample(
@@ -310,7 +343,7 @@ impl PerformanceService {
         revision: u64,
         runtime: Arc<Runtime>,
         context: &CallContext,
-        sample: (RawPerformance, OwnedSemaphorePermit),
+        sample: (Sample, OwnedSemaphorePermit),
         flight: SampleFlight,
     ) -> Result<()> {
         let (raw, permit) = sample;
@@ -333,7 +366,10 @@ impl PerformanceService {
                 return Ok(());
             }
             commit_context.check()?;
-            store.append(&id, revision, raw)?;
+            match raw {
+                Sample::Pull(raw) => store.append(&id, revision, *raw)?,
+                Sample::Stream(sample) => store.append_stream(&id, revision, sample)?,
+            };
             Ok(())
         })
         .await

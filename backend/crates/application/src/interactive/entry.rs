@@ -27,6 +27,7 @@ pub(super) struct Entry {
     pub admission: tokio::sync::Mutex<InputAdmission>,
     pub ready: tokio::sync::watch::Sender<Option<SessionResult<()>>>,
     pub finished: tokio::sync::watch::Sender<bool>,
+    pub output_ready: tokio::sync::Notify,
     pub release_requested: AtomicBool,
 }
 
@@ -52,6 +53,7 @@ impl Entry {
             admission: Default::default(),
             ready,
             finished,
+            output_ready: Default::default(),
             release_requested: AtomicBool::new(false),
         }
     }
@@ -120,6 +122,7 @@ impl Entry {
         let sequence = chunk.sequence;
         record.output.append(chunk)?;
         record.info.output_sequence = sequence;
+        self.output_ready.notify_one();
         Ok(())
     }
 

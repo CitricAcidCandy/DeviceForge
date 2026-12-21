@@ -10,7 +10,12 @@
 
 ## 版本化公开服务
 
-激活时通过公开扩展登记 `<identity.id>.api@1`；默认身份对应 `deviceforge_performance.api@1`，不占用 `host.*`。服务支持八个动作：`start`、`inspect`、`pause`、`resume`、`stop`、`samples`、`list`、`capabilities`。`capabilities` 只接受 `{ action: 'capabilities' }`；其余请求使用 `{ action, input }`，动作字段、会话 UUID、分页、采样间隔与时长沿已迁模型严格校验。请求最多 16KiB，结果最多 4MiB，按 UTF-8 JSON 字节计数，拒绝未知字段、非有限值和循环数据。
+公开服务 `deviceforge_performance.api@1` 接受 `{ action, input }`。请求最多 16 KiB，结果最多 4 MiB，按 UTF-8 JSON 字节计数。
+
+- `start` 使用 `{ target: { device, application_id }, interval_ms, duration_secs }`，`capabilities` 使用 `{ device }`。设备包含 `provider_id`、`generation` 和 `local_id`。应用标识为 1 到 255 个字符，每段匹配 `[a-zA-Z0-9_-]+`，允许单段。旧版 `{ device_id, package }` 目标和无 input 的能力查询继续使用 Android 接口。
+- `sampleOnLaunch` 接受通用创建参数或旧的扁平参数。按完整设备来源跳过运行中或暂停中的采集。手动与自动采集均由服务端选择采样方式。
+- `inspect`、`pause`、`resume`、`stop`、`samples`、`list` 统一调用 `performance.*`。返回的会话目标仍为 `{ device_id, package }`，历史按 `source` 识别。来源操作以 `.performance.stream` 结尾时按读数中的 `metrics` 绘图。
+- 只读扩展点 `deviceforge_performance.telemetry@1` 对流会话提供 `streamPoints: [{ time, pid, metrics }]`，旧的 `points` 为空，避免将动态指标强行换算为 FPS、CPU 和内存。
 
 服务专属模型在第一次调用时按需创建，与视图挂载创建的模型不共享；激活不请求操作目录、不联网、不自动启动会话。调用信号、插件作用域及释放信号共同取消等待；卸载释放本代模型并撤销登记，旧句柄和晚到响应不能复活新代。成功、HTTP 错误、失败任务和结果限额错误保留本次真实日志；日志为空仍为空，不用历史日志补齐。一次失败不封禁独立新调用，未知控制状态仍遵守模型原有的同会话显式重查约束。
 

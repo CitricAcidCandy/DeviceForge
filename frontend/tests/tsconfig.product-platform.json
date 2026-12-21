@@ -5,7 +5,7 @@
     "../src/app/product/platform-services.ts",
     "../src/app/product/legacy-services.ts",
     "../src/app/product/services.ts",
-    "../src/app/product/device-views.tsx",
+    "../plugins/device-views/src/index.ts",
     "product-platform-boundary.test.ts",
     "product-legacy-business.test.ts",
     "composition-startup.test.ts",

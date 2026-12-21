@@ -199,7 +199,7 @@ async function waitFor(test: (value: Fields) => boolean, name: string, ms = 1200
 
 function curvesReady(value: Fields): boolean {
   const charts = value['charts'];
-  return Array.isArray(charts) && charts.length === 2 && charts.every((chart: unknown) =>
+  return Array.isArray(charts) && charts.length === 3 && charts.every((chart: unknown) =>
     object(chart) && typeof chart['width'] === 'number' && chart['width'] > 0 &&
     typeof chart['height'] === 'number' && chart['height'] > 0 &&
     Array.isArray(chart['series']) && chart['series'].length > 0 &&
@@ -207,10 +207,9 @@ function curvesReady(value: Fields): boolean {
       Array.isArray(series['data']) && series['data'].length === value['count']));
 }
 function curves(value: Fields): Map<string, number> {
-  assert.ok(curvesReady(value), '所有曲线必须有正尺寸 Canvas 和与真实样本等长的 ECharts series.data');
+  assert.ok(curvesReady(value), '每个 SVG 必须有可见尺寸，各条路径须与真实样本逐点对应');
   const result = new Map<string, number>();
   for (const chart of objects(value['charts'])) {
-    assert.ok(number(chart['canvasWidth']) > 0 && number(chart['canvasHeight']) > 0, 'Canvas 位图尺寸必须非零');
     for (const series of objects(chart['series'])) {
       const data: unknown = series['data'];
       assert.ok(Array.isArray(data));
@@ -307,7 +306,7 @@ async function run(): Promise<void> {
   grew(first, second);
   highFps(second);
   assert.deepEqual(second['imageFailures'], [], '出现设备画面解码或近邻关联失败');
-  passed('模型点数与每条 ECharts series.data 首次增长，高帧量程包含真实峰值，至少一帧成功解码并近邻关联');
+  passed('模型点数与 SVG 对应序列首次增长，高帧量程包含真实峰值，至少一帧成功解码并近邻关联');
   stage = '消费暂停与继续';
   report['pause'] = await invoke('control', '"pause"');
   const paused = record(await invoke('readState'));
@@ -336,7 +335,7 @@ async function run(): Promise<void> {
   assert.ok(number(record(narrow['viewport'])['documentWidth']) <= 390, '窄屏页面产生横向溢出');
   assert.deepEqual(narrow['imageFailures'], [], '窄屏画面解码或关联失败');
   report['narrow'] = narrow;
-  passed('390 像素窄屏仍有非零 Canvas、真实曲线与已解码画面，未发生文档横向溢出');
+  passed('390 像素窄屏仍有可见 SVG、真实曲线与已解码画面，未发生文档横向溢出');
   await delay(2200);
   const terminalAgain = record(await invoke('readTerminal'));
   assert.equal(record(terminalAgain['session'])['state'], 'stopped');

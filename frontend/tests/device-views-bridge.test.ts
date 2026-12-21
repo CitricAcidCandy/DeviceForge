@@ -13,7 +13,8 @@ import { createWorkspaceRegistry } from '../src/plugins/workspace/index.ts';
 import { createPointRegistry } from '../src/plugins/points/index.ts';
 import { createOperationState } from '../src/features/operations/models/state.ts';
 import type { OperationDto } from '../src/services/api/index.ts';
-import { deviceTarget, screenWorkbenchTarget, DEVICE_APPS_INSTANCE_ID, DEVICE_APPS_VIEW, DEVICE_SCREEN_VIEW,
+import type { SessionScreenSource } from '@deviceforge/business-kit/media';
+import { DEVICE_SCREEN_SOURCES, deviceTarget, screenWorkbenchTarget, DEVICE_APPS_INSTANCE_ID, DEVICE_APPS_VIEW, DEVICE_SCREEN_VIEW,
   DEVICE_WORKBENCH_INSTANCE_ID, DEVICES_PLUGIN_ID } from '../plugins/devices/src/model.ts';
 import { DEVICE_WORKBENCH_PANE_EVENT } from '../plugins/devices/src/model.ts';
 import { directory } from './device-fixtures.ts';
@@ -65,7 +66,8 @@ const loader = registerHooks({
 });
 const { createRoot } = await import('react-dom/client');
 const { createProductServices } = await import('../src/app/product/services.ts');
-const { createDeviceViewsBridge } = await import('../src/app/product/device-views.tsx');
+const { default: androidPlugin } = await import('../plugins/screen-android/src/index.ts');
+const { default: createScreenPlugin } = await import('../plugins/device-views/src/index.ts');
 const { DeviceScreen } = await import('../src/pages/devices/screen/index.tsx');
 const { installationIssue } = await import('../src/pages/devices/screen/StudioStage.tsx');
 const { default: createDeviceAppsPlugin } = await import('../plugins/device-apps/src/index.ts');
@@ -74,17 +76,30 @@ const { installPublicUi } = await import('../src/app/public-ui.ts');
 
 const first = { providerId: 'first-provider', generation: 'g1', localId: 'same-id' };
 const second = { providerId: 'second-provider', generation: 'g2', localId: 'same-id' };
-async function fixture(appsMount?: WorkspaceMount) {
+async function fixture(appsMount?: WorkspaceMount, inputAvailable = false) {
   const requests: { path: string; method: string }[] = [];
+  const actions: unknown[] = [];
   const observed = [directory(first.providerId, first.generation, [first.localId]),
     directory(second.providerId, second.generation, [second.localId])];
+  for (const entry of observed) {
+    entry.provider.definition.capabilities.push({ id: 'input', version: 1, access: 'write', scope: 'device', operation: 'plugin.android-device.input' });
+    entry.devices[0]!.capabilities.push({ id: 'input', version: 1, available: inputAvailable, reason: inputAvailable ? null : '未启用输入' });
+    entry.provider.definition.platform = 'android';
+    entry.provider.definition.capabilities.push({ id: 'screenshot', version: 1, access: 'write', scope: 'device', operation: 'plugin.android-device.screenshot' });
+    entry.devices[0]!.capabilities.push({ id: 'screenshot', version: 1, available: true, reason: null });
+  }
   const services = createProductServices({
     baseUrl: 'http://localhost:7031', panelTarget: () => null,
     transport: async (input, init) => {
       const path = requestUrl(input).pathname;
       requests.push({ path, method: init?.method ?? 'GET' });
+      if (path === '/api/v2/device-actions') {
+        actions.push(await new Request(input, init).json());
+        throw new Error('device action intercepted');
+      }
       if (path === '/api/v2/device-providers') return success(observed.map((item) => item.provider));
       if (path === '/api/v2/devices') return success(observed);
+      if (path === '/api/v2/plugin-installations') return success([]);
       if (path === '/api/v2/session-definitions') return success({ revision: 1, sessions: [] });
       if (path === '/api/v2/plugins/mirroring/recovery') return success({
         id: 'mirroring', generation: 'm1', supported: true,
@@ -117,11 +132,25 @@ async function fixture(appsMount?: WorkspaceMount) {
     extensions: extensions(DEVICE_SCREEN_VIEW.pluginId, 1, owner.signal),
     onDispose: (release) => { releases.push(release); return release; },
   };
-  const bridge = createDeviceViewsBridge(services);
+  const bridge = createScreenPlugin({ id: DEVICE_SCREEN_VIEW.pluginId, version: '0.1.1', apiVersion: 2 });
   assert.ok(bridge.activate);
   await bridge.activate(context);
-  assert.deepEqual(registry.catalog().views.map((view) => view.id), [DEVICE_SCREEN_VIEW.viewId],
-    '宿主桥只提供画面，不能再登记或恢复旧应用');
+  const pointOwner = extensions(DEVICES_PLUGIN_ID, 1, owner.signal).points;
+  const releasePoint = pointOwner.define({ id: 'deviceforge_devices.screen-sources', version: '1', title: '画面', modes: ['append'] });
+  const androidOwner = new AbortController();
+  const activateAndroid = async (controller: AbortController, generation: number) => {
+    const id = 'deviceforge_screen_android';
+    const adapter = androidPlugin({ id, version: '0.1.0', apiVersion: 2 });
+    const owned: Dispose[] = [];
+    await adapter.activate?.({ ...context, signal: controller.signal, extensions: extensions(id, generation, controller.signal),
+      onDispose(release) { owned.push(release); return release; } });
+    const dispose = async () => { controller.abort(); for (const release of owned.splice(0)) await release(); };
+    releases.push(dispose);
+    return dispose;
+  };
+  const stopAndroid = await activateAndroid(androidOwner, 1);
+  assert.deepEqual(registry.catalog().views.map((view) => view.id), ['deviceforge_device_views.shared', DEVICE_SCREEN_VIEW.viewId],
+    '投屏插件提供设备画面和独立直播，不登记旧应用');
   let appsContext: HostContext = {
     ...context,
     signal: appsOwner.signal,
@@ -170,6 +199,7 @@ async function fixture(appsMount?: WorkspaceMount) {
   async function cleanup() {
     await act(async () => {
       for (const release of mounted) await release();
+      androidOwner.abort();
       appsOwner.abort();
       owner.abort();
       for (const release of releases.reverse()) await release();
@@ -180,8 +210,9 @@ async function fixture(appsMount?: WorkspaceMount) {
     points.dispose();
     browser.window.document.body.replaceChildren();
   }
-  return { services, requests, initialRequests: [...requests], registry, consumer, context, open, mounted, cleanup,
+  return { actions, androidOwner, stopAndroid, activateAndroid, services, requests, initialRequests: [...requests], registry, consumer, context, open, mounted, cleanup,
     async deviceContext(ui: UiAccess) {
+      await releasePoint();
       services.runtime.webPlugins.register({ id: DEVICES_PLUGIN_ID, trusted: true, plugin: {
         id: DEVICES_PLUGIN_ID, version: '0.1.0', apiVersion: 2, panels: [],
         activate: async (origin) => {
@@ -213,13 +244,13 @@ after(() => {
   }
 });
 
-test('画面桥和独立应用插件各自提供真实视图，不重复挂载整个设备页', async () => {
+test('投屏插件和独立应用插件各自提供真实视图，不重复挂载整个设备页', async () => {
   const f = await fixture();
   try {
-    assert.deepEqual(f.registry.catalog().views.map((view) => view.id), [DEVICE_SCREEN_VIEW.viewId, DEVICE_APPS_VIEW.viewId]);
+    assert.deepEqual(f.registry.catalog().views.map((view) => view.id), ['deviceforge_device_views.shared', DEVICE_SCREEN_VIEW.viewId, DEVICE_APPS_VIEW.viewId]);
     const tasks = f.context.extensions?.points?.list({ id: 'deviceforge_devices.task-operations', version: '1' });
-    assert.deepEqual(tasks?.find((entry) => entry.provider.pluginId === DEVICE_SCREEN_VIEW.pluginId)?.data,
-      { operations: ['runtime.status', 'record', 'open'].map((action) => `plugin.mirroring.${action}`) });
+    assert.deepEqual(tasks?.find((entry) => entry.provider.pluginId === 'deviceforge_screen_android')?.data,
+      { operations: ['runtime.status', 'record', 'open', 'open_webrtc'].map((action) => `plugin.mirroring.${action}`) });
     const screen = await f.open('screen', deviceTarget(first), false);
     const apps = await f.open('apps', deviceTarget(first));
     assert.ok(screen.element.querySelector('canvas[aria-label="设备实时投屏画面"]'));
@@ -272,6 +303,45 @@ test('应用视图隐藏与恢复保留同一实例及草稿，不提交任务�
   } finally { await f.cleanup(); }
 });
 
+test('公共画面来源通过设备接口调用按键，同名设备切换后拒绝旧会话', async () => {
+  const f = await fixture(undefined, true);
+  const owner = new AbortController();
+  try {
+    const entries = f.context.extensions?.points?.list(DEVICE_SCREEN_SOURCES);
+    const entry = entries?.find(item => item.state === 'active');
+    assert.deepEqual(entry?.data, deviceTarget(first));
+    const source = entry?.payload as SessionScreenSource;
+    assert.equal(source.kind, 'media-session');
+    const media = source.connect(owner.signal);
+    try {
+      assert.equal(media.hasInput(), true);
+      // 请求已由 SDK 路由到 HTTP 边界，模拟服务在执行前拒绝，避免触碰真实设备。
+      await assert.rejects(media.press(media.keyCodes['主屏'], signal()));
+      assert.deepEqual(f.actions, [{ provider_id: first.providerId, generation: first.generation,
+        device_id: first.localId, capability: 'input', version: 1, input: { action: { kind: 'keyevent', key_code: 3 } } }]);
+      f.services.runtime.devices.select(second);
+      assert.equal(source.signal.aborted, true);
+      assert.equal(media.hasInput(), false);
+      await assert.rejects(media.press(media.keyCodes['主屏'], signal()));
+      assert.throws(() => source.connect(owner.signal));
+      assert.equal(f.actions.length, 1);
+    } finally { await media.dispose(); }
+  } finally { owner.abort(); await f.cleanup(); }
+});
+
+test('画面适配器独立停用后不可用，再启用恢复，不回退到隐式来源', async () => {
+  const f = await fixture();
+  try {
+    const screen = await f.open('screen', deviceTarget(first));
+    assert.ok(screen.element.querySelector('canvas'));
+    await act(async () => { await f.stopAndroid(); });
+    assert.equal(screen.element.querySelector('canvas'), null);
+    assert.match(screen.element.textContent ?? '', /暂无可用画面来源/);
+    await act(async () => { await f.activateAndroid(new AbortController(), 2); });
+    assert.ok(screen.element.querySelector('canvas'));
+  } finally { await f.cleanup(); }
+});
+
 test('实例换代即时释放旧挂载，旧释放句柄不会拆除新代视图', async () => {
   const f = await fixture();
   try {
@@ -299,7 +369,7 @@ test('剩余画面单实例资源拒绝重复挂载，原视图不受影响且�
   const f = await fixture();
   try {
     const screen = await f.open('screen', deviceTarget(first), false);
-    await assert.rejects(f.open('screen', deviceTarget(first), false), /目前只支持一个挂载实例/);
+    await assert.rejects(f.open('screen', deviceTarget(first), false), /设备画面已打开/);
     assert.ok(screen.element.querySelector('canvas'));
     await act(async () => { await screen.dispose(); });
     const next = await f.open('screen', deviceTarget(first), false);
@@ -330,6 +400,54 @@ test('投屏公开开关默认兼容，关闭应用入口时即使pane为apps也
   }
 });
 
+test('热更新先撤销普通请求，协商中的投屏只用清理通道释放一次', async () => {
+  const f = await fixture();
+  try {
+    const { createAndroidMedia } = await import('../plugins/screen-android/src/media.ts');
+    const owner = new AbortController();
+    const operation = 'plugin.mirroring.open_webrtc';
+    const session = { id: '12345678-1234-1234-1234-123456789abc', operation, plugin_id: 'mirroring',
+      generation: 'g1', created_at: 1, status: 'running', output_sequence: 0 };
+    const cleanupPaths: string[] = [], ordinary: string[] = [];
+    const { transport } = f.context;
+    assert.ok(transport);
+    const screen = createAndroidMedia({ ...f.context, signal: owner.signal,
+      transport: { ...transport, async request({ path }, signal) {
+        ordinary.push(path);
+        if (path === '/api/v2/session-definitions') return { logId: null, data: { revision: 1, sessions: [{
+          id: operation, title: '投屏', input_schema: { type: 'object' },
+          execution: { api_version: 1, source: 'declared', total_timeout_ms: 3600000 },
+        }] } };
+        if (path === '/api/v2/sessions') return { logId: null, data: session };
+        if (path.includes('/output?')) return new Promise<never>((_, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+        throw new Error('撤销后不得复用普通通道');
+      } },
+      onCleanup(callback) {
+        return () => callback({ signal: signal(), deadline: Date.now() + 5000,
+          transport: { async request({ path }) {
+            cleanupPaths.push(path);
+            return { logId: null, data: { ...session, status: 'finished', completion: { process_exited: true, cleanup: 'complete' } } };
+          } },
+        });
+      },
+    }, owner.signal, first);
+    await assert.rejects(screen.mirroring.record({ device_id: 'wrong', duration_ms: 1000 }, owner.signal), /设备已变化/);
+    const mirror = screen.webRtcMirroring;
+    await mirror.refreshDefinitions(owner.signal);
+    const opening = assert.rejects(mirror.open({ device_id: first.localId }, owner.signal));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(mirror.snapshot().session?.id, session.id);
+    owner.abort();
+    await opening;
+    await screen.dispose();
+    assert.equal(ordinary.some(path => path.endsWith('/release')), false);
+    assert.deepEqual(cleanupPaths, ['/api/v2/sessions/' + session.id + '/release']);
+    assert.equal(mirror.snapshot().session, null);
+  } finally { await f.cleanup(); }
+});
+
 test('画面可见性沿原active入口暂停读取，隐藏保留组件且不派发会话写入', async () => {
   const f = await fixture();
   try {
@@ -341,7 +459,7 @@ test('画面可见性沿原active入口暂停读取，隐藏保留组件且不�
     const reads = f.requests.slice(f.initialRequests.length);
     assert.ok(reads.length > 0);
     assert.ok(reads.every((request) => request.method === 'GET' &&
-      ['/api/v2/session-definitions', '/api/v2/plugins/mirroring/recovery'].includes(request.path)));
+      ['/api/v2/session-definitions', '/api/v2/plugins/mirroring/recovery', '/api/v2/plugin-installations'].includes(request.path)));
     const count = f.requests.length;
     await act(async () => { f.consumer.setVisible(screen.id, false); });
     assert.equal(screen.element.querySelector('canvas'), canvas);
@@ -528,6 +646,8 @@ test('应用抽屉缓存、搜索、悬浮工具、危险操作确认、日志�
     await act(async () => root.render(createElement(DeviceScreen, { services: subject, active: true, studio })));
     assert.equal(calls.length, 0);
     assert.equal(catalogReads, 1);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 450)); });
+    assert.equal(packageReads, 1, '选机稳定后应在第一次展开前预读应用列表');
     await act(async () => button('打开设备应用').click());
     assert.equal(catalogReads, 1);
     await act(async () => button('关闭应用列表').click());
@@ -537,6 +657,11 @@ test('应用抽屉缓存、搜索、悬浮工具、危险操作确认、日志�
     await act(async () => button('关闭应用列表').click());
     await act(async () => button('打开设备应用').click());
     assert.equal(packageReads, 1, '再次打开直接使用已加载的图标');
+    for (const active of [false, true]) {
+      await act(async () => root.render(createElement(DeviceScreen, { services: subject, active, studio })));
+    }
+    await act(async () => button('打开设备应用').click());
+    assert.equal(packageReads, 1, '切页后仍复用当前设备应用列表');
     assert.equal(button('启动 相册').querySelector('img')?.getAttribute('src'), 'data:image/webp;base64,AAAA');
     const filter = async (value: string) => act(async () => {
       const search = element.querySelector<HTMLInputElement>('input[aria-label="搜索应用"]');
@@ -902,7 +1027,7 @@ test('适应窗口胶囊旁替换为投屏参数按钮，打开浮层不重建�
     const back = navigation!.querySelector<HTMLButtonElement>('[aria-label="返回"]');
     assert.equal(back?.getAttribute('aria-disabled'), 'true');
     await act(async () => back!.focus());
-    assert.match(browser.window.document.querySelector('[role="tooltip"]')?.textContent ?? '', /返回.*Android 输入能力/);
+    assert.match(browser.window.document.querySelector('[role="tooltip"]')?.textContent ?? '', /返回.*按键输入能力/);
     await act(async () => { back!.click(); back!.blur(); });
     const zoom = screen.element.querySelector<HTMLSelectElement>('select[aria-label="画面缩放"]');
     assert.ok(zoom);
@@ -922,7 +1047,7 @@ test('适应窗口胶囊旁替换为投屏参数按钮，打开浮层不重建�
     assert.match(clock.textContent ?? '', /\d{2}:\d{2}.*月.*日.*星期.*当前为演示画面/);
     const blocked = screen.element.querySelector<HTMLButtonElement>('[aria-label="设备画面操作"] button[aria-describedby]');
     assert.ok(blocked?.disabled);
-    assert.match(screen.element.querySelector('[aria-label="设备画面操作"] [role="status"]')?.textContent ?? '', /不支持投屏/);
+    assert.match(screen.element.querySelector('[aria-label="设备画面操作"] [role="status"]')?.textContent ?? '', /投屏服务不可用/);
     assert.ok(screen.element.querySelector('.bg-studio-stage'));
     assert.ok(dock.classList.contains('bg-white'));
     assert.equal(dock.children[1], navigation);

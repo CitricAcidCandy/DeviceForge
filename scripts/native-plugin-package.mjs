@@ -67,15 +67,15 @@ async function compilePlugins(plans, metadata, options, runtimeDirectory) {
     'build',
     '--locked',
     '--release',
-    '--bins',
     '--target',
     host,
     '--target-dir',
     options.env.CARGO_TARGET_DIR,
     '--message-format=json-render-diagnostics',
   ];
-  if (!validator) args.push('-p', 'apk-server');
-  for (const plan of plans) args.push('-p', plan.crate);
+  // 只链接校验器和所选插件入口，避免连带链接宿主主程序。
+  if (!validator) args.push('-p', 'apk-server', '--bin', 'validate-plugin');
+  for (const plan of plans) args.push('-p', plan.crate, '--bin', plan.target);
   const building = options.execute('cargo', args, { ...options, timeout: 3600000 });
   building.child?.stderr?.pipe(process.stderr, { end: false });
   const build = await building;

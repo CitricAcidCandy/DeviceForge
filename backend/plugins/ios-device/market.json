@@ -1,0 +1,33 @@
+{
+  "metadata_version": 1,
+  "id": "ios-device",
+  "kind": "plugin",
+  "version": "0.1.2",
+  "name": "iOS 设备",
+  "summary": "通过 Sonic 管理 iOS 应用、截图和实时采集性能。",
+  "description": "通过 Sonic iOS Bridge 发现 USB 设备，读取应用名称和版本、启动应用、保存截图，并采集运行中应用的 CPU、内存及设备帧率。需要本机 Apple USB 服务、设备信任和兼容的开发者服务。",
+  "keywords": [
+    "iOS",
+    "iPhone",
+    "iPad",
+    "USB",
+    "Sonic",
+    "sib"
+  ],
+  "categories": [
+    "device"
+  ],
+  "applies_to": [
+    "deviceforge"
+  ],
+  "supports_mcp": "server",
+  "supports_agent": true,
+  "restart_policy": "plugin_reload",
+  "author": "DeviceForge",
+  "license": "MIT",
+  "platforms": [],
+  "architectures": [],
+  "details": {
+    "plugin_kind": "server"
+  }
+}

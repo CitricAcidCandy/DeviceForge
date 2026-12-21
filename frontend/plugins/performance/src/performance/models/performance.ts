@@ -5,6 +5,8 @@ import {
   decodePerformanceCapabilities,
   invalidResult,
   isPerformancePage,
+  isPerformanceDevice,
+  matchesDevice,
   isPerformanceSessions,
   isPerformanceStart,
   requireAfter,
@@ -15,6 +17,7 @@ import {
 import { createPerformanceState } from './state.ts';
 import type {
   PerformanceGateway,
+  PerformanceDevice,
   PerformanceOptions,
   PerformanceOutcome,
   PerformancePage,
@@ -139,23 +142,24 @@ export function createPerformance(gateway: PerformanceGateway, options: Performa
     async start(request: PerformanceStart, signal: AbortSignal) {
       if (!isPerformanceStart(request))
         throw new HostError('protocol', 'invalid_performance_start', '性能创建参数不符合公开范围');
-      const input: JsonValue = {
-        target: { device_id: request.target.device_id, package: request.target.package },
-        interval_ms: request.interval_ms,
-        duration_secs: request.duration_secs,
-      };
+      const { target, interval_ms, duration_secs } = request;
+      const device = 'device' in target ? { ...target.device } : null;
+      const application = 'application_id' in target ? target.application_id : target.package;
+      const id = 'device' in target ? target.device.local_id : target.device_id;
+      const input: JsonValue = { target: device ? { device, application_id: application }
+        : { device_id: id, package: application }, interval_ms, duration_secs };
       return execute('start', input, combined(signal, true), (value, logId) => {
         const session = requireSession(value, logId);
         if (
-          session.request.target.device_id !== request.target.device_id ||
-          session.request.target.package !== request.target.package ||
-          session.request.interval_ms !== request.interval_ms ||
-          session.request.duration_secs !== request.duration_secs
+          (device && !matchesDevice(session, device)) ||
+          session.request.target.device_id !== id ||
+          session.request.target.package !== application ||
+          session.request.interval_ms !== interval_ms ||
+          session.request.duration_secs !== duration_secs
         )
           throw invalidResult(logId);
-        // 归属以返回 source 为准；旧 start 请求没有客户端代际 CAS。
         return session;
-      });
+      }, !device);
     },
     inspect,
     select(id: string, signal: AbortSignal) {
@@ -232,8 +236,12 @@ export function createPerformance(gateway: PerformanceGateway, options: Performa
         },
       );
     },
-    capabilities: (signal: AbortSignal) =>
-      execute('capabilities', {}, combined(signal, true), decodePerformanceCapabilities),
+    capabilities(signal: AbortSignal, device?: PerformanceDevice) {
+      if (device !== undefined && !isPerformanceDevice(device))
+        throw new HostError('protocol', 'invalid_performance_device', '性能设备标识无效');
+      return execute('capabilities', device ? { device } : {}, combined(signal, true),
+        decodePerformanceCapabilities, device === undefined);
+    },
     snapshot: state.snapshot,
     subscribe: state.subscribe,
     invalidateSource() {

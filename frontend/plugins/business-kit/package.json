@@ -57,6 +57,11 @@
       "development": "./src/platform.ts",
       "types": "./dist/platform.d.ts",
       "import": "./dist/platform.js"
+    },
+    "./media": {
+      "development": "./src/media.ts",
+      "types": "./dist/media.d.ts",
+      "import": "./dist/media.js"
     }
   },
   "dependencies": {
@@ -69,7 +74,8 @@
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
-    "@deviceforge/plugin-sdk": "https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-plugin-sdk-0.1.0.tgz"
+    "@deviceforge/plugin-sdk": "https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-plugin-sdk-0.1.0.tgz",
+    "@deviceforge/contracts": "https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/contracts-v0.1.1/deviceforge-contracts-0.1.1.tgz"
   },
   "version": "0.1.0"
 }

@@ -19,6 +19,7 @@ import { installPublicUi } from './public-ui.ts';
 import { ApiError } from '../services/api/index.ts';
 import { HOST_SLOTS } from './product/slots.ts';
 import { parseProductRoute, routeHash } from './product/route-address.ts';
+import { isSharedScreen, SharedScreen } from './product/shared-screen.tsx';
 
 export async function startFrontendApp(documentRef: Document, windowRef: Window) {
   const target = documentRef.getElementById('app');
@@ -59,10 +60,19 @@ export async function startFrontendApp(documentRef: Document, windowRef: Window)
     },
   ]);
   const root = createRoot(application);
+  const lifetime = new AbortController();
+  const initialHash = windowRef.location.hash;
+  const shared = isSharedScreen(initialHash);
+  // 普通工作区与分享播放器各自拥有独立的媒体生命周期。
+  const switchShareView = () => {
+    if (windowRef.location.hash !== initialHash && (shared || isSharedScreen(windowRef.location.hash)))
+      windowRef.location.reload();
+  };
+  windowRef.addEventListener('hashchange', switchShareView);
+  lifetime.signal.addEventListener('abort', () => windowRef.removeEventListener('hashchange', switchShareView), { once: true });
   let services: ProductPlatformServices | null = null;
   let closing: Promise<void> | null = null;
   let switching = false;
-  const lifetime = new AbortController();
   async function connect(baseUrl: string, token: string, signal: AbortSignal) {
     const origin = productServiceOrigin(baseUrl);
     if (closing || switching) throw new Error('运行实例正在切换或关闭');
@@ -112,6 +122,11 @@ export async function startFrontendApp(documentRef: Document, windowRef: Window)
         officialPlugins: { sources: officialSources.sources, ...browserPersistence(windowRef) },
         connection: { baseUrl: origin, reconnect: connect },
       });
+      if (shared) {
+        if (lifetime.signal.aborted || signal.aborted) return;
+        root.render(createElement(SharedScreen, { services }));
+        return;
+      }
       root.render(createElement(CompositionRoot, { services }));
       // 登记轻量实例供本机 MCP 发现；失败只影响调试，不影响普通插件与业务。
       void services.runtime.debugger?.start().catch(() => undefined);

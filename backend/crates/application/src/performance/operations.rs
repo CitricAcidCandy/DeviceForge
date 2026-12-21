@@ -1,7 +1,28 @@
 use super::*;
+use apk_domain::devices::DeviceRef;
 use apk_domain::{ExecutionContext, Executor, Operation};
 use async_trait::async_trait;
 use serde_json::{Value, json};
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DeviceQuery {
+    device: DeviceRef,
+}
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DeviceTarget {
+    device: DeviceRef,
+    #[schemars(
+        length(min = 1, max = 255),
+        regex(pattern = "^[a-zA-Z0-9_-]+([.][a-zA-Z0-9_-]+)*$")
+    )]
+    application_id: String,
+}
+
+type DeviceStart = PerformanceStart<DeviceTarget>;
+
 fn schema<T: schemars::JsonSchema>() -> Value {
     let mut settings = schemars::generate::SchemaSettings::draft2020_12();
     settings.inline_subschemas = true;
@@ -41,6 +62,20 @@ impl Executor for PerformanceService {
             title: "查看性能采样能力".into(),
             input_schema: json!({"type":"object","additionalProperties":false}),
         });
+        let portable: Vec<_> = operations
+            .iter()
+            .cloned()
+            .map(|mut op| {
+                op.id = op.id.trim_start_matches("android.").to_owned();
+                match op.id.as_str() {
+                    "performance.start" => op.input_schema = schema::<DeviceStart>(),
+                    "performance.capabilities" => op.input_schema = schema::<DeviceQuery>(),
+                    _ => (),
+                }
+                op
+            })
+            .collect();
+        operations.extend(portable);
         operations
     }
     async fn execute(
@@ -61,21 +96,37 @@ impl Executor for PerformanceService {
     ) -> Result<Value> {
         let context = CallContext::new(cancel.clone(), execution.deadline.map(Instant::from_std));
         context.check()?;
-        let result = match operation {
-            "android.performance.start" => serde_json::to_value(
+        let portable = operation.starts_with("performance.");
+        let action = operation.strip_prefix("android.").unwrap_or(operation);
+        let result = match action {
+            "performance.start" if portable => {
+                let request: DeviceStart = input(value)?;
+                let device = request.target.device;
+                let start = PerformanceStart {
+                    target: PerformanceTarget {
+                        device_id: device.local_id.clone(),
+                        package: request.target.application_id,
+                    },
+                    interval_ms: request.interval_ms,
+                    duration_secs: request.duration_secs,
+                };
+                serde_json::to_value(
+                    self.start_bound(start, Some(device), cancel, context.deadline)
+                        .await?,
+                )
+            }
+            "performance.start" => serde_json::to_value(
                 self.start_with_context(input(value)?, cancel, context.deadline)
                     .await?,
             ),
-            "android.performance.inspect" => serde_json::to_value(
+            "performance.inspect" => serde_json::to_value(
                 self.get_with_context(input::<PerformanceId>(value)?.session_id, &context)
                     .await?,
             ),
-            "android.performance.pause"
-            | "android.performance.resume"
-            | "android.performance.stop" => {
-                let state = match operation {
-                    "android.performance.pause" => PerformanceState::Paused,
-                    "android.performance.resume" => PerformanceState::Running,
+            "performance.pause" | "performance.resume" | "performance.stop" => {
+                let state = match action {
+                    "performance.pause" => PerformanceState::Paused,
+                    "performance.resume" => PerformanceState::Running,
                     _ => PerformanceState::Stopped,
                 };
                 serde_json::to_value(
@@ -88,18 +139,31 @@ impl Executor for PerformanceService {
                     .await?,
                 )
             }
-            "android.performance.samples" => {
+            "performance.samples" => {
                 serde_json::to_value(self.samples_with_context(input(value)?, &context).await?)
             }
-            "android.performance.list" => {
+            "performance.list" => {
                 serde_json::to_value(self.list_with_context(input(value)?, &context).await?)
             }
-            "android.performance.capabilities" => {
-                if !value.is_object() || !value.as_object().is_some_and(|object| object.is_empty())
-                {
-                    return Err(Error::Invalid("性能能力查询不接受参数".into()));
-                }
-                let capability = self.capabilities()?;
+            "performance.capabilities" => {
+                let capability = if portable {
+                    let query: DeviceQuery = input(value)?;
+                    let Source::Registered(access) = &self.0.source else {
+                        return Err(Error::NotFound("设备性能来源不可用".into()));
+                    };
+                    let (caps, stream) = access.device_capabilities(&query.device)?;
+                    if stream {
+                        return Ok(
+                            json!({"mode":"stream", "metrics":[],"fps":false,"source":caps.source,"scope":"main_process","max_samples":3600,"sample_timeout_ms":10000}),
+                        );
+                    }
+                    caps
+                } else {
+                    if value != json!({}) {
+                        return Err(Error::Invalid("性能能力查询不接受参数".into()));
+                    }
+                    self.capabilities()?
+                };
                 let mut metrics = vec![
                     "cpu_share_percent",
                     "cpu_core_percent",

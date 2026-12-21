@@ -26,6 +26,28 @@ fn discovery_trimmed_ids_keep_order_and_eight_existing_plus_qualified_input_capa
 }
 
 #[test]
+fn unauthorized_targets_skip_probes_and_preserve_online_neighbors() {
+    let mut locked = discovered("HDC001", false, None);
+    locked["state"] = json!("unauthorized");
+    locked["raw_state"] = json!("Unauthorized");
+    for capability in locked["capabilities"].as_array_mut().unwrap() {
+        capability["available"] = json!(false);
+        capability["reason"] = json!("设备尚未授权，请在设备上确认 USB 调试授权");
+    }
+    assert_eq!(
+        success(&qualified_discovery(b"HDC001\tUnauthorized\r\n", &[])),
+        &json!([locked])
+    );
+    assert_eq!(
+        success(&qualified_discovery(
+            b"HDC001\tUnauthorized\r\r\nHDC002\n",
+            &["HDC002"]
+        )),
+        &json!([locked, discovered("HDC002", true, None)])
+    );
+}
+
+#[test]
 fn known_empty_marker_and_whitespace_only_produce_explicit_empty_array() {
     for output in [
         b"[Empty]\r\n".as_slice(),
@@ -69,6 +91,9 @@ fn mixed_line_endings_keep_order_and_qualified_input_capabilities() {
 fn duplicate_unknown_diagnostic_and_bad_id_reject_entire_directory() {
     for output in [
         "valid\nvalid\n",
+        "valid\nvalid\tUnauthorized\n",
+        "valid\n\tUnauthorized\n",
+        "valid\n[Empty]\tUnauthorized\n",
         "valid\n[Error]\n",
         "valid\nbad device\n",
         "valid\n-flag\n",
@@ -86,6 +111,9 @@ fn duplicate_unknown_diagnostic_and_bad_id_reject_entire_directory() {
 fn control_character_in_second_line_rejects_first_valid_entry_too() {
     for output in [
         "valid\nsecond\t\n",
+        "valid\nsecond\tUnknown\n",
+        "valid\nsecond\t\tUnauthorized\n",
+        "valid\nsecond\tUnauthorized\textra\n",
         "valid\nsecond\u{7}\n",
         "valid\r\r\nsec\rond\r\r\n",
         "valid\r\r\nsecond\r",

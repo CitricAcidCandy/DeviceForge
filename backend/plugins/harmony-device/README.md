@@ -1,10 +1,18 @@
 # Harmony 核心设备插件
 
-插件通过公开设备 API3 和协议4 提供发现、连接、断开、应用列表、HAP 安装、应用卸载、完整应用详情、应用启动、应用停止、数据重置、原 JPEG 截图与原生设备输入。部署旁置 `harmony-device.config.json`，仅配置 `tools.hdc` 与可选绝对 `scratch_root`；请求不能选择工具路径或 shell 字符串。
+官方组合包将本服务与 [鸿蒙画面适配](../../../frontend/plugins/harmony/README.md) 一起装入 `harmony-device`。统一投屏界面需要设备工作区插件 0.1.5 和独立投屏插件 0.1.2 或更高版本。
+
+性能插件按设备引用打开协议 5 的 `performance.stream`。采集仅依赖 HDC 和设备提供的 [HiDumper](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/dfx/hidumper.md)，可单独使用，无需投屏、JDK 或 HOScrcpy。目标应用需已运行，主进程名与包名一致。每轮在 `hidumper --cpuusage PID` 和 `hidumper --mem PID` 前后使用 `pidof 包名` 确认唯一 PID，一轮内 PID 改变则停止。读取进程行 Total Usage 和 Pss Total，分别上报应用 CPU（%）与 PSS（MiB）。单项不可用时保留空值，两项均不可用时报告失败。采样间隔下限 1 秒，设备响应慢时以实际时间为准。CPU 统计窗口由设备决定。
+
+插件通过公开设备 API3 和协议4 提供发现、连接、断开、应用管理、原 JPEG 截图与原生设备输入。协议5 的 `plugin.harmony-device.mirror` 会话只接受 device_id。部署配置中 tools.hdc 指定 HDC，tools.hoscrcpy_jar 是可选的 SDK 绝对路径。投屏时在 scratch_root 或 JAR 所在目录创建本次私有目录，用 JDK 11+ 启动内嵌的 HosBridge.java。使用 1 倍原图、30 fps 上限和 2.5 Mbps 目标码率。stdout 每包为四字节大端长度与 H.264 Annex B 数据，最大 4 MiB，分片不超过 8192 字节。退出时关闭子进程 stdin，桥接程序调用 stopCaptureScreen，超过宽限则终止并报告清理未确认。
 
 HDC 使用固定独立参数。安装前校验唯一 `/input/artifact_id`、HAP 后缀、64 MiB 上限与 SHA-256，并使用私有 `input.hap`。取消或到期沿原调用期限停止业务，在首次确定的两秒清理点内等待直接进程、文件工作线程和目录实际释放；确认后返回 `cleanup=complete`，未确认、Future 丢弃或工作线程异常保持粘性失败并保留目录。共享 HDC daemon 与真实设备状态归部署者与宿主管理，取消或卸载不执行全局关闭、反向断开或调试模式切换。
 
-十二个短贡献为 `discover`、`connect`、`disconnect`、`packages`、`app.install`、`app.uninstall`、`app.detail`、`app.start`、`app.stop`、`app.reset`、`screenshot`、`input`；十一能力中九项为设备能力，两项为提供者能力。发现输入为 `{}`，设备 availability 包含九项设备能力，输入资格需实际探测；设备贡献封套为 `{device_id,input}`，应用列表与截图为 `{}`，安装为 `{artifact_id}`，卸载为 `{package}`，详情、启停和重置为 `{bundle}`，启动还可提供 `ability`，输入为 `{action}`。`app.detail@1` 为只读、30000 毫秒，直接返回完整 JSON 对象并保留未知字段；省略 `ability` 的启动另按首模块推导。格式2绑定来自 `aliases.example.json`；宿主协议4结果统一包装为 `{result,artifacts}`，其他动作产物为空且绑定使用 `wrapped:true` 提取业务值，截图绑定使用 `kind:value, wrapped:false` 保留完整宿主包装。
+从 0.1.6 起，其他插件可按提供者的当前 id 和 generation 调用只读能力 `mirror.status@1`，deviceId 传 null，input 传空对象。MCP 工具 `plugin.harmony-device.mirror.status` 接受 `{"device_id":null,"input":{}}`。等待任务成功后读取 `job.result.result`，其中 `ready` 表示服务端投屏依赖是否就绪，成功时 `reason` 为 null，缺依赖时给出处理提示。任务失败或取消时没有就绪结论。
+
+检查会查找 HDC 文件、核对 JAR 摘要，并在同一类私有目录用 Java 编译和加载桥接类。它不会运行 HDC、连接设备或申请录屏授权。浏览器解码支持、设备授权和是否收到首帧仍需分别确认。
+
+十三个短贡献为 `mirror.status`、 `discover`、`connect`、`disconnect`、`packages`、`app.install`、`app.uninstall`、`app.detail`、`app.start`、`app.stop`、`app.reset`、`screenshot`、`input`。十二项能力中九项为设备能力，三项为提供者能力。发现输入为 `{}`，设备 availability 包含九项设备能力，输入资格需实际探测。设备贡献封套为 `{device_id,input}`，应用列表与截图为 `{}`，安装为 `{artifact_id}`，卸载为 `{package}`，详情、启停和重置为 `{bundle}`，启动还可提供 `ability`，输入为 `{action}`。`app.detail@1` 为只读、30000 毫秒，直接返回完整 JSON 对象并保留未知字段。省略 `ability` 的启动另按首模块推导。格式2绑定来自 `aliases.example.json`。宿主协议4结果统一包装为 `{result,artifacts}`，其他动作产物为空且绑定使用 `wrapped:true` 提取业务值，截图绑定使用 `kind:value, wrapped:false` 保留完整宿主包装。
 
 `screenshot@1` 为设备范围写操作、30000 毫秒原总预算，严格接受 `{device_id:"HDC001",input:{}}`，拒绝输入产物并要求宿主输出授权。先探测设备 `base64 -w 0`，再运行固定 `snapshot_display -f` 与带本次所有权标识的大小、读取、清理模板。原 JPEG 按有界流落入私有目录，调用公开 `deviceforge_data_codec::jpeg::Validator` 增量检查，随后以 `create_new` 复制至授权 `screenshot.jpeg`；返回 `value:null` 与唯一同名 `ArtifactOutput`。平铺 `harmony.screenshot` 输入仅为 `{device_id}`，格式2 `device_envelope` 绑定使用 `result:{kind:"value",wrapped:false}`。未知远端进程、缺回执或未关闭工作线程使清理失败，不以删除目录或直接 HDC 退出表示完成。详见 `src/screenshot/README.md`。
 

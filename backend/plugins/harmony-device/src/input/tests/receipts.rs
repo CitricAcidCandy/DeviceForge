@@ -46,6 +46,9 @@ fn completed_nonzero_frame_proves_termination_without_proving_action_success() {
     assert_eq!(parsed.status, 0);
     assert!(receipt::success(&parsed.body).is_ok());
     assert!(receipt::parse(normal.replace('\n', "\r\n").as_bytes(), TOKEN, "action").is_ok());
+    let windows = normal.replace('\n', "\r\r\n");
+    let parsed = receipt::parse(windows.as_bytes(), TOKEN, "action").unwrap();
+    assert!(receipt::success(&parsed.body).is_ok());
 }
 
 #[test]
@@ -58,6 +61,8 @@ fn terminal_receipt_rejects_forged_repeated_partial_or_late_frames() {
         "DF_INPUT_DONE:other:action:0\n".into(),
         format!("DF_INPUT_DONE:{TOKEN}:action:0\n\n"),
         format!("DF_INPUT_DONE:{TOKEN}:action:0\r"),
+        format!("DF_INPUT_DONE:{TOKEN}:action:0\r\r\r\n"),
+        format!("No\r Error\r\r\nDF_INPUT_DONE:{TOKEN}:action:0\r\r\n"),
     ] {
         assert!(receipt::parse(frame.as_bytes(), TOKEN, "action").is_err());
     }

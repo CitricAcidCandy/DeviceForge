@@ -70,7 +70,7 @@ export async function packFull(
   await resolveToolInventory(inventory);
   const destination =
     outputDirectory === undefined ? join(root, 'artifacts/full-package') : resolve(outputDirectory);
-  for (const name of ['build-cache', 'npm-cache', 'resource-server', 'plugins']) {
+  for (const name of ['build-cache', 'npm-cache', 'resource-server', 'plugins', 'selected-plugins']) {
     const protectedDirectory = join(root, 'artifacts', name);
     if (inside(destination, protectedDirectory) || inside(protectedDirectory, destination))
       throw new Error('完整包目录不能占用其他 artifacts 目标或共享缓存');

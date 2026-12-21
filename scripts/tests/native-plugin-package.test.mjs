@@ -117,6 +117,9 @@ test('原生插件使用宿主共享Cargo目标，一次编译、失败保留旧
     );
     for (const item of result) assert.equal(await readFile(item.archive, 'utf8'), '新原生包');
     assert.ok(calls.find(call => call.args[0] === 'build').args.includes('apk-server'));
+    const args = calls.find(call => call.args[0] === 'build').args;
+    assert.ok(!args.includes('--bins'));
+    assert.deepEqual(args.filter((_, i) => args[i - 1] === '--bin').sort(), ['first', 'second', 'validate-plugin']);
     const runtimeDirectory = join(root, 'artifacts/runtime');
     await mkdir(join(runtimeDirectory, 'win32-x64'), { recursive: true });
     await assert.rejects(packNativePlugins({ root, destination, runtimeDirectory }, { execute }), /ENOENT|文件/);

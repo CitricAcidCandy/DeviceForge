@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 #[derive(Debug)]
 pub(crate) enum Input {
     Discover,
+    MirrorStatus,
     Screenshot {
         device_id: String,
     },
@@ -42,6 +43,7 @@ pub(crate) fn parse(operation: &str, input: &Value) -> Result<Input> {
     if !matches!(
         operation,
         "packages"
+            | "mirror.status"
             | "screenshot"
             | "input"
             | "connect"
@@ -53,10 +55,18 @@ pub(crate) fn parse(operation: &str, input: &Value) -> Result<Input> {
             | "app.stop"
             | "app.reset"
     ) {
-        return Err(Error::Invalid("鸿蒙设备插件只接受本批十二个短贡献名"));
+        return Err(Error::Invalid("鸿蒙设备插件只接受已声明的短贡献名"));
     }
     if input.get("device_id").is_none() || input.get("input").is_none() {
         return Err(Error::Invalid("设备动作封套必须显式提供device_id和input"));
+    }
+    if operation == "mirror.status" {
+        let envelope: models::ProviderEnvelope = decode(input)?;
+        if !envelope.device_id.is_null() {
+            return Err(Error::Invalid("投屏依赖检查的device_id必须为null"));
+        }
+        decode::<models::Empty>(&envelope.input)?;
+        return Ok(Input::MirrorStatus);
     }
     if matches!(operation, "connect" | "disconnect") {
         let envelope: models::ProviderEnvelope = decode(input)?;
@@ -109,6 +119,7 @@ pub(crate) fn parse(operation: &str, input: &Value) -> Result<Input> {
 pub(crate) async fn execute(control: &Control, input: Input) -> Result<Value> {
     control.check()?;
     match input {
+        Input::MirrorStatus => Err(Error::Invalid("投屏依赖检查不执行设备动作")),
         Input::Discover => {
             let captured = control.capture(&["list".into(), "targets".into()]).await?;
             let stdout = std::str::from_utf8(&captured.stdout)

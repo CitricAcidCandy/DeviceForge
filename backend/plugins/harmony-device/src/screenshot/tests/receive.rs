@@ -133,8 +133,8 @@ fn decoder_rejects_truncation_extra_content_size_disagreement_and_limits_before_
 fn receive_frame_accepts_only_owned_terminal_receipt_and_one_optional_encoding_line_ending() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("frame.b64");
-    for ending in ["", "\n", "\r\n"] {
-        for separator in ["\n", "\r\n"] {
+    for ending in ["", "\n", "\r\n", "\r\r\n"] {
+        for separator in ["\n", "\r\n", "\r\r\n"] {
             let bytes = format!("TQ=={ending}{separator}DF_READ_DONE:{TOKEN}:0{separator}");
             std::fs::write(&path, &bytes).unwrap();
             let frame = receive::frame(&path, TOKEN, bytes.len() as u64).unwrap();
@@ -143,6 +143,7 @@ fn receive_frame_accepts_only_owned_terminal_receipt_and_one_optional_encoding_l
     }
     for bytes in [
         format!("TQ==\nDF_READ_DONE:{TOKEN}:0"),
+        format!("TQ==\nDF_READ_DONE:{TOKEN}:0\r\r\r\n"),
         "TQ==\nDF_READ_DONE:wrong:0\n".to_owned(),
         format!("TQ==\nDF_READ_DONE:{TOKEN}:0\nDF_READ_DONE:{TOKEN}:0\n"),
         format!("TQ==\nDF_READ_DONE:{TOKEN}:0\nlater\n"),

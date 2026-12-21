@@ -165,7 +165,43 @@ async fn failed_probe_releases_capacity_and_public_schema_rejects_invalid_target
     )
     .unwrap();
     let operations = service.operations();
-    assert_eq!(operations.len(), 8);
+    for action in [
+        "start",
+        "inspect",
+        "pause",
+        "resume",
+        "stop",
+        "samples",
+        "list",
+        "capabilities",
+    ] {
+        for prefix in ["performance", "android.performance"] {
+            assert_eq!(
+                operations
+                    .iter()
+                    .filter(|op| op.id == format!("{prefix}.{action}"))
+                    .count(),
+                1
+            );
+        }
+    }
+    let portable = &operations
+        .iter()
+        .find(|operation| operation.id == "performance.start")
+        .unwrap()
+        .input_schema;
+    let portable = jsonschema::validator_for(portable).unwrap();
+    assert!(!portable.is_valid(&serde_json::to_value(request(10)).unwrap()));
+    let mut device_request = serde_json::json!({
+        "target":{"application_id":"com.3-test","device":{"provider_id":"example","local_id":"device","generation":"v1"}},
+        "duration_secs":10,"interval_ms":1000
+    });
+    assert!(portable.is_valid(&device_request));
+    device_request["target"]["device"]
+        .as_object_mut()
+        .unwrap()
+        .remove("generation");
+    assert!(!portable.is_valid(&device_request));
     let schema = &operations
         .iter()
         .find(|operation| operation.id == "android.performance.start")

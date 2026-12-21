@@ -170,6 +170,7 @@ export async function startWebServer({
   ip = '127.0.0.1',
   allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`],
   mcpOnly = false,
+  shareOrigins = [],
   bootstrapStatus,
 }) {
   const server = createServer((request, response) => {
@@ -192,6 +193,15 @@ export async function startWebServer({
     if (mcpOnly) {
       if (url.pathname === '/mcp') proxy(request, response, backendPort);
       else failure(response, 404, '此端口仅提供 /mcp');
+      return;
+    }
+    if (url.pathname === '/__deviceforge/share-origins') {
+      if (request.method !== 'GET' || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress)) {
+        failure(response, 403, '仅本机可查询分享地址');
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      response.end(JSON.stringify(shareOrigins));
       return;
     }
     if (url.pathname === '/__deviceforge/bootstrap') {

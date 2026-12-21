@@ -3,9 +3,10 @@ import { useCallback, useSyncExternalStore } from 'react';
 
 export interface TelemetryPoint {
   readonly time: number;
-  readonly fps: number | null;
-  readonly cpu: number | null;
-  readonly memory: number | null;
+  readonly fps?: number | null;
+  readonly cpu?: number | null;
+  readonly memory?: number | null;
+  readonly metrics?: readonly { id: string; label: string; scope: 'process' | 'device'; unit: string; value: number | null }[];
 }
 
 const empty: readonly TelemetryPoint[] = Object.freeze([]);
@@ -16,12 +17,28 @@ function metric(value: unknown, max: number) {
   return value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max);
 }
 
-function validPoints(value: unknown, now: number): value is readonly TelemetryPoint[] {
+function validStream(item: { pid?: unknown; metrics?: unknown }): boolean {
+  if (typeof item.pid !== 'number' || !Number.isSafeInteger(item.pid) || item.pid <= 0 ||
+      !Array.isArray(item.metrics) || !item.metrics.length || item.metrics.length > 16) return false;
+  const seen = new Set<string>();
+  for (const m of item.metrics) {
+    if (!m || typeof m.id !== 'string' || !/^[a-z][a-z0-9_]{0,47}$/.test(m.id) || seen.has(m.id) ||
+        typeof m.label !== 'string' || !m.label.trim() || [...m.label].length > 32 ||
+        typeof m.unit !== 'string' || !m.unit.trim() || [...m.unit].length > 16 ||
+        (m.scope !== 'process' && m.scope !== 'device') ||
+        (m.value !== null && !Number.isFinite(m.value))) return false;
+    seen.add(m.id);
+  }
+  return true;
+}
+
+function validPoints(value: unknown, now: number, stream = false): value is readonly TelemetryPoint[] {
   if (!Array.isArray(value) || !value.length || value.length > 60) return false;
   let previous = now - 60_000;
   for (const item of value) {
     if (!item || !Number.isSafeInteger(item.time) || item.time <= now - 60_000 || item.time > now ||
-        item.time < previous || !metric(item.fps, 1000) || !metric(item.cpu, 100) ||
+        item.time < previous) return false;
+    if (stream ? !validStream(item) : item.metrics !== undefined || !metric(item.fps, 1000) || !metric(item.cpu, 100) ||
         !metric(item.memory, Number.MAX_SAFE_INTEGER) ||
         (item.fps === null && item.cpu === null && item.memory === null)) return false;
     previous = item.time;
@@ -45,6 +62,7 @@ function read(context: HostContext, reference: DeviceRef | null): readonly Telem
     if (!data || typeof data !== 'object' || !('providerId' in data) || data.providerId !== reference.providerId ||
         !('generation' in data) || data.generation !== reference.generation ||
         !('localId' in data) || data.localId !== reference.localId || !('points' in data)) return empty;
+    if ('streamPoints' in data) return validPoints(data.streamPoints, Date.now(), true) ? data.streamPoints : empty;
     return validPoints(data.points, Date.now()) ? data.points : empty;
   } catch {
     return empty;
