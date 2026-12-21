@@ -4,7 +4,7 @@ import { isRecord } from '@deviceforge/business-kit/api';
 import { isJsonData } from '@deviceforge/business-kit/jobs';
 import { createPublicGateway } from '@deviceforge/business-kit/platform';
 import { createPerformance } from './performance/index.ts';
-import { isPerformanceStart } from './performance/utils/results.ts';
+import { isPerformanceDevice, isPerformanceStart } from './performance/utils/results.ts';
 import type { registerTelemetry } from './telemetry.ts';
 import { createLaunchSampler } from './launch-sampler.ts';
 
@@ -36,12 +36,17 @@ function dispatch(
   signal: AbortSignal,
 ): Promise<HostResult<unknown>> {
   const action = request.action;
-  if (action === 'capabilities') {
+  if (action === 'capabilities' && !('input' in request)) {
     fields(request, ['action']);
     return performance().capabilities(signal);
   }
   fields(request, ['action', 'input']);
   const input = object(request.input);
+  if (action === 'capabilities') {
+    fields(input, ['device']);
+    if (!isPerformanceDevice(input.device)) throw invalidRequest();
+    return performance().capabilities(signal, input.device);
+  }
   if (action === 'start') {
     if (!isPerformanceStart(input)) throw invalidRequest();
     return performance().start(input, signal);
@@ -89,7 +94,8 @@ export function registerPerformancePublicService(context: HostContext, pluginId:
       if (request.action === 'sampleOnLaunch') {
         fields(request, ['action', 'input']);
         const input = object(request.input);
-        fields(input, ['device_id', 'package', 'provider_id', 'generation', 'interval_ms', 'duration_secs']);
+        fields(input, 'target' in input ? ['target', 'interval_ms', 'duration_secs']
+          : ['device_id', 'package', 'provider_id', 'generation', 'interval_ms', 'duration_secs']);
         return sample(input, combined);
       }
       const response = await dispatch(performance, request, combined);

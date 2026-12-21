@@ -24,10 +24,13 @@ function project(snapshot: PerformanceSnapshot, key: string, since: number, igno
   const points = snapshot.readings
     .filter((reading) => reading.sequence > ignoreThrough && reading.captured_at >= since &&
       reading.captured_at > now - windowMs && reading.captured_at <= now &&
-      (reading.fps != null || reading.cpu_share_percent != null || reading.pss_kib != null))
+      (reading.metrics?.length || reading.fps != null || reading.cpu_share_percent != null || reading.pss_kib != null))
     .sort((left, right) => left.captured_at - right.captured_at)
     .slice(-60)
-    .map((reading) => Object.freeze({
+    .map((reading) => reading.metrics ? Object.freeze({
+      time: reading.captured_at, pid: reading.pid,
+      metrics: Object.freeze(reading.metrics.map((metric) => Object.freeze({ ...metric }))),
+    }) : Object.freeze({
       time: reading.captured_at,
       fps: reading.fps ?? null,
       cpu: reading.cpu_share_percent ?? null,
@@ -49,7 +52,14 @@ export function registerTelemetry(context: HostContext, pluginId: string) {
   let expiry: ReturnType<typeof setTimeout> | undefined;
   extensions.points.define({ ...point, title: '性能会话只读采样', modes: ['append'] });
   extensions.points.contribute({
-    id: `${point.id}.latest`, point, data: null, payload: () => signal.aborted ? null : current,
+    id: `${point.id}.latest`, point, data: null, payload: () => {
+      if (signal.aborted || !current) return null;
+      // v1 的 points 固定为 FPS、CPU、内存，流读数单独提供，绝不猜测指标含义。
+      const first = current.points[0];
+      return first && 'metrics' in first
+        ? Object.freeze({ ...current, points: Object.freeze([]), streamPoints: current.points })
+        : current;
+    },
   });
   function publish(next: ReturnType<typeof project>) {
     if (signal.aborted || current === next) return;

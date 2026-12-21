@@ -59,9 +59,10 @@ export function createPerformanceJobs(gateway: PerformanceGateway, options: Perf
     input: JsonValue,
     signal: AbortSignal,
     decode: (value: unknown, logId: string | null) => T,
+    legacy = false,
   ): Promise<PerformanceOutcome<T>> {
     if (signal.aborted) throw new HostError('cancelled', 'cancelled', '性能请求等待已取消');
-    const operation = performanceOperation(action);
+    const operation = performanceOperation(action, legacy);
     const submitted = await abortable(gateway.submit(operation, input, signal), signal);
     let current: HostResult<Job> = submitted;
     const jobId = submitted.data.id;

@@ -308,7 +308,7 @@ test('独立组件在 TGZ 根保留 dependencies.json，不修改 SDK 清单', a
     await assert.rejects(loadNativePluginSource(root), SyntaxError);
   }));
 
-test('十八份官方第二版输入不强制下载库存，所有独立声明与完整发布一致', async () =>
+test('官方第二版输入不强制下载库存，所有独立声明与完整发布一致', async () =>
   temporary(async (root) => {
     const repository = fileURLToPath(new URL('../../', import.meta.url));
     const declarations = (await officialSources(repository)).reports,
@@ -371,7 +371,7 @@ test('十八份官方第二版输入不强制下载库存，所有独立声明�
       inventory,
       destination: join(root, 'inputs'),
     });
-    assert.equal(result.components, 18);
+    assert.equal(result.components, declarations.length);
     assert.equal(result.required_tools_verified, false);
     assert.equal(result.dependency_metadata_valid, true);
     assert.deepEqual(JSON.parse(await readFile(join(root, 'inputs/ai-sdk.json'))).dependencies, {});
@@ -531,7 +531,7 @@ test('官方探测捕获完整厂商版本且满足对应范围', () => {
   ).dependencies;
   const outputs = {
     adb: ['Android Debug Bridge version 1.0.41\nVersion 36.0.0-13206524', '36.0.0'],
-    hdc: ['Ver: 5.0.0.71', '5.0.0.71'], scrcpy: ['scrcpy 3.3.4', '3.3.4'],
+    hdc: ['Ver: 3.1.0b\r\n', '3.1.0b'], scrcpy: ['scrcpy 3.3.4', '3.3.4'],
     node: ['v24.14.0', '24.14.0'], 'codex-cli': ['codex-cli 0.162.1', '0.162.1'],
     java: ['openjdk version "21.0.8"', '21.0.8'],
     ffmpeg: ['ffmpeg version 7.1.1', '7.1.1'], ffprobe: ['ffprobe version 7.1.1', '7.1.1'],

@@ -5,7 +5,9 @@ pub(crate) fn parse(stdout: &[u8], stderr: &[u8], bundle: &str) -> Result<Value>
     let stdout =
         std::str::from_utf8(stdout).map_err(|_| Error::Dependency("应用详情输出不是有效UTF-8"))?;
     crate::rules::text(b"", stderr)?;
-    let body = if let Some(value) = stdout.strip_prefix(&format!("{bundle}:\r\n")) {
+    let body = if let Some(value) = stdout.strip_prefix(&format!("{bundle}:\r\r\n")) {
+        value
+    } else if let Some(value) = stdout.strip_prefix(&format!("{bundle}:\r\n")) {
         value
     } else if let Some(value) = stdout.strip_prefix(&format!("{bundle}:\n")) {
         value

@@ -56,6 +56,24 @@ pub(crate) fn filename(value: &str) -> Result<()> {
     Ok(())
 }
 
+// Windows HDC 可把设备端的 CRLF 转成 CRCRLF。只处理完整行尾，不能吞掉行内裸 CR。
+pub(crate) fn receipt_lines(text: &str) -> Option<String> {
+    let mut output = String::with_capacity(text.len());
+    for raw in text.split_inclusive('\n') {
+        let line = raw.strip_suffix('\n')?;
+        let body = line
+            .strip_suffix("\r\r")
+            .or_else(|| line.strip_suffix('\r'))
+            .unwrap_or(line);
+        if body.contains('\r') {
+            return None;
+        }
+        output.push_str(body);
+        output.push('\n');
+    }
+    Some(output)
+}
+
 pub(crate) fn text(stdout: &[u8], stderr: &[u8]) -> Result<String> {
     let stdout =
         std::str::from_utf8(stdout).map_err(|_| Error::Dependency("HDC输出不是有效UTF-8"))?;

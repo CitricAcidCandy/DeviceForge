@@ -18,6 +18,25 @@ async function fixture(unit) {
 }
 const denied = async () => { throw Object.assign(new Error('共享冲突'), { code: 'EPERM' }); };
 
+test('Windows 固定暂存只允许提交到归属目标及对应回滚路径',
+  { skip: process.platform !== 'win32' }, async (unit) => {
+    const { target } = await fixture(unit);
+    const staging = join(dirname(target), '.published.deviceforge-pack');
+    const rollback = staging + '.rollback';
+    const owner = '.deviceforge-pack-owner.json';
+    const move = (from, to) => movePluginDirectory(from, to, { rename: denied });
+    await mkdir(staging);
+    await writeFile(join(staging, owner), JSON.stringify({ formatVersion: 1, target: target + '-other' }));
+    await assert.rejects(move(staging, target), { code: 'DIRECTORY_COMMIT_UNCONFIRMED' });
+    const bytes = JSON.stringify({ formatVersion: 1, target });
+    await writeFile(join(staging, owner), bytes);
+    await assert.rejects(move(staging, target + '-other'), { code: 'DIRECTORY_COMMIT_UNCONFIRMED' });
+    await move(staging, target);
+    await move(target, rollback);
+    await move(rollback, target);
+    assert.equal(await readFile(join(target, owner), 'utf8'), bytes);
+  });
+
 test('只有明确共享冲突才使用已安装Shell，不改执行策略；原生结果未知不再次派发', async (unit) => {
   const f = await fixture(unit);
   let calls = 0;

@@ -1,0 +1,25 @@
+{
+  "name": "@deviceforge/android",
+  "description": "为设备工作台提供 Android 投屏、音频、录制、应用安装和输入控制。需要 Android 设备和投屏与录制服务。",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@deviceforge/business-kit": "file:../business-kit",
+    "@deviceforge/devices": "file:../devices"
+  },
+  "peerDependencies": {
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@deviceforge/plugin-sdk": "https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-plugin-sdk-0.1.0.tgz",
+    "@deviceforge/contracts": "https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/contracts-v0.1.1/deviceforge-contracts-0.1.1.tgz"
+  }
+}

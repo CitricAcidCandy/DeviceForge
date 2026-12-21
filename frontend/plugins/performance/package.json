@@ -1,6 +1,6 @@
 {
   "name": "@deviceforge/performance",
-  "description": "实时性能指标、采样画面与 Root 性能归档",
+  "description": "跨设备实时性能指标、Android 采样画面与 Root 性能归档",
   "type": "module",
   "private": true,
   "exports": {

@@ -4,10 +4,14 @@
 
 ## 组合与目标
 
+最近采样通过公开扩展点 `deviceforge_performance.telemetry@1` 读取当前设备、当前代次最近一分钟内最多 60 条样本。固定采样读取 `points`，流式采样读取 `streamPoints` 并保留插件返回的名称、单位和范围。切换设备后不复用旧来源的曲线。
+
 - 插件：`deviceforge_devices`；工作区：`deviceforge_devices.workspace`。
 - 默认工作台根：`deviceforge_devices.workbench.main`，提供者视图为 `deviceforge_devices.workbench`。原舞台常驻，右栏在画面参数与应用之间切换；最终用户无需拼装工作区。
 - 自有设备目录视图：`deviceforge_devices.directory`。创建与激活只读取公开内存快照；刷新与发现由用户明确触发。
 - 默认画面实例：`deviceforge_devices.screen.main`；默认应用实例：`deviceforge_devices.apps.main`。
+- 从 0.1.4 起，画面来源可提供 stream(draw, signal) 在同一主画布播放视频。绘制完成由来源关闭 VideoFrame，切设备、隐藏或停止时必须响应 signal。实时输入收到 streaming=true 后可返回 null，避免额外生成截图。
+- 设备插件可向 `deviceforge_devices.screen-sources@1` 贡献截图、帧流或交互式会话。用 `deviceTarget(reference)` 作为 data，用 `ScreenSource` 作为本地 payload。可通过 [registerScreenSource](src/register-screen-source.ts) 绑定完整引用和撤销信号。从 0.1.5 起，工作台只挂载选定视图、提供 `screen-actions` 操作位置。默认投屏插件 0.1.2 起负责匹配完整引用、仅渲染唯一有效来源。自选画面提供者和原布局保持不变。
 - 目录实例：`deviceforge_devices.directory.main`。由原竖工具显式打开，不常驻占列；连接与能力入口分别打开自身业务表单，不拿目录假冒这些功能。
 - 工作区目标为 `{ kind: "device", reference: { providerId, generation, localId } | null }`。三个引用字段必须完整保留；`localId` 不跨提供者或代次唯一。
 - 在设备工作区新开且目标为空的视图继承当前设备；显式的非设备目标不覆盖。目标变化通过既有实例代次撤销旧挂载，旧回执不能污染新目标。
@@ -17,7 +21,7 @@
 
 ## 画面与应用的公开提供者
 
-设备组合层只保存公开视图引用。应用已迁入独立插件，画面仍使用宿主过渡适配；不据此宣称投屏内部已独立迁移：
+设备组合层只保存公开视图引用，应用和投屏分别由独立插件提供。
 
 | 内容 | 提供者插件 | 公开视图 |
 | --- | --- | --- |
@@ -67,6 +71,18 @@ context.extensions?.points?.contribute({
 贡献激活后自动建立所属视图实例，更新不重复创建，撤销只移除自身贡献并保留其他布局。视图出现不代表自动开始设备观察或写入。组合能力开放给插件；插件可用公开接口声明分栏、页签、浮窗或覆盖层，不向普通用户暴露搭建流程。
 
 `deviceforge_devices.target@1` 返回当前目标 JSON，输入为 `{}`。`deviceforge_devices.target.changed` 在完整设备引用变化时发出同形数据；插件使用已有服务目录和事件机制，不创建平行总线。挂载 UI 不授予设备控制能力，执行仍经原公开设备或版本化服务入口。
+
+## 查询当前来源的实时投屏状态
+
+从 `deviceforge_devices.screen-sources@1` 筛选状态为 active、模式为 append、完整设备引用匹配的唯一来源。没有匹配或有多个匹配时停止查询。将来源的 `entry.provider.pluginId` 交给 `@deviceforge/devices/model` 的 `mirrorStatusService` 获取服务引用。服务目录无该版本时保留未知状态，不向其他平台重试。
+
+```ts
+const service = mirrorStatusService(entry.provider.pluginId);
+const { data } = await context.extensions.callService(service.id, service.version,
+  { providerId, generation, localId }, signal);
+```
+
+画面适配器用 `registerMirrorStatus` 在自己的插件命名空间下登记 `.mirror.status@1`。返回 `{ready, reason}`。true 表示来源自己的本机检查通过，false 表示不可用，null 表示无法确认。调用失败或取消时丢弃结果。该服务不会打开投屏、截图或触发设备授权。调用方应按需查询，不在选机和渲染时反复创建检查任务。
 
 ## 独立工程与验证边界
 

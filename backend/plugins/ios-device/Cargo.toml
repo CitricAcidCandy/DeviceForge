@@ -1,0 +1,24 @@
+[package]
+name = "deviceforge-ios-device-plugin"
+version = "0.1.2"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+apk-plugin-sdk.workspace = true
+deviceforge-plugin-runtime.workspace = true
+deviceforge-tool-process.workspace = true
+crc32fast = "1"
+serde.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+tokio.workspace = true
+tokio-util.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[[test]]
+name = "perfmon"
+harness = false
+

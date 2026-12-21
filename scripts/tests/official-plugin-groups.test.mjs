@@ -17,20 +17,24 @@ async function identities(directory) {
   return entries;
 }
 
-test('官方组合完整覆盖31组件，生成8复合及14独立发布', async () => {
+test('官方组合覆盖全部来源一次，鸿蒙预览与服务端同包发布', async () => {
   const browsers = await identities('frontend/plugins');
   const servers = (await officialSources(fileURLToPath(root))).reports;
   const plan = officialPluginPlan({ browsers, servers });
-  assert.equal(browsers.length, 13);
-  assert.equal(plan.length, 22);
-  assert.equal(plan.filter((group) => group.browser && group.servers.length).length, 8);
+  assert.equal(plan.filter(group => group.browser).length, browsers.length);
+  // 9 个组合共收纳 10 个服务端组件，分析插件同时包含 DEX 和 MessagePack。
+  assert.equal(plan.length, browsers.length + servers.length - 10);
+  assert.equal(plan.filter((group) => group.browser && group.servers.length).length, 9);
+  assert.deepEqual(plan.find(group => group.id === 'harmony-device'), {
+    id: 'harmony-device', browser: 'deviceforge_harmony', servers: ['harmony-device'],
+  });
   const components = plan.flatMap((group) => [group.browser, ...group.servers].filter(Boolean));
-  assert.equal(components.length, 31);
-  assert.equal(new Set(components).size, 31);
+  assert.deepEqual(components.sort(), [...browsers, ...servers].map(item => item.id).sort());
+  assert.equal(new Set(components).size, components.length);
   assert.deepEqual(plan.find((group) => group.id === 'ai-assistant').servers, ['ai-assistant']);
   assert.equal(plan.find((group) => group.id === 'ai-sdk').browser, null);
   const bundled = officialPluginPlan({ browsers, servers, exclude: ['ai-assistant', 'ai-sdk'] });
-  assert.equal(bundled.length, 20);
+  assert.equal(bundled.length, plan.length - 2);
   assert.equal(bundled.some((group) => group.browser === 'deviceforge_ai'), false);
   assert.throws(() => officialPluginPlan({ browsers, servers, exclude: ['unknown'] }), /无效/);
 });

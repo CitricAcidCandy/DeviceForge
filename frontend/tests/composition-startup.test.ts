@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { registerCompositionStartupImports } from './composition-startup-imports.ts';
 import type { HostContext, WorkspacePageInfo } from '../src/plugin-sdk/index.ts';
-import { DEVICE_APPS_VIEW, DEVICE_APPS_INSTANCE_ID, DEVICE_SCREEN_VIEW, DEVICES_WORKSPACE_ID } from '../plugins/devices/src/contracts.ts';
+import { DEVICE_APPS_VIEW, DEVICE_SCREEN_VIEW, DEVICES_WORKSPACE_ID } from '../plugins/devices/src/contracts.ts';
 import { requestUrl, success } from './fixtures.ts';
 
 const parser = registerCompositionStartupImports();
@@ -14,7 +14,7 @@ const { manifestPluginSources } = await import('../src/app/composition/manifest-
 const { createProductPlatformServices } = await import('../src/app/product/platform-services.ts');
 
 const baseUrl = 'http://127.0.0.1:7031';
-const directoryPaths = ['/api/v2/plugin-packages/browser', '/api/v2/plugin-installations'];
+const directoryPaths = ['/api/v2/plugin-packages/browser', '/api/v2/plugin-installations', '/api/v2/device-providers', '/api/v2/devices'];
 const manifestFiles = globSync('plugins/*/manifest.json', { cwd: fileURLToPath(new URL('../', import.meta.url)) })
   .map((path) => path.replaceAll('\\', '/')).sort();
 const routes = new Map([
@@ -61,7 +61,7 @@ function unique(pages: readonly WorkspacePageInfo[]) {
 }
 function onlyDirectoryReads(network: readonly string[]) {
   assert.deepEqual([...network].sort(), [...directoryPaths].sort(),
-    '成功激活仅允许两类只读安装目录核对，不得以隐式业务请求或视图挂载换取');
+    '成功激活仅允许只读安装和设备目录核对，不得以隐式业务请求或视图挂载换取');
 }
 
 async function fixture(saved = persistence()) {
@@ -82,10 +82,8 @@ async function fixture(saved = persistence()) {
   });
   try {
     // 跟随 main 的登记顺序，不启动默认联网探测，也不选择或挂载外壳与业务视图。
-    const { createDeviceViewsBridge } = await import('../src/app/product/device-views.tsx');
     const { createLegacyCompositionAdapter } = await import('../src/app/composition/legacy-adapters.ts');
     for (const plugin of [
-      createDeviceViewsBridge(services),
       createLegacyCompositionAdapter(services.runtime.extensions),
     ]) {
       services.runtime.bundledPlugins.register({ id: plugin.id, trusted: true, plugin });
@@ -127,6 +125,13 @@ test('真实清单工厂经产品 runtime 启动，全部业务页面只由独�
     const diagnostics = f.services.runtime.webPlugins.diagnosticSnapshot();
     for (const entry of result)
       assert.equal(diagnostics.find((item) => item.id === entry.id)?.state, 'loaded', entry.id);
+    const viewIds = () => f.ui.catalog().views.filter(view => view.id.startsWith('deviceforge_device_views.')).map(view => view.id).sort();
+    const expectedViews = ['deviceforge_device_views.screen', 'deviceforge_device_views.shared'];
+    assert.deepEqual(viewIds(), expectedViews);
+    await f.official.setEnabled('deviceforge_device_views', false, f.services.runtime.host.signal);
+    assert.deepEqual(viewIds(), [], '停用不应回退到宿主内置画面');
+    await f.official.setEnabled('deviceforge_device_views', true, f.services.runtime.host.signal);
+    assert.deepEqual(viewIds(), expectedViews, '重新启用无需重建宿主');
     const pages = f.ui.catalog().pages;
     for (const [route, id] of routes) assert.deepEqual(providers(pages, route), [id]);
     assert.equal(diagnostics.some((entry) => entry.id === 'host_legacy_pages'), false);
@@ -220,14 +225,17 @@ test('设备应用独立停用保留布局和缺失占位，不恢复宿主应�
   const f = await fixture();
   try {
     await f.official.start(f.services.runtime.host.signal);
-    const initial = f.ui.snapshot().instances.find((instance) => instance.instanceId === DEVICE_APPS_INSTANCE_ID);
+    // 默认工作台已迁到应用抽屉。显式打开独立应用视图，模拟仍使用该提供者的自定义布局。
+    const { signal } = f.services.runtime.host;
+    f.ui.open({ instanceId: 'host.apps.test', workspaceId: 'host.test', provider: DEVICE_APPS_VIEW, visible: true }, signal);
+    const initial = f.ui.snapshot().instances.find((instance) => instance.instanceId === 'host.apps.test');
     assert.ok(initial);
     assert.deepEqual(initial.provider, DEVICE_APPS_VIEW);
     assert.equal(initial.state, 'ready');
     const layout = f.ui.readLayout(DEVICES_WORKSPACE_ID);
     assert.ok(layout);
     await f.official.setEnabled(DEVICE_APPS_VIEW.pluginId, false, f.services.runtime.host.signal);
-    const missing = f.ui.snapshot().instances.find((instance) => instance.instanceId === DEVICE_APPS_INSTANCE_ID);
+    const missing = f.ui.snapshot().instances.find((instance) => instance.instanceId === 'host.apps.test');
     assert.ok(missing);
     assert.equal(missing.reason, 'provider_missing');
     assert.deepEqual(missing.provider, DEVICE_APPS_VIEW);
@@ -236,7 +244,7 @@ test('设备应用独立停用保留布局和缺失占位，不恢复宿主应�
     assert.equal(f.ui.catalog().views.some((view) => view.id === DEVICE_SCREEN_VIEW.viewId), true);
     assert.deepEqual(providers(f.ui.catalog().pages, '/devices'), ['deviceforge_devices']);
     await f.official.setEnabled(DEVICE_APPS_VIEW.pluginId, true, f.services.runtime.host.signal);
-    const restored = f.ui.snapshot().instances.find((instance) => instance.instanceId === DEVICE_APPS_INSTANCE_ID);
+    const restored = f.ui.snapshot().instances.find((instance) => instance.instanceId === 'host.apps.test');
     assert.ok(restored);
     assert.equal(restored.state, 'ready');
     assert.ok(restored.generation > missing.generation);
@@ -244,5 +252,24 @@ test('设备应用独立停用保留布局和缺失占位，不恢复宿主应�
     assert.deepEqual(restored.target, initial.target);
     assert.deepEqual(f.ui.readLayout(DEVICES_WORKSPACE_ID), layout);
     onlyDirectoryReads(f.network);
+  } finally { await f.dispose(); }
+});
+
+test('独立播放器按需启动开发来源，保留适配器停用偏好，不启动无关插件', async () => {
+  const saved = persistence();
+  const player = 'deviceforge_device_views', adapter = 'deviceforge_screen_android';
+  const key = 'deviceforge.official:' + baseUrl + ':' + adapter;
+  saved.setItem(key, 'disabled');
+  const f = await fixture(saved);
+  try {
+    const signal = f.services.runtime.host.signal;
+    await f.official.startEnabled(player, signal);
+    await f.official.startEnabled(adapter, signal);
+    const state = f.official.snapshot();
+    assert.equal(state.find(item => item.id === adapter)?.phase, 'disabled');
+    assert.equal(saved.getItem(key), 'disabled');
+    assert.deepEqual(state.filter(item => item.phase === 'loaded').map(item => item.id), [player]);
+    await f.official.setEnabled(adapter, true, signal);
+    assert.equal(f.official.snapshot().find(item => item.id === adapter)?.phase, 'loaded');
   } finally { await f.dispose(); }
 });

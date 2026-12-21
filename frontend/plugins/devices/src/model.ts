@@ -9,6 +9,8 @@ import {
 } from './contracts.ts';
 
 export * from './contracts.ts';
+export { registerScreenSource, type ScreenBinding } from './register-screen-source.ts';
+export { mirrorStatusService, registerMirrorStatus, type MirrorStatus } from './screen-status.ts';
 
 function includes(node: WorkspaceLayoutNode | null, instanceId: string): boolean {
   if (!node) return false;

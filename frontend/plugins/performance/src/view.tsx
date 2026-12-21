@@ -24,6 +24,7 @@ import type {
 import { deviceKey } from '@deviceforge/business-kit/device';
 import type { PerformanceReading, PerformanceSession } from './performance/index.ts';
 import { PerformanceJobFailure, PerformanceWaitFailure } from './performance/index.ts';
+import { isStreamSession } from './performance/utils/results.ts';
 import type { PublishedResult } from '@deviceforge/business-kit/jobs';
 import type { DeviceSnapshot } from '@deviceforge/plugin-sdk';
 const { Field, JsonResult } = hostUi();
@@ -106,6 +107,7 @@ function readingSamples(
     const frame = frames.get(reading.sequence);
     return {
     id: `reading-${reading.sequence}`,
+    ...(reading.metrics ? { metrics: reading.metrics } : {}),
     t: (reading.captured_at - origin) / 1000,
     fps: reading.fps ?? null,
     cpu: reading.cpu_share_percent ?? null,
@@ -194,7 +196,11 @@ function SessionDrawer({
                   onClick={() => onSelect(item.id)}
                   className="flex w-full items-baseline justify-between gap-3 rounded-md px-2 py-1 text-left text-[13px] hover:bg-[color:var(--surface-hover)] data-[current=true]:bg-[color:var(--accent)]"
                 >
-                  <span className="truncate">{item.request.target.package}</span>
+                  <span className="min-w-0 truncate">{item.request.target.package}
+                    <small className="block truncate text-muted-foreground">
+                      {item.source?.plugin_id ?? '来源未记录'} · {item.request.target.device_id} {item.source?.generation}
+                    </small>
+                  </span>
                   <span className="shrink-0 font-mono text-[12px] text-[color:var(--text-faint)]">
                     {stateLabel[item.state]} · {item.samples} 点
                   </span>
@@ -223,6 +229,7 @@ function SessionDrawer({
         </details>
       )}
       <section className="flex flex-col gap-2">
+        {session && !isStreamSession(session) && <>
         <h3 className="text-[12px] font-medium text-[color:var(--text-muted)]">设备观测</h3>
         {observation ? (
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
@@ -244,12 +251,13 @@ function SessionDrawer({
         ) : (
           <p className="text-[12px] text-[color:var(--text-faint)]">本点无设备观测</p>
         )}
+        </>}
         <p className="font-mono text-[12px] text-[color:var(--text-ghost)]">
           {session?.source
             ? `${session.source.plugin_id} / ${session.source.generation}`
             : '来源未记录'}
         </p>
-        <OperationNotice services={services} operation="android.performance.start" />
+        <OperationNotice services={services} operation="performance.start" />
       </section>
       {session && (
         <details>
@@ -275,7 +283,8 @@ function SamplingMark() {
   </div>;
 }
 
-function CaptureEmptyState({ deviceName, disabled, onStart, onHistory }: {
+function CaptureEmptyState({ deviceName, android, disabled, onStart, onHistory }: {
+  android: boolean;
   deviceName: string | undefined;
   disabled: boolean;
   onStart: () => void;
@@ -286,12 +295,12 @@ function CaptureEmptyState({ deviceName, disabled, onStart, onHistory }: {
       <SamplingMark />
       <h2 className="text-2xl font-semibold tracking-tight text-ink">开始性能采集</h2>
       {deviceName && <p className="mt-2 max-w-full truncate text-sm font-medium" title={deviceName}>{deviceName}</p>}
-      <div className="mt-4 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[13px] text-muted-foreground">
+      {android && <div className="mt-4 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[13px] text-muted-foreground">
         <span className="flex items-center gap-1.5"><Activity className="size-4" aria-hidden />帧率</span>
         <span className="flex items-center gap-1.5"><Cpu className="size-4" aria-hidden />CPU</span>
         <span className="flex items-center gap-1.5"><MemoryStick className="size-4" aria-hidden />PSS / RSS</span>
         <span className="flex items-center gap-1.5"><Image className="size-4" aria-hidden />采样画面 · 可选</span>
-      </div>
+      </div>}
       <div className="mt-7 flex flex-col items-center gap-2 @lg/performance:flex-row @lg/performance:gap-3">
         <Button className="h-11 min-w-36 rounded-xl bg-studio-black text-studio-white hover:bg-studio-black/90" disabled={disabled} onClick={onStart}>
           <Play className="size-4 fill-studio-lime text-studio-lime" aria-hidden />开始采集
@@ -337,16 +346,17 @@ function PerformanceSessionPanel({
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [captureFrames, setCaptureFrames] = useState(false);
   const captureId = useId();
-  const startAvailable = useOperationAvailable(services, 'android.performance.start');
-  const inspectAvailable = useOperationAvailable(services, 'android.performance.inspect');
-  const samplesAvailable = useOperationAvailable(services, 'android.performance.samples');
-  const pauseAvailable = useOperationAvailable(services, 'android.performance.pause');
-  const resumeAvailable = useOperationAvailable(services, 'android.performance.resume');
-  const stopAvailable = useOperationAvailable(services, 'android.performance.stop');
+  const startAvailable = useOperationAvailable(services, 'performance.start');
+  const inspectAvailable = useOperationAvailable(services, 'performance.inspect');
+  const samplesAvailable = useOperationAvailable(services, 'performance.samples');
+  const pauseAvailable = useOperationAvailable(services, 'performance.pause');
+  const resumeAvailable = useOperationAvailable(services, 'performance.resume');
+  const stopAvailable = useOperationAvailable(services, 'performance.stop');
   usePerformancePolling(performance, snapshot.selection, samplesAvailable);
   const session = snapshot.session;
+  const androidSession = !!session && !isStreamSession(session) && session.source?.plugin_id === 'android-device';
   const liveFrames = useLiveFrames(
-    services, session, captureFrames, snapshot.liveAvailable, snapshot.needsReconcile,
+    services, androidSession ? session : null, androidSession && captureFrames, snapshot.liveAvailable, snapshot.needsReconcile,
   );
   const sourceDevice = session?.source?.device;
   const sameSource =
@@ -481,6 +491,7 @@ function PerformanceSessionPanel({
         <p role="status" className="py-8 text-center text-studio-action text-muted-foreground">正在读取会话</p>
       ) : !session ? (
         <CaptureEmptyState
+          android={devices.selection?.providerId === 'android-device'}
           deviceName={devices.selected?.model ?? devices.selection?.localId}
           disabled={!startAvailable || action.pending}
           onStart={() => setOpen(true)}
@@ -491,6 +502,7 @@ function PerformanceSessionPanel({
         />
       ) : (
         <SampleBoard
+          key={session.id}
           samples={tracks.samples}
           span={tracks.span}
           selected={selected}
@@ -501,7 +513,7 @@ function PerformanceSessionPanel({
         />
       )}
       <footer className="flex min-h-[60px] shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-hairline text-studio-action @min-[940px]/performance:min-h-16">
-        {session && (
+        {androidSession && (
           <>
             <div className="flex items-center gap-2" title={liveFrames.unavailableReason ?? undefined}>
               <Checkbox id={captureId} checked={captureFrames} disabled={!liveFrames.available || !(running || paused)}
@@ -547,7 +559,7 @@ function PerformanceSessionPanel({
           </>}
         </div>
       </footer>
-      {captureFrames && (
+      {androidSession && captureFrames && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-studio-meta text-muted-foreground">
           <span>设备截图每次完成后间隔 3 秒，最多 20 张或 32 MiB；会增加采集开销。</span>
           <span>按服务端产物时间近邻关联，非精确逐帧；画面只保留在本页，原产物留在任务记录。</span>
@@ -570,7 +582,7 @@ function PerformanceSessionPanel({
       )}
       <ActionFeedback {...action} />
       <ErrorNotice error={liveFrames.error} />
-      {liveFrames.cleanupErrors.length > 0 && (
+      {androidSession && liveFrames.cleanupErrors.length > 0 && (
         <details className="space-y-2 text-xs">
           <summary className="text-muted-foreground">历史画面清理记录 · {liveFrames.cleanupErrors.length}</summary>
           {liveFrames.cleanupErrors.map((error, index) => <ErrorNotice key={index} error={error} />)}
@@ -796,9 +808,11 @@ export function PerformancePage({ services }: { services: PerformanceServices })
   const packageId = target.key === selectedKey ? target.packageId : '';
   const setPackageId = (value: string) => setTarget({ key: selectedKey, packageId: value });
   const [choosingTarget, setChoosingTarget] = useState(false);
-  const [source, setSource] = useState<Source>('session');
+  const [mode, setSource] = useState<Source>('session');
   const reference = devices.selected?.reference;
   const rootCompatible = reference?.providerId === 'android-device';
+  const allowArchive = !devices.selection || rootCompatible;
+  const source = allowArchive ? mode : 'session';
   const modes = (
         <div role="group" aria-label="采集方式" className="flex shrink-0 items-center gap-8">
           {(
@@ -806,7 +820,7 @@ export function PerformancePage({ services }: { services: PerformanceServices })
               ['session', '持续采样'],
               ['archive', '归档录制'],
             ] as const
-          ).map(([value, label]) => (
+          ).filter(([value]) => value === 'session' || allowArchive).map(([value, label]) => (
             <button
               key={value}
               type="button"

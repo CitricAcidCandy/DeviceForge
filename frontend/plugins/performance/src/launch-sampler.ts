@@ -1,38 +1,43 @@
 import { HostError, type HostContext } from '@deviceforge/plugin-sdk';
 import { createPublicGateway } from '@deviceforge/business-kit/platform';
 import { createPerformance, type Performance } from './performance/index.ts';
-import { isPerformanceStart } from './performance/utils/results.ts';
+import { isPerformanceStart, matchesDevice } from './performance/utils/results.ts';
 import type { registerTelemetry } from './telemetry.ts';
 
 export function createLaunchSampler(context: HostContext, observe: ReturnType<typeof registerTelemetry>, lifetime: AbortSignal) {
   const active = new Map<string, AbortController>();
   return async (input: Record<string, unknown>, signal: AbortSignal) => {
     const request = {
-      target: { device_id: input.device_id, package: input.package },
+      target: 'target' in input ? input.target : {
+        device: { provider_id: input.provider_id, generation: input.generation, local_id: input.device_id },
+        application_id: input.package,
+      },
       interval_ms: input.interval_ms ?? 1000, duration_secs: input.duration_secs ?? 1800,
     };
-    if (!isPerformanceStart(request)) throw new HostError('protocol', 'invalid_target', '采样目标无效');
+    if (!isPerformanceStart(request) || !('device' in request.target))
+      throw new HostError('protocol', 'invalid_target', '采样目标无效');
     if (request.interval_ms < 1000 || request.duration_secs > 1800 || request.interval_ms > request.duration_secs * 1000)
       throw new HostError('protocol', 'invalid_sampling', '自动采样间隔最短 1 秒，时长最长 30 分钟');
     const { devices } = context;
-    if (!devices || !observe) throw new HostError('protocol', 'missing_telemetry', '性能采样服务不可用');
-    const deviceId = request.target.device_id;
+    if (!devices) throw new HostError('protocol', 'missing_devices', '性能采样缺少设备目录');
+    const { device } = request.target;
+    const key = JSON.stringify([device.provider_id, device.generation, device.local_id]);
     const current = () => {
       const { selection, selected } = devices.snapshot();
-      return selected?.state === 'online' && selection?.localId === deviceId &&
-        selection.providerId === input.provider_id && selection.generation === input.generation;
+      return selected?.state === 'online' && [selection, selected.reference].every((ref) =>
+        ref?.localId === device.local_id && ref.providerId === device.provider_id && ref.generation === device.generation);
     };
     if (!current()) throw new HostError('cancelled', 'device_changed', '设备已切换');
-    if (active.has(deviceId)) return { data: null, logId: null };
+    if (active.has(key)) return { data: null, logId: null };
     const controller = new AbortController();
-    active.set(deviceId, controller);
+    active.set(key, controller);
     const timeout = request.duration_secs * 1000 + request.interval_ms + 10_000;
     const scope = AbortSignal.any([context.signal, lifetime, controller.signal, AbortSignal.timeout(timeout)]);
     const setup = AbortSignal.any([signal, scope]);
     const model = createPerformance(createPublicGateway(context));
     const unsubscribe = devices.subscribe(() => { if (!current()) controller.abort(); });
     scope.addEventListener('abort', () => {
-      active.delete(deviceId);
+      active.delete(key);
       void unsubscribe();
       model.dispose();
     }, { once: true });
@@ -40,7 +45,7 @@ export function createLaunchSampler(context: HostContext, observe: ReturnType<ty
       let afterId: string | null = null;
       do {
         const page = await model.list({ afterId, limit: 100 }, setup);
-        if (page.data.sessions.some((session) => session.request.target.device_id === deviceId &&
+        if (page.data.sessions.some((session) => matchesDevice(session, device) &&
           (session.state === 'running' || session.state === 'paused'))) {
           controller.abort();
           return { data: null, logId: page.logId };
@@ -50,7 +55,7 @@ export function createLaunchSampler(context: HostContext, observe: ReturnType<ty
       setup.throwIfAborted();
       const started = await model.start(request, setup);
       setup.throwIfAborted();
-      observe(model, scope);
+      observe?.(model, scope);
       await model.select(started.data.id, setup);
       // 后续追读属于插件，抽屉关闭和服务调用结束后仍须回显。
       follow(model, started.data.id, scope, controller, request.interval_ms);

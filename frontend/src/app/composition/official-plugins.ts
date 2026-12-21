@@ -140,6 +140,26 @@ export function createOfficialPlugins(options: OfficialPluginsOptions) {
       if (operations.get(id) === operation) operations.delete(id);
     }
   }
+  // 独立入口可按需启动工作区来源，沿用完整启动的停用偏好及安装目录检查。
+  async function startEnabled(id: string, signal: AbortSignal) {
+    active(signal);
+    if (!sources.has(id)) return;
+    if (intents.has(id)) return;
+    try {
+      if (disabled(id)) {
+        const external = await catalog.inspect(id, signal);
+        active(signal);
+        if (!intents.has(id)) publish(id, external ? 'external' : 'disabled');
+        return;
+      }
+      await setEnabled(id, true, signal);
+    }
+    catch (error) {
+      if (!intents.has(id))
+        publish(id, 'failed', error instanceof Error ? error.message : '安装目录未能确认');
+      /* 显式启停自行记录结果，单项失败不能阻断其他页面。 */
+    }
+  }
   const unsubscribe = runtime.host.extensions?.subscribeEvent('host.plugins.changed', ({ data }) => {
     if (!data || typeof data !== 'object' || Array.isArray(data) ||
         !('pluginId' in data) || typeof data.pluginId !== 'string' || !sources.has(data.pluginId) ||
@@ -155,28 +175,13 @@ export function createOfficialPlugins(options: OfficialPluginsOptions) {
     start(signal: AbortSignal): Promise<readonly OfficialPluginState[]> {
       started ??= (async () => {
         active(signal);
-        await Promise.all([...sources.values()].map(async (source) => {
-          if (intents.has(source.id)) return;
-          try {
-            if (disabled(source.id)) {
-              const external = await catalog.inspect(source.id, signal);
-              active(signal);
-              if (!intents.has(source.id)) publish(source.id, external ? 'external' : 'disabled');
-              return;
-            }
-            await setEnabled(source.id, true, signal);
-          }
-          catch (error) {
-            if (!intents.has(source.id))
-              publish(source.id, 'failed', error instanceof Error ? error.message : '安装目录未能确认');
-            /* 显式启停自行记录结果，单项失败不能阻断其他页面。 */
-          }
-        }));
+        await Promise.all([...sources.keys()].map(id => startEnabled(id, signal)));
         active(signal);
         return snapshot;
       })();
       return started;
     },
+    startEnabled,
     setEnabled,
     dispose() {
       closed = true;

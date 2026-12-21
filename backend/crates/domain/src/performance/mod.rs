@@ -6,11 +6,13 @@ mod metric_missing;
 mod observation;
 pub use metric_missing::{MetricMissing, MetricUnavailableReason, UnavailableMetric};
 mod source;
+mod stream;
 pub use observation::{
     BatteryElectricalObservation, BatteryStatus, BatterySupplyState, CurrentPolarity,
     DeviceObservation, DeviceTemperature, ObservationAccess, ObservationScope, TemperatureKind,
 };
 pub use source::{PerformanceDeviceCapability, PerformanceSourceDefinition, PerformanceSourceRef};
+pub use stream::{MetricScope, StreamMetric, StreamSample};
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -47,8 +49,8 @@ impl PerformanceTarget {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct PerformanceStart {
-    pub target: PerformanceTarget,
+pub struct PerformanceStart<T = PerformanceTarget> {
+    pub target: T,
     #[schemars(range(min = 50, max = 60000))]
     pub interval_ms: u32,
     #[schemars(range(min = 1, max = 3600))]
@@ -57,6 +59,9 @@ pub struct PerformanceStart {
 impl PerformanceStart {
     pub fn validate(&self) -> Result<()> {
         self.target.validate()?;
+        self.validate_schedule()
+    }
+    pub fn validate_schedule(&self) -> Result<()> {
         if !(50..=60000).contains(&self.interval_ms) || !(1..=3600).contains(&self.duration_secs) {
             return Err(Error::Invalid(
                 "性能间隔应为 50–60000 毫秒，时长应为 1–3600 秒".into(),
@@ -103,11 +108,25 @@ impl PerformanceState {
         }
     }
 }
+// 落库格式兼容旧的 device_id/package 字段，回读允许设备插件自己的应用标识。
+#[derive(Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct StoredTarget {
+    #[schemars(length(min = 1, max = 200))]
+    device_id: String,
+    #[schemars(
+        length(min = 1, max = 255),
+        regex(pattern = "^[a-zA-Z0-9_-]+([.][a-zA-Z0-9_-]+)*$")
+    )]
+    package: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PerformanceSession {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<PerformanceSourceRef>,
+    #[schemars(with = "PerformanceStart<StoredTarget>")]
     pub request: PerformanceStart,
     pub state: PerformanceState,
     pub revision: u64,
@@ -193,6 +212,8 @@ impl RawPerformance {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PerformanceReading {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub metrics: Vec<StreamMetric>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metric_missing: Option<MetricMissing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -233,6 +254,7 @@ impl PerformanceReading {
                 Some(process as f64 / system as f64 * 100.0)
             });
         Self {
+            metrics: Vec::new(),
             metric_missing: current.metric_missing.clone(),
             fps: current
                 .frame_window
@@ -318,6 +340,9 @@ pub trait PerformanceStore: Send + Sync {
         error: Option<String>,
     ) -> Result<PerformanceSession>;
     fn append(&self, id: &str, revision: u64, raw: RawPerformance) -> Result<bool>;
+    fn append_stream(&self, _id: &str, _revision: u64, _sample: StreamSample) -> Result<bool> {
+        Err(Error::Dependency("存储不支持流式性能样本".into()))
+    }
     fn samples(&self, id: &str, after: u64, limit: u32) -> Result<PerformancePage>;
     fn list(&self, after_id: Option<&str>, limit: u32) -> Result<PerformanceSessions>;
     fn recover(&self) -> Result<u64>;

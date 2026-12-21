@@ -86,19 +86,19 @@ function ownedDialog(root: HTMLElement) {
     resolveOwnedPortalRoot(element)?.anchor === root);
   assert.ok(content, '弹层应属于当前公开挂载根'); return content;
 }
-async function fixture(id: string, submit?: HostContext['submit'], invoke?: DeviceAccess['invoke']) {
+async function fixture(id: string, submit?: HostContext['submit'], invoke?: DeviceAccess['invoke'], providerId = 'android-device') {
   const owner = new AbortController();
   let calls = 0;
   const unavailable = async (): Promise<never> => { calls++; throw new Error('表单单元禁止真实任务、采集和设备调用'); };
-  const reference = { providerId: 'android-device', generation: 'g1', localId: id };
+  const reference = { providerId, generation: 'g1', localId: id };
   const capabilities = invoke ? [
     { id: 'packages', version: 1, scope: 'device', access: 'read', operation: 'test.packages' },
     { id: 'app.start', version: 1, scope: 'device', access: 'write', operation: 'test.start' },
   ] as const : [];
   const selected: ProvidedDevice = { reference, state: 'online', model: id,
     capabilities: capabilities.map(({ id, version }) => ({ id, version, available: true, reason: null })) };
-  const provider = { id: 'android-device', generation: 'g1', version: '1',
-    definition: { apiVersion: 1, platform: 'Android', discoverOperation: 'discover', capabilities } };
+  const provider = { id: providerId, generation: 'g1', version: '1',
+    definition: { apiVersion: 1, platform: providerId === 'android-device' ? 'Android' : 'iOS', discoverOperation: 'discover', capabilities } };
   const listeners = new Set<(snapshot: DeviceSnapshot) => void>();
   let snapshot: DeviceSnapshot = { selection: reference, selected, providers: [provider],
     directories: [{ provider, observedAt: 1, discoveryJobId: 'observed', devices: [selected] }] };
@@ -106,8 +106,8 @@ async function fixture(id: string, submit?: HostContext['submit'], invoke?: Devi
   const context: HostContext = {
     apiVersion: 2, signal: owner.signal, submit: submit ?? unavailable, getJob: unavailable, cancelJob: unavailable,
     listOperations: async () => ({ data: [
-      ...(submit ? ['start', 'pause', 'resume', 'stop', 'samples', 'inspect'] : ['start'])
-        .map((action) => ({ id: `android.performance.${action}`, title: action, input_schema: {} })),
+      ...(submit ? ['start', 'pause', 'resume', 'stop', 'samples', 'inspect', 'capabilities'] : ['start'])
+        .map((action) => ({ id: `performance.${action}`, title: action, input_schema: {} })),
       ...capabilities.map(({ operation, id }) => ({ id: operation, title: id, input_schema: { properties: {
         input: id === 'packages' ? { type: 'object', properties: { launcher: { type: 'boolean' } }, required: [] }
           : { type: 'object', properties: { package: { type: 'string' } }, required: ['package'] },
@@ -162,6 +162,55 @@ async function fixture(id: string, submit?: HostContext['submit'], invoke?: Devi
     },
   };
 }
+
+test('iOS 手动采集按流来源展示动态指标、缺测和明细，切换设备保留历史来源', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const device = { provider_id: 'ios-device', generation: 'g1', local_id: '0001-2' };
+  const application = 'com.example.3d-game';
+  const session = { id, state: 'completed', samples: 3, revision: 3, started_at: 1000, updated_at: 3000,
+    request: { target: { device_id: device.local_id, package: application }, interval_ms: 1000, duration_secs: 60 },
+    source: { plugin_id: device.provider_id, generation: 'g1', device, operation: 'plugin.ios-device.performance.stream' } };
+  const process = { id: 'threads', label: '线程数', unit: '个', scope: 'process', value: 9 };
+  const power = { id: 'power', label: '功率', unit: 'W', scope: 'device', value: -1.25 };
+  const readings = [[process], [power, { ...process, value: null }], [{ ...process, value: 0 }, power]]
+    .map((metrics, i) => ({ sequence: i + 1, captured_at: (i + 1) * 1000, pid: 42, metrics }));
+  const calls: unknown[] = [];
+  const instance = await fixture(device.local_id, async (operation, input) => {
+    calls.push([operation, input]);
+    const result = operation === 'performance.samples' ? { session, readings, next_after: 3 } : session;
+    return { data: { id: 'job', operation, status: 'succeeded', result, error: null }, logId: null };
+  }, undefined, device.provider_id);
+  const { root, services } = instance;
+  try {
+    assert.doesNotMatch(root.textContent ?? '', /归档录制|帧率|采样画面|PSS/);
+    await act(async () => button(root, '开始采集').click());
+    const dialog = ownedDialog(root);
+    assert.doesNotMatch(dialog.textContent ?? '', /先启动应用/);
+    await edit(input(dialog, '应用标识'), application);
+    await act(async () => button(dialog, '开始采集').click());
+    assert.deepEqual(calls[0], ['performance.start', { target: { device, application_id: application },
+      interval_ms: 1000, duration_secs: 60 }]);
+    if (!services.performance.snapshot().readings.length) await act(async () => button(root, '追加样本').click());
+    assert.deepEqual([...root.querySelectorAll('[data-stream-metric]')].map((row) => row.getAttribute('data-stream-metric')),
+      ['threads', 'power']);
+    assert.match(root.textContent ?? '', /线程数 · 进程0 个/);
+    assert.match(root.textContent ?? '', /功率 · 设备-1.25 W/);
+    assert.doesNotMatch(root.textContent ?? '', /归档录制|帧率|采样画面|调用栈|CPU|PSS|RSS/);
+    const axis = root.querySelector('[aria-label="线程数采样选择"]');
+    assert.ok(axis);
+    await act(async () => { axis.dispatchEvent(new page.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); });
+    assert.match(root.textContent ?? '', /线程数 · 进程— 个/);
+    await act(async () => services.devices.select({ providerId: 'android-device', generation: 'g2', localId: device.local_id }));
+    assert.ok(root.querySelector('[data-stream-metric="power"]'));
+    assert.doesNotMatch(root.textContent ?? '', /采样画面|CPU|PSS|RSS/);
+    await act(async () => button(root, '会话与明细').click());
+    const details = ownedDialog(root).textContent ?? '';
+    assert.match(details, /PID 42/);
+    assert.match(details, /ios-device/);
+    assert.doesNotMatch(details, /CPU 总占比|净电池功率|设备观测/);
+    assert.equal(instance.calls(), 0);
+  } finally { await instance.dispose(); }
+});
 
 test('性能刻度台按真实时间同步选点，追加不解锁，暂停跳到末尾不恢复采集', async () => {
   const id = '11111111-1111-4111-8111-111111111111';
@@ -438,6 +487,12 @@ test('采集目标按设备缓存应用，支持名称和包名搜索，切换�
   const requests: unknown[] = [];
   const instance = await fixture('phone', async (operation, input) => {
     requests.push([operation, input]);
+    if (operation === 'performance.capabilities') return {
+      data: { id: 'probe', operation, status: 'succeeded', result: {
+        source: 'plugin.android-device', scope: 'main_process', fps: false,
+        metrics: ['cpu_share_percent', 'cpu_core_percent', 'pss_kib', 'rss_kib'], max_samples: 3600, sample_timeout_ms: 10000,
+      }, error: null }, logId: null,
+    };
     throw new Error('已记录采集请求');
   }, async (action) => {
     requests.push([action.deviceId, action.capability, action.input]);
@@ -474,8 +529,10 @@ test('采集目标按设备缓存应用，支持名称和包名搜索，切换�
     await act(async () => button(other, '开始采集').click());
     assert.deepEqual(requests.slice(1), [
       ['other', 'packages', { launcher: true }], ['other', 'packages', { launcher: true }],
+      ['performance.capabilities', { device: { provider_id: 'android-device', generation: 'g1', local_id: 'other' } }],
       ['other', 'app.start', { package: 'org.sample.mail' }],
-      ['android.performance.start', { target: { device_id: 'other', package: 'org.sample.mail' }, interval_ms: 1000, duration_secs: 60 }],
+      ['performance.start', { target: { device: { provider_id: 'android-device', generation: 'g1', local_id: 'other' },
+        application_id: 'org.sample.mail' }, interval_ms: 1000, duration_secs: 60 }],
     ]);
   } finally { await instance.dispose(); }
 });

@@ -3,7 +3,11 @@ use crate::{
     Application,
     registry::{Owner, Registered},
 };
-use apk_domain::{Error, Result, performance::*};
+use apk_domain::{
+    Error, Result,
+    devices::{DeviceRef, DeviceState},
+    performance::*,
+};
 use serde_json::{Value, json};
 use std::sync::{Arc, OnceLock, Weak};
 use tokio::time::Instant;
@@ -19,8 +23,14 @@ pub(super) struct SourceBinding {
     pub reference: PerformanceSourceRef,
     pub capabilities: ProbeCapabilities,
     pub owner: Arc<Owner>,
-    registered: Arc<Registered>,
+    registered: SamplingOperation,
     input: Value,
+}
+
+#[derive(Clone)]
+enum SamplingOperation {
+    Pull(Arc<Registered>),
+    Stream(Arc<crate::registry_sessions::RegisteredSession>),
 }
 
 impl SourceAccess {
@@ -47,11 +57,11 @@ impl SourceAccess {
             .ok_or_else(|| Error::Dependency("性能来源宿主不可用".into()))
     }
 
-    fn current(&self) -> Result<(Arc<Application>, Arc<Registered>)> {
+    fn current(&self, device: Option<&DeviceRef>) -> Result<(Arc<Application>, Arc<Registered>)> {
         let application = self.application()?;
-        let id = self
-            .default_plugin
-            .as_ref()
+        let id = device
+            .map(|d| &d.provider_id)
+            .or(self.default_plugin.as_ref())
             .ok_or_else(|| Error::NotFound("性能采样源不可用".into()))?;
         let registered = {
             let snapshot = application
@@ -67,6 +77,18 @@ impl SourceAccess {
                 .performance
                 .as_ref()
                 .ok_or_else(|| Error::NotFound("性能采样源不可用".into()))?;
+            if let Some(device) = device {
+                let capability = definition
+                    .device_capability
+                    .as_ref()
+                    .ok_or_else(|| Error::NotFound("插件未提供设备性能采样".into()))?;
+                let entry = online(&snapshot, owner, device)?;
+                if !entry.capabilities.iter().any(|cap| {
+                    cap.id == capability.id && cap.version == capability.version && cap.available
+                }) {
+                    return Err(Error::Conflict("设备性能采样能力不可用".into()));
+                }
+            }
             if owner.cancel.is_cancelled() {
                 return Err(Error::Conflict("性能来源代际已撤销".into()));
             }
@@ -86,7 +108,11 @@ impl SourceAccess {
     }
 
     pub fn capabilities(&self) -> Result<ProbeCapabilities> {
-        let (application, registered) = self.current()?;
+        self.pull_capabilities(None)
+    }
+
+    fn pull_capabilities(&self, device: Option<&DeviceRef>) -> Result<ProbeCapabilities> {
+        let (application, registered) = self.current(device)?;
         application.registry.with_current(&registered, || {
             let owner = registered.owner.as_ref().expect("来源必须归属于插件");
             if owner.cancel.is_cancelled() {
@@ -118,7 +144,17 @@ impl SourceAccess {
     ) -> Result<(SourceBinding, TaskTrackerToken)> {
         target.validate()?;
         crate::operation_budget::check(deadline, Some(cancel))?;
-        let (application, registered) = self.current()?;
+        self.admit_pull(target, None, cancel, deadline)
+    }
+
+    fn admit_pull(
+        &self,
+        target: &PerformanceTarget,
+        requested: Option<&DeviceRef>,
+        cancel: &CancellationToken,
+        deadline: Option<Instant>,
+    ) -> Result<(SourceBinding, TaskTrackerToken)> {
+        let (application, registered) = self.current(requested)?;
         let owner = registered.owner.clone().expect("来源必须归属于插件");
         let info = owner.info();
         let definition = owner.performance.as_ref().expect("已验证来源");
@@ -157,7 +193,7 @@ impl SourceAccess {
                 partial_metrics: definition.partial_metrics,
             },
             owner,
-            registered,
+            registered: SamplingOperation::Pull(registered),
             input,
         };
         let token = binding.claim(self, cancel, deadline)?;
@@ -166,18 +202,53 @@ impl SourceAccess {
 }
 
 impl SourceBinding {
+    pub fn is_stream(&self) -> bool {
+        matches!(self.registered, SamplingOperation::Stream(_))
+    }
+
+    fn with_current<T>(&self, app: &Application, action: impl FnOnce() -> Result<T>) -> Result<T> {
+        match &self.registered {
+            SamplingOperation::Pull(entry) => app.registry.with_current(entry, action),
+            SamplingOperation::Stream(entry) => {
+                let snapshot = app
+                    .registry
+                    .0
+                    .read()
+                    .map_err(|_| Error::Storage("性能来源注册表读取异常".into()))?;
+                if !snapshot
+                    .sessions
+                    .get(&entry.definition.id)
+                    .is_some_and(|current| Arc::ptr_eq(current, entry))
+                {
+                    return Err(Error::Conflict("性能会话来源已撤销".into()));
+                }
+                action()
+            }
+        }
+    }
+
     pub fn check_current(&self, access: &SourceAccess) -> Result<()> {
         let application = access.application()?;
-        application.registry.with_current(&self.registered, || {
+        self.with_current(&application, || {
             if self.owner.cancel.is_cancelled() {
                 return Err(Error::Conflict("性能来源代际已撤销".into()));
             }
             Ok(())
         })?;
-        if self.reference.device.is_some() {
-            application
-                .registry
-                .device_admission(&self.registered, &self.input)?;
+        if let Some(device) = &self.reference.device {
+            match &self.registered {
+                SamplingOperation::Pull(entry) => {
+                    application.registry.device_admission(entry, &self.input)?;
+                }
+                SamplingOperation::Stream(_) => {
+                    let snapshot = application
+                        .registry
+                        .0
+                        .read()
+                        .map_err(|_| Error::Storage("设备目录读取异常".into()))?;
+                    online(&snapshot, &self.owner, device)?;
+                }
+            }
         }
         Ok(())
     }
@@ -190,7 +261,7 @@ impl SourceBinding {
         deadline: Option<Instant>,
     ) -> Result<TaskTrackerToken> {
         let application = access.application()?;
-        application.registry.with_current(&self.registered, || {
+        self.with_current(&application, || {
             crate::operation_budget::check(deadline, Some(cancel))?;
             if self.owner.cancel.is_cancelled() {
                 return Err(Error::Conflict("性能来源代际已撤销".into()));
@@ -206,17 +277,15 @@ impl SourceBinding {
         cancel: &CancellationToken,
         deadline: Option<Instant>,
     ) -> Result<TaskTrackerToken> {
-        let application = access.application()?;
-        application.registry.with_current(&self.registered, || {
-            crate::operation_budget::check(deadline, Some(cancel))?;
-            if self.owner.cancel.is_cancelled() {
-                return Err(Error::Conflict("性能来源代际已撤销".into()));
-            }
-            self.owner.claim()
-        })
+        self.claim(access, cancel, deadline)
     }
 
     pub fn deadline(&self, admitted: Instant, inherited: Instant) -> Instant {
+        let SamplingOperation::Pull(registered) = &self.registered else {
+            // 流的首个样本可能在一个完整周期后才到达，另给 10 秒传输预算。
+            let interval = self.input["interval_ms"].as_u64().expect("已验证性能间隔");
+            return (admitted + std::time::Duration::from_millis(interval + 10_000)).min(inherited);
+        };
         let capability = self.owner.provider.as_ref().and_then(|provider| {
             provider
                 .capabilities
@@ -224,17 +293,20 @@ impl SourceBinding {
                 .find(|cap| cap.operation == self.reference.operation)
         });
         let special = crate::devices::rules::execution_deadline(
-            &self.registered,
+            registered,
             capability,
             admitted,
             Some(inherited),
         );
-        crate::operation_budget::deadline(&self.registered, admitted, special, Some(inherited))
+        crate::operation_budget::deadline(registered, admitted, special, Some(inherited))
             .expect("采样始终具有固定预算")
     }
 }
 
 mod sampling;
+mod stream;
+pub(super) use stream::StreamReader;
+use stream::online;
 
 #[cfg(test)]
 mod tests;

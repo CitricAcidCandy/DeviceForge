@@ -63,6 +63,22 @@ const probe = (
   pattern = '([0-9]+\\.[0-9]+\\.[0-9]+(?:\\.[0-9]+)?)',
 ) => ({ entry, args, pattern, timeout_ms: 3000 });
 const known = {
+  jdk: {
+    ...executable('java', 'java', 'JAVA_PATH', { javac: 'javac.exe' }),
+    name: 'Java 开发工具包（鸿蒙投屏）',
+    version: '>=11.0.0',
+    probe: probe('java', ['-version'], 'version "([0-9]+\\.[0-9]+\\.[0-9]+)'),
+  },
+  hoscrcpy: {
+    ...dataFile('jar', 'HOSCRCPY_JAR', 'hoscrcpy/hosScrcpy-1.0.18-beta.jar'),
+    name: 'HOScrcpy 实时投屏 SDK',
+    requires: ['jdk'],
+  },
+  sib: {
+    ...executable('sib'),
+    name: 'Sonic iOS Bridge',
+    probe: probe('sib', ['version']),
+  },
   adb: {
     ...executable('adb', 'adb', 'ADB_PATH', windowsCompanions.adb),
     name: 'Android 调试桥',
@@ -95,8 +111,9 @@ const known = {
   hdc: {
     ...executable('hdc', 'hdc', 'HDC_PATH', windowsCompanions.hdc),
     name: '鸿蒙设备连接器',
-    version: '=5.0.0.71',
-    probe: probe('hdc', ['-v'], '([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+)'),
+    // SDK 5.0.0.71 随附的 hdc.exe 通过 -v 报告客户端版本。
+    version: '=3.1.0b',
+    probe: probe('hdc', ['-v'], 'Ver: +([0-9]+\\.[0-9]+\\.[0-9]+[a-zA-Z]*)\\b'),
   },
   scrcpy: {
     ...executable('scrcpy', 'scrcpy', 'SCRCPY_PATH', windowsCompanions.scrcpy),

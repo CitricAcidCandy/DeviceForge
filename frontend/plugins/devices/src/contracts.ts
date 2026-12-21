@@ -16,8 +16,24 @@ export const DEVICE_TARGET_SERVICE = { id: 'deviceforge_devices.target', version
 export const DEVICE_TARGET_EVENT = 'deviceforge_devices.target.changed';
 export const DEVICE_WORKBENCH_PANE_EVENT = 'deviceforge_devices.workbench.pane';
 export const DEVICE_SCREEN_ACTIONS: PointRef = { id: 'deviceforge_devices.screen-actions', version: '1' };
+export const DEVICE_SCREEN_SOURCES: PointRef = { id: 'deviceforge_devices.screen-sources', version: '1' };
 
-/** 画面仍由过渡适配提供；应用实现由独立插件拥有。 */
+/** 实时模式输入后由视频流更新画面，不再额外创建截图产物。 */
+export type FrameRequest = (signal: AbortSignal, streaming?: boolean) => Promise<Blob | null>;
+export type ScreenPoint = Pick<PointerEvent, 'clientX' | 'clientY' | 'timeStamp'>;
+export interface DeviceScreenSource {
+  readonly capture: FrameRequest;
+  /** draw 同步使用帧，适配插件在回调返回后关闭帧，signal 撤销时停止会话。 */
+  readonly stream?: (draw: (frame: VideoFrame) => void, signal: AbortSignal) => Promise<void>;
+  readonly keys?: Readonly<Record<string, FrameRequest>>;
+  readonly gesture?: (bounds: DOMRect, size: { width: number; height: number },
+    start: ScreenPoint, end: ScreenPoint) => FrameRequest | null;
+}
+
+/** 原有帧来源继续按 capture/stream 工作，交互式会话按 kind 和 version 协商。 */
+export type ScreenSource = DeviceScreenSource | import('@deviceforge/business-kit/media').SessionScreenSource;
+export const SHARED_SCREEN_SOURCES: PointRef = { id: 'deviceforge_device_views.share-sources', version: '1' };
+
 export const DEVICE_SCREEN_VIEW: WorkspaceViewRef = {
   pluginId: 'deviceforge_device_views', viewId: 'deviceforge_device_views.screen',
 };

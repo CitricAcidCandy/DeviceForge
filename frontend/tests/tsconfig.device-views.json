@@ -1,7 +1,7 @@
 {
   "extends": "../tsconfig.json",
   "include": [
-    "../src/app/product/device-views.tsx",
+    "../plugins/device-views/src/index.ts",
     "./device-views-bridge.test.ts"
   ]
 }

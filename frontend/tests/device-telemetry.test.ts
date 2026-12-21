@@ -118,7 +118,8 @@ test('抽屉启动采样通过性能服务回显，已有会话时跳过新建',
   let existing = true;
   const provider: HostContext = { ...host, async submit(operation, input) {
     calls.push(operation);
-    if (operation.endsWith('.start')) assert.deepEqual(input, request);
+    if (operation.endsWith('.start')) assert.deepEqual(input, { ...request,
+      target: { device: sample.source?.device, application_id: request.target.package } });
     const value = operation.endsWith('.list')
       ? existing ? { sessions: [sample], next_after_id: sample.id } : { sessions: [] }
       : operation.endsWith('.samples') ? { session: result, readings: [reading(1)], next_after: 1 } : result;
@@ -131,12 +132,53 @@ test('抽屉启动采样通过性能服务回显，已有会话时跳过新建',
   await assert.rejects(invoke({ duration_secs: 1801 }));
   await assert.rejects(invoke({ interval_ms: 999 }));
   await invoke();
-  assert.deepEqual(calls, ['android.performance.list']);
+  assert.deepEqual(calls, ['performance.list']);
   existing = false;
   await invoke();
   await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls.slice(1), ['list', 'start', 'inspect', 'samples'].map((name) => `android.performance.${name}`));
+  assert.deepEqual(calls.slice(1), ['list', 'start', 'inspect', 'samples'].map((name) => `performance.${name}`));
   assert.deepEqual(current.render(), [{ time: now, fps: 0, cpu: 12.5, memory: 1.5 }]);
+});
+
+test('无采样能力声明也能启动 iOS 流，忽略同名 Android 和旧代会话，原样发布流读数', async (testCase) => {
+  await import('./official-business-imports.ts');
+  const { registerPerformancePublicService } = await import('../plugins/performance/src/public-service.ts');
+  const current = fixture(testCase);
+  const target = { ...reference, providerId: 'ios-device', generation: 'new' };
+  current.select(target);
+  const pluginId = 'deviceforge_performance';
+  const calls: string[] = [];
+  const id = '33333333-3333-4333-8333-333333333333';
+  const device = { provider_id: target.providerId, generation: target.generation, local_id: target.localId };
+  const application_id = '3d-game';
+  const request = { target: { device_id: target.localId, package: application_id }, interval_ms: 1000, duration_secs: 1800 };
+  const started = { ...session(id, target), samples: 1, state: 'completed', request,
+    source: { plugin_id: target.providerId, generation: target.generation, device, operation: 'plugin.ios-device.performance.stream' } };
+  const metrics = [{ id: 'cpu', label: '进程用量', unit: '核', value: 2.3, scope: 'process' }];
+  const old = session('22222222-2222-4222-8222-222222222222', { ...target, generation: 'old' });
+  const provider: HostContext = { ...current.host(pluginId, current.plugin.signal), async submit(operation, input) {
+    calls.push(operation);
+    if (operation === 'performance.start') assert.deepEqual(input, { ...request, target: { device, application_id } });
+    const value = operation === 'performance.list'
+      ? { sessions: [session('11111111-1111-4111-8111-111111111111'), old], next_after_id: old.id }
+      : operation === 'performance.samples'
+        ? { session: started, readings: [{ sequence: 1, captured_at: now, pid: 12, metrics }], next_after: 1 } : started;
+    return { data: { id: 'job', operation, status: 'succeeded', result: JSON.parse(JSON.stringify(value)), error: null }, logId: 'test' };
+  } };
+  registerPerformancePublicService(provider, pluginId, registerTelemetry(provider, pluginId));
+  for (const input of [{ ...request.target, provider_id: target.providerId, generation: target.generation },
+    { target: { device, application_id } }]) {
+    const result = await current.context.extensions!.callService(pluginId + '.api', '1', {
+      action: 'sampleOnLaunch', input,
+    }, current.view.signal);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(result.data, id);
+    assert.deepEqual(calls.splice(0), ['performance.list', 'performance.start', 'performance.inspect', 'performance.samples']);
+    assert.deepEqual(current.render(target), [{ time: now, pid: 12, metrics }]);
+    const entry = current.context.extensions!.points!.list({ id: pluginId + '.telemetry', version: '1' })[0];
+    assert.ok(typeof entry?.payload === 'function');
+    assert.deepEqual(entry.payload(), { ...target, points: [], streamPoints: [{ time: now, pid: 12, metrics }] });
+  }
 });
 
 test('性能视图卸载后设备页仍读到最后一批，按采集时间逐点失效', (testCase) => {
