@@ -18,6 +18,15 @@ const tool = (file, version, format, sha256, size, entries, platform = 'win32-x6
 const fridaFile = 'frida-runtime/frida-17.24.3-tools-14.11.0-python-3.12.10-win32-x64.zip';
 const fridaHash = '1cd6e9cfa0369dc41e758ed02d812829f14d0f98bcc64b5ac01ae5111983de18';
 export const officialTools = {
+  // 市场 sonic 1.0.0 同时包含 Android 工具，依赖版本按 sib version 锁定。
+  sib: tool(
+    'sonic-1.0.0/sonic.zip',
+    '1.3.20',
+    'zip',
+    'd0b6d052e5c9656eda555b8e87de23ac49cbd5fb6c5ed1a446fa4d2d39b8babb',
+    8346295,
+    { sib: 'sonic-ios-bridge/sib.exe' },
+  ),
   adb: tool(
     'platform-tools-36.0.0-local-repack.zip',
     '36.0.0',
@@ -69,11 +78,11 @@ export const officialTools = {
   ),
   hdc: tool(
     'hdc-tools/hdc-5.0.0.71-win32-x64-local-repack.zip',
-    '5.0.0.71',
+    '3.1.0b',
     'zip',
     '9deca0ba3f3720779bffe9073a370eb2bfd47d85809d25ea522c2f8f3f03c79d',
     5470245,
-    { hdc: 'hdc.exe' },
+    { hdc: 'hdc.exe', libusb: 'libusb_shared.dll' },
   ),
   frida: tool(fridaFile, '17.24.3', 'zip', fridaHash, 204690333, { frida: 'frida.exe' }),
   'frida-ps': tool(fridaFile, '17.24.3', 'zip', fridaHash, 204690333, {

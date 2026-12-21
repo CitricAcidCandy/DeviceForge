@@ -238,11 +238,23 @@ export function decodeAppList(value: unknown, logId: string | null): AppList {
       logId,
     );
   const output = business['output'];
+  // iOS 允许连字符和数字开头的段。只接受本次结构化清单同时列出的 Bundle ID。
+  const bundleIds = business['identifier_format'] === 'bundle-id'
+    ? new Set(Array.isArray(business['applications'])
+      ? business['applications'].flatMap((app) => record(app) && typeof app['identifier'] === 'string' ? [app['identifier']] : [])
+      : [])
+    : null;
   const identifiers: string[] = [];
   const unrecognized: string[] = [];
   for (const raw of output.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
+    if (bundleIds) {
+      if (line.length <= 255 && /^[A-Za-z0-9-]+(?:[.][A-Za-z0-9-]+)*$/.test(line) && bundleIds.has(line))
+        identifiers.push(line);
+      else unrecognized.push(line);
+      continue;
+    }
     const androidPackage = line.startsWith('package:');
     const identifier = androidPackage ? line.slice(8) : line;
     const qualified = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(identifier);

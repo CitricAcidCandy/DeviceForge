@@ -7,7 +7,8 @@ import { createWorkspaceRegistry } from '../src/plugins/workspace/index.ts';
 import { deferred, signal } from './fixtures.ts';
 
 const { default: createPerformancePlugin } = await import('../plugins/performance/src/index.ts');
-const { PerformanceJobFailure, PerformanceWaitFailure } = await import('../plugins/performance/src/performance/index.ts');
+const { PerformanceJobFailure, PerformanceWaitFailure, isPerformancePage, decodePerformanceCapabilities } =
+  await import('../plugins/performance/src/performance/index.ts');
 
 const sessionId = '11111111-1111-4111-8111-111111111111';
 const startInput = { target: { device_id: 'emulator-5554', package: 'com.example.app' }, interval_ms: 1000, duration_secs: 60 };
@@ -98,12 +99,99 @@ test('性能插件八动作沿已迁模型派发并保留成功日志，服务�
       { action: 'list', input: { limit: 3 } }, { action: 'capabilities' },
     ];
     for (const request of requests) assert.equal((await f.call(request)).logId, 'service-log');
-    assert.deepEqual(f.calls.map((entry) => entry.operation), ['start', 'inspect', 'pause', 'resume', 'stop', 'samples', 'list', 'capabilities'].map((action) => `android.performance.${action}`));
+    assert.deepEqual(f.calls.map((entry) => entry.operation), [
+      'android.performance.start', 'performance.inspect', 'performance.pause', 'performance.resume',
+      'performance.stop', 'performance.samples', 'performance.list', 'android.performance.capabilities',
+    ]);
     assert.deepEqual(f.calls[6]?.input, { after_id: null, limit: 3 });
     assert.equal(f.context.ui?.snapshot(), before);
     assert.equal(f.queries.length, 0);
   } finally { await f.dispose(); }
   assert.equal(f.calls.length, 8);
+});
+
+const device = { provider_id: 'ios-device', generation: 'g1', local_id: '0001-002' };
+const application = 'com.example.3d-game';
+const deviceStart = { ...startInput, target: { device, application_id: application } };
+const streamSession = { ...session, samples: 1,
+  request: { ...startInput, target: { device_id: device.local_id, package: application } },
+  source: { plugin_id: device.provider_id, generation: device.generation, device,
+    operation: 'plugin.ios-device.performance.stream' } };
+const streamCapabilities = { ...capabilities, source: 'plugin.ios-device', metrics: [], mode: 'stream' };
+const metric = { id: 'gpu_0', label: '图形负载', scope: 'device', unit: '%', value: -0.25 };
+const reading = { sequence: 1, captured_at: 1001, pid: 42, metrics: [metric], logical_cpus: null };
+const streamPage = { session: streamSession, readings: [reading], next_after: 1 };
+
+test('设备服务按完整来源提交并保留旧会话结构、流能力和原始读数', async () => {
+  const f = await fixture({ submit: async (operation) => reply(operation,
+    operation === 'performance.capabilities' ? streamCapabilities :
+    operation === 'performance.samples' ? streamPage : operation === 'performance.list'
+      ? { sessions: [streamSession], next_after_id: sessionId } : streamSession) });
+  try {
+    assert.deepEqual((await f.call({ action: 'capabilities', input: { device } })).data, {
+      mode: 'stream', sourceLabel: streamCapabilities.source, fps: false, metrics: [], deviceObservation: false,
+      scope: 'main_process', maxSamples: 3600, sampleTimeoutMs: 10000,
+    });
+    assert.deepEqual((await f.call({ action: 'start', input: deviceStart })).data, streamSession);
+    assert.deepEqual((await f.call({ action: 'samples', input: { session_id: sessionId, after: 0, limit: 4 } })).data, streamPage);
+    assert.deepEqual((await f.call({ action: 'list', input: { limit: 25 } })).data,
+      { sessions: [streamSession], next_after_id: sessionId });
+    assert.deepEqual(f.calls.map(({ operation }) => operation),
+      ['performance.capabilities', 'performance.start', 'performance.samples', 'performance.list']);
+    assert.deepEqual(f.calls.slice(0, 2).map(({ input }) => input), [{ device }, deviceStart]);
+  } finally { await f.dispose(); }
+});
+
+test('通用请求与会话回读接受 1 至 255 字符的单段及多段标识，旧请求仍限制 Android 包名', async () => {
+  let identifier = '';
+  const f = await fixture({ submit: async (operation) => reply(operation, { ...streamSession,
+    request: { ...streamSession.request, target: { device_id: device.local_id, package: identifier } } }) });
+  try {
+    for (identifier of ['1', '3d-game', 'a'.repeat(255), 'x.' + 'a'.repeat(253)]) {
+      await f.call({ action: 'start', input: { ...deviceStart, target: { device, application_id: identifier } } });
+    }
+    for (identifier of ['', '.x', 'a.', 'a..b', 'a/b', 'x'.repeat(256)]) {
+      await assert.rejects(f.call({ action: 'start', input: { ...deviceStart,
+        target: { device, application_id: identifier } } }), { code: 'invalid_performance_service_request' });
+      await assert.rejects(f.call({ action: 'inspect', input: { session_id: sessionId } }), { code: 'invalid_performance_result' });
+    }
+    for (const name of ['single', 'a.3d-game', 'a.' + 'b'.repeat(199)]) {
+      await assert.rejects(f.call({ action: 'start', input: { ...startInput,
+        target: { ...startInput.target, package: name } } }), { code: 'invalid_performance_service_request' });
+    }
+  } finally { await f.dispose(); }
+});
+
+test('设备请求拒绝新旧混用和错误代次，失败不向 Android 重放', async () => {
+  const f = await fixture({ submit: async (operation) => reply(operation, streamSession) });
+  try {
+    for (const target of [{ ...deviceStart.target, package: application },
+      { ...deviceStart.target, application_id: 'a..b' },
+      { ...deviceStart.target, device: { ...device, generation: '' } }]) {
+      await assert.rejects(f.call({ action: 'start', input: { ...deviceStart, target } }));
+    }
+    await assert.rejects(f.call({ action: 'capabilities', input: { device: { ...device, extra: true } } }));
+    assert.equal(f.calls.length, 0);
+    await assert.rejects(f.call({ action: 'start', input: { ...deviceStart, target: {
+      ...deviceStart.target, device: { ...device, generation: 'g2' },
+    } } }), { code: 'invalid_performance_result' });
+    assert.deepEqual(f.calls.map(({ operation }) => operation), ['performance.start']);
+  } finally { await f.dispose(); }
+});
+
+test('流样本严格区分来源、正 PID、指标范围、缺测和 Android 字段', () => {
+  const accepts = (patch: object) => isPerformancePage({ ...streamPage, readings: [{ ...reading, ...patch }] });
+  assert.ok(accepts({ metrics: Array.from({ length: 16 }, (_, i) => ({ ...metric, id: 'm' + i, value: null })) }));
+  assert.ok(accepts({ metrics: [{ ...metric, id: 'x'.repeat(48), label: '量'.repeat(32), unit: 'u'.repeat(16) }] }));
+  for (const patch of [{ pid: 0 }, { pid: 1.5 }, { fps: 0 }, { pss_kib: 0 }, { metrics: [] },
+    { metrics: [metric, metric] }, { metrics: Array.from({ length: 17 }, (_, i) => ({ ...metric, id: 'm' + i })) }])
+    assert.equal(accepts(patch), false);
+  for (const patch of [{ id: 'X' }, { id: '1a' }, { id: 'a'.repeat(49) }, { unit: '' }, { label: ' ' },
+    { label: '量'.repeat(33) }, { unit: 'u'.repeat(17) }, { scope: 'thread' }, { value: Infinity }, { value: undefined }])
+    assert.equal(accepts({ metrics: [{ ...metric, ...patch }] }), false);
+  assert.equal(isPerformancePage({ ...streamPage, session: { ...session, samples: 1 } }), false);
+  for (const patch of [{ fps: true }, { metrics: ['fps'] }, { source: 'ios' }, { mode: undefined }])
+    assert.throws(() => decodePerformanceCapabilities({ ...streamCapabilities, ...patch }, null));
 });
 
 test('性能插件拒绝未知字段、越界参数、循环和非有限JSON及16KiB输入，拒绝前不提交任务', async () => {
@@ -189,11 +277,11 @@ test('性能插件调用预先取消不提交，已接受任务取消只撤等�
     assert.equal(f.queries[0]?.signal.aborted, true);
     assert.equal(f.calls.length, 1);
     assert.equal(f.counts().cancels, 0);
-    pending.resolve(reply('android.performance.inspect', { ...session, revision: 9 }, 'late-log'));
+    pending.resolve(reply('performance.inspect', { ...session, revision: 9 }, 'late-log'));
     assert.equal((await f.call({ action: 'inspect', input: { session_id: sessionId } })).logId, 'service-log');
     assert.equal(f.calls.length, 2);
-    assert.ok(f.calls.every((entry) => entry.operation === 'android.performance.inspect'));
-  } finally { pending.resolve(reply('android.performance.inspect')); await f.dispose(); }
+    assert.ok(f.calls.every((entry) => entry.operation === 'performance.inspect'));
+  } finally { pending.resolve(reply('performance.inspect')); await f.dispose(); }
 });
 
 test('性能插件卸载撤销在途调用和旧服务，晚到结果不复活，重新启用新代可独立调用', async () => {
@@ -215,7 +303,7 @@ test('性能插件卸载撤销在途调用和旧服务，晚到结果不复活�
     assert.equal(old.queries[0]?.signal.aborted, true);
     await assert.rejects(captured.invoke({ action: 'capabilities' }, old.context, signal()),
       (error: unknown) => error instanceof HostError && error.kind === 'cancelled');
-    pending.resolve(reply('android.performance.inspect', { ...session, revision: 99 }, 'old-late-log'));
+    pending.resolve(reply('performance.inspect', { ...session, revision: 99 }, 'old-late-log'));
     next = await fixture();
     assert.equal(next.calls.length, 0);
     const response = await next.call({ action: 'inspect', input: { session_id: sessionId } });
@@ -223,5 +311,5 @@ test('性能插件卸载撤销在途调用和旧服务，晚到结果不复活�
     assert.equal(old.calls.length, 1);
     assert.equal(next.calls.length, 1);
     assert.equal(old.counts().cancels, 0);
-  } finally { pending.resolve(reply('android.performance.inspect')); await next?.dispose(); await old.dispose(); }
+  } finally { pending.resolve(reply('performance.inspect')); await next?.dispose(); await old.dispose(); }
 });

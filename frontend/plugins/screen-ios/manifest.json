@@ -1,0 +1,51 @@
+{
+  "manifest_version": 1,
+  "id": "deviceforge_screen_ios",
+  "version": "0.1.1",
+  "name": "iOS 画面适配",
+  "description": "通过 iOS 设备插件在工作台预览截图并使用设备应用。需要 ios-device。",
+  "market": {
+    "summary": "通过 iOS 设备插件在工作台预览截图并使用设备应用。需要 ios-device。",
+    "keywords": [
+      "iOS",
+      "iPhone",
+      "iPad",
+      "Sonic"
+    ],
+    "categories": [
+      "function",
+      "ui"
+    ],
+    "applies_to": [
+      "deviceforge"
+    ],
+    "supports_mcp": "none",
+    "supports_agent": true,
+    "restart_policy": "none",
+    "author": "DeviceForge",
+    "visibility": "market"
+  },
+  "components": [
+    {
+      "kind": "browser",
+      "package_name": "@deviceforge/screen-ios",
+      "entrypoints": {
+        "any": {
+          "path": "dist/index.js",
+          "runtime": "browser"
+        }
+      },
+      "files": [
+        "dist"
+      ],
+      "plugin": {
+        "api_version": 2
+      }
+    }
+  ],
+  "requirements": [],
+  "dependencies": {
+    "dependencies": [],
+    "format_version": 1
+  }
+}

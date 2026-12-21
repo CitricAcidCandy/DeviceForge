@@ -9,12 +9,15 @@ impl SourceBinding {
         cancel: CancellationToken,
         deadline: Instant,
     ) -> Result<RawPerformance> {
+        let SamplingOperation::Pull(registered) = &self.registered else {
+            return Err(Error::Invalid("流式来源不接受单次采样".into()));
+        };
         crate::operation_budget::check(Some(deadline), Some(&cancel))?;
         let application = access.application()?;
         let _tracked = self.claim(access, &cancel, Some(deadline))?;
         let selection = application
             .registry
-            .device_admission(&self.registered, &self.input)?
+            .device_admission(registered, &self.input)?
             .map(|(provider, device, capability)| {
                 application.device_locks.selection(
                     &provider,
@@ -39,8 +42,8 @@ impl SourceBinding {
         crate::operation_budget::check(Some(deadline), Some(&cancel))?;
         let execution = async {
             let value = crate::execution::execute(
-                self.registered.executor.as_ref(),
-                &self.registered.operation.id,
+                registered.executor.as_ref(),
+                &registered.operation.id,
                 self.input.clone(),
                 cancel.clone(),
                 Some(self.owner.as_ref()),
@@ -49,7 +52,7 @@ impl SourceBinding {
             .await?;
             let raw = decode(
                 value,
-                self.registered.executor.result_format(),
+                registered.executor.result_format(),
                 self.capabilities.fps,
                 self.capabilities.device_observation,
                 self.capabilities.partial_metrics,

@@ -21,6 +21,8 @@ mod network;
 mod normal;
 #[path = "cases/output.rs"]
 mod output;
+#[path = "cases/performance.rs"]
+mod performance;
 #[path = "cases/screenshot.rs"]
 mod screenshot;
 #[path = "cases/validation.rs"]

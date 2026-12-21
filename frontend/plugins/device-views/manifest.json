@@ -1,0 +1,51 @@
+{
+  "manifest_version": 1,
+  "id": "deviceforge_device_views",
+  "version": "0.1.2",
+  "name": "设备投屏与直播",
+  "description": "设备投屏、直播分享、应用抽屉与最近任务",
+  "market": {
+    "summary": "设备投屏、直播分享、应用抽屉与最近任务",
+    "keywords": [
+      "设备",
+      "投屏",
+      "直播",
+      "应用"
+    ],
+    "categories": [
+      "function",
+      "ui"
+    ],
+    "applies_to": [
+      "deviceforge"
+    ],
+    "supports_mcp": "none",
+    "supports_agent": true,
+    "restart_policy": "none",
+    "author": "DeviceForge",
+    "visibility": "market"
+  },
+  "components": [
+    {
+      "kind": "browser",
+      "package_name": "@deviceforge/device-views",
+      "entrypoints": {
+        "any": {
+          "runtime": "browser",
+          "path": "dist/index.js"
+        }
+      },
+      "files": [
+        "dist"
+      ],
+      "plugin": {
+        "api_version": 2
+      }
+    }
+  ],
+  "requirements": [],
+  "dependencies": {
+    "format_version": 1,
+    "dependencies": []
+  }
+}

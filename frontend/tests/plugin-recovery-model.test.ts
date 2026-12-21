@@ -79,6 +79,18 @@ test('清空设备选择切到全插件时取消设备恢复等待，旧结果�
   assert.equal(posts, 1);
 });
 
+test('预读后立即开始投屏复用状态，切换设备后重新读取', async (t) => {
+  let reads = 0;
+  const model = fixture(async () => { reads++; return success(view({ cleanup_failed: false })); });
+  t.after(() => model.dispose());
+  await model.refresh(signal());
+  await model.prepareOpen(signal());
+  assert.equal(reads, 1);
+  model.setTarget({ key: 'second-device', deviceId: 'second' });
+  await model.prepareOpen(signal());
+  assert.equal(reads, 2);
+});
+
 test('正常打开前只 GET 一次，不自动 POST，已有历史 blocked 报告交宿主核对', async (t) => {
   const methods: (string | undefined)[] = [];
   const model = fixture(async (_, init) => {

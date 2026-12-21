@@ -3,6 +3,7 @@ export const officialPluginGroups = Object.freeze([
   { id: 'android-packages', browser: 'deviceforge_device_apps', servers: ['android-packages'] },
   { id: 'automation', browser: 'deviceforge_automation', servers: ['automation'] },
   { id: 'frida', browser: 'deviceforge_frida', servers: ['frida'] },
+  { id: 'harmony-device', browser: 'deviceforge_harmony', servers: ['harmony-device'] },
   { id: 'settings', browser: 'deviceforge_settings', servers: ['settings'] },
   { id: 'terminal', browser: 'deviceforge_terminal', servers: ['terminal'] },
   { id: 'deviceforge_analysis', browser: 'deviceforge_analysis', servers: ['dex-analysis', 'msgpack'] },

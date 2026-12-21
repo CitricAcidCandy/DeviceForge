@@ -1,0 +1,100 @@
+import type { DeviceRef, HostContext } from '@deviceforge/plugin-sdk';
+import { sameDevice } from '@deviceforge/devices/model';
+import { isRecord } from '@deviceforge/business-kit/api';
+import { harmonyTarget } from './control.ts';
+import { videoSink } from './video.ts';
+import { hasMirrorStatus, mirrorStatus } from './status.ts';
+
+const operation = 'plugin.harmony-device.mirror';
+const sessions = '/api/v2/sessions';
+type Identity = { id: string; generation: string };
+function session(value: unknown, expected?: Identity) {
+  if (!isRecord(value) || value.plugin_id !== 'harmony-device' || value.operation !== operation ||
+    typeof value.id !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value.id) ||
+    typeof value.generation !== 'string' || !value.generation ||
+    (expected && (expected.id !== value.id || expected.generation !== value.generation)) ||
+    !['opening', 'running', 'stopping', 'finished'].includes(String(value.status))) throw new Error('投屏会话身份无效');
+  return { id: value.id, generation: value.generation, status: value.status, completion: value.completion };
+}
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, ms);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
+export async function mirror(context: HostContext, reference: DeviceRef, draw: (frame: VideoFrame) => void, stop: AbortSignal) {
+  const { transport, devices, onCleanup } = context;
+  if (!transport || !devices || !onCleanup) throw new Error('当前宿主缺少投屏会话能力');
+  const cancel = new AbortController();
+  const active = AbortSignal.any([context.signal, stop, cancel.signal]);
+  const current = () => sameDevice(harmonyTarget(devices.snapshot())?.reference ?? null, reference);
+  active.throwIfAborted();
+  if (!current()) throw new Error('投屏设备已变化');
+  // 旧服务端没有只读检查，沿用原来的直接打开协议。
+  if (hasMirrorStatus(devices.snapshot(), reference)) {
+    const status = await mirrorStatus(context, reference, active);
+    active.throwIfAborted();
+    if (!current()) throw new Error('投屏设备已变化');
+    if (status.ready !== true) throw new Error(status.reason ?? '鸿蒙投屏依赖尚未就绪');
+  }
+  let first = true;
+  const sink = videoSink(frame => {
+    if (!active.aborted && current()) { draw(frame); first = false; }
+  }, error => cancel.abort(error));
+  const unsubscribe = devices.subscribe(() => { if (!current()) cancel.abort(new Error('投屏设备已变化')); });
+  const startup = setTimeout(() => { if (first) cancel.abort(new Error('投屏未收到可解码的首帧')); }, 35000);
+  // 切换设备时仍等待已经提交的打开回执，按精确会话身份释放，避免误关其他窗口。
+  const opening = Promise.resolve().then(async () => {
+    active.throwIfAborted();
+    const { data } = await transport.request({ path: sessions, method: 'POST', body: { operation, input: { device_id: reference.localId } } },
+      AbortSignal.timeout(12000));
+    if (!isRecord(data) || data.status !== 'opening' || data.output_sequence !== 0) throw new Error('投屏打开回执无效');
+    return session(data);
+  });
+  const cleanup = onCleanup(async ({ transport: host, signal }) => {
+    cancel.abort();
+    const accepted = await opening.catch(() => null);
+    if (!accepted) return;
+    if (!host) throw new Error('投屏清理通道不可用');
+    const path = sessions + '/' + accepted.id;
+    // release 会由宿主在进程退出后回收记录，禁止再轮询已经自动移除的会话。
+    const info = session((await host.request({ path: path + '/release', method: 'POST' }, signal)).data, accepted);
+    if (info.status !== 'stopping' && info.status !== 'finished') throw new Error('投屏停止请求未确认');
+    if (info.status === 'finished' && (!isRecord(info.completion) || info.completion.cleanup !== 'complete' || !info.completion.process_exited))
+      throw new Error('投屏进程未确认退出');
+  });
+  try {
+    const accepted = await opening;
+    let after = 0;
+    while (true) {
+      active.throwIfAborted();
+      const { data } = await transport.request({ path: sessions + '/' + accepted.id + '/output?after=' + after + '&limit=64' }, active);
+      active.throwIfAborted();
+      if (!isRecord(data) || !Array.isArray(data.chunks) || data.chunks.length > 64) throw new Error('投屏响应异常');
+      const info = session(data.session, accepted);
+      for (const chunk of data.chunks) {
+        if (!isRecord(chunk) || chunk.sequence !== after + 1 || chunk.stream !== 'stdout' || !Array.isArray(chunk.bytes) ||
+            !chunk.bytes.length || chunk.bytes.length > 8192 || chunk.bytes.some(x => typeof x !== 'number' || !Number.isInteger(x) || x < 0 || x > 255))
+          throw new Error('投屏数据不连续，请重新投屏');
+        sink.push(Uint8Array.from(chunk.bytes));
+        after++;
+      }
+      if (data.next_sequence !== after) throw new Error('投屏数据游标异常');
+      if (info.status === 'finished') {
+        const outcome = isRecord(info.completion) && info.completion.outcome;
+        throw new Error(isRecord(outcome) && typeof outcome.error === 'string' ? outcome.error : 'HOScrcpy 投屏已结束');
+      }
+      if (data.chunks.length < 64) await pause(data.chunks.length ? 12 : 30, active);
+    }
+  } catch (error) {
+    if (!stop.aborted && !context.signal.aborted) throw cancel.signal.reason ?? error;
+  } finally {
+    clearTimeout(startup);
+    sink.close();
+    await unsubscribe();
+    await cleanup();
+  }
+}

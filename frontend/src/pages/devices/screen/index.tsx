@@ -45,7 +45,7 @@ import { useMediaKeyboard } from './use-media-keyboard.ts';
 import { useMediaClipboard } from './use-media-clipboard.ts';
 import { MediaOwnershipControls } from './MediaOwnershipControls/index.tsx';
 import { RecoveryPanel, usePluginRecovery } from './RecoveryPanel/index.tsx';
-import { createMediaShareUrl, parseMediaShare, resolveMediaShareControl } from './media-share.ts';
+import { createMediaShareUrl, isLocalShareHost, parseMediaShare, resolveMediaShareControl, shareOrigins } from './media-share.ts';
 import { useBlobUrl } from '../../../components/BlobDownload/index.tsx';
 import { DeviceApps } from '../apps/index.tsx';
 import { ExtensionSurface } from '../../../app/product/slots.tsx';
@@ -232,10 +232,33 @@ export function DeviceScreen({
   const [shareControl, setShareControl] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
   const [shareMessage, setShareMessage] = useState('');
+  const [addresses, setAddresses] = useState<string[]>([]);
+  const [shareOrigin, setShareOrigin] = useState('');
+  useEffect(() => {
+    if (!shareDialogOpen) return;
+    const controller = new AbortController();
+    const current = new URL(window.location.href);
+    async function loadAddresses() {
+      let value: unknown;
+      if (isLocalShareHost(current.hostname)) {
+        try {
+          const response = await window.fetch('/__deviceforge/share-origins', {
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]),
+          });
+          if (response.ok) value = await response.json();
+        } catch { /* 旧宿主或仅回环监听时保留本机分享。 */ }
+      }
+      if (controller.signal.aborted) return;
+      const choices = shareOrigins(value, current);
+      setAddresses(choices);
+      setShareOrigin(choices[0] ?? current.origin);
+    }
+    void loadAddresses();
+    return () => controller.abort();
+  }, [shareDialogOpen]);
   const controls = useRef<ReturnType<typeof createMediaControlQueue> | null>(null);
   const stage = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (!active) return;
     const releaseSession = () => {
       const selected = currentWebMode.current ? webRtc : live;
       if (!selected.snapshot().session) return;
@@ -274,7 +297,11 @@ export function DeviceScreen({
       services.mediaDisplay.stop();
       releaseSession();
     };
-  }, [active, live, webRtc, action.cancel, reader.cancel, services]);
+  }, [live, webRtc, action.cancel, reader.cancel, services]);
+  // 工作区切页只隐藏画面，关闭视图或更换设备才释放媒体会话。
+  useEffect(() => {
+    if (!active) controls.current?.clear();
+  }, [active]);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   /*
    * 进页面先读一次两条通道的会话目录。
@@ -282,7 +309,7 @@ export function DeviceScreen({
    * 传输方式也会误判成兼容模式。目录读失败不影响界面，照旧走折叠里的重试。
    */
   useEffect(() => {
-    if (!active) return;
+    if (!active || shareInfo || live.snapshot().session || webRtc.snapshot().session) return;
     const controller = new AbortController();
     for (const channel of [live, webRtc]) {
       try {
@@ -292,9 +319,13 @@ export function DeviceScreen({
       }
     }
     return () => controller.abort();
-  }, [active, live, webRtc]);
+  }, [active, live, webRtc, shareInfo]);
   useEffect(() => {
-    if (!active || !webMode) return;
+    if (!webMode) return;
+    if (!active) {
+      void services.mediaDisplay.playWebRtc(null, false);
+      return;
+    }
     if (!webSnapshot.stream) {
       setWebVideoSize(null);
       void services.mediaDisplay.playWebRtc(null, false);
@@ -354,7 +385,7 @@ export function DeviceScreen({
   const status = webMode ? webSnapshot.status : snapshot.status?.state ?? null;
   const inputState = webMode ? webSnapshot.inputState : snapshot.inputState;
   const videoSize = webMode ? webVideoSize : snapshot.video;
-  const controlChannelReady =
+  const controlChannelReady = active &&
     resolveMediaShareControl(control, shareInfo?.control ?? null) &&
     (shareInfo !== null || (liveReference !== null &&
       JSON.stringify(liveReference) === JSON.stringify(device.selection))) &&
@@ -412,8 +443,7 @@ export function DeviceScreen({
       setOpeningTransport('webrtc');
       setWebVideoSize(null);
       setDisplayError(null);
-      await webRtc.refreshDefinitions(signal);
-      await recovery.prepareOpen(signal);
+      await Promise.all([webRtc.refreshDefinitions(signal), recovery.prepareOpen(signal)]);
       const result = await webRtc.open({
         device_id: shareInfo.deviceId,
         max_size: Number(size),
@@ -452,6 +482,8 @@ export function DeviceScreen({
     if (studio?.launcherRequest) setLauncherOpen(true);
   }, [studio?.launcherRequest]);
   function openShareDialog(): void {
+    setShareOrigin('');
+    setAddresses([]);
     setShareControl(shareInfo?.control ?? false);
     setShareUrl('');
     setShareMessage('');
@@ -465,7 +497,7 @@ export function DeviceScreen({
     }
     const canShareControl = shareInfo?.control !== false;
     const allowedControl = resolveMediaShareControl(shareControl, shareInfo?.control ?? null);
-    setShareUrl(createMediaShareUrl({ deviceId, control: allowedControl }));
+    setShareUrl(createMediaShareUrl({ deviceId, control: allowedControl }, shareOrigin));
     setShareMessage(allowedControl
       ? '链接持有人可以申请接管设备，由当前控制者同意后操作。'
       : canShareControl
@@ -1541,10 +1573,13 @@ export function DeviceScreen({
                   style={{ left: tap.left, top: tap.top }}
                 />
               ) : null}
-              {!device.selection && (
+              {!shareInfo && !device.selection && (
                 <EmptyState title="选择一台设备开始" description="在顶栏设备身份里选择工作设备。" />
               )}
-              {device.selection && !videoSize && !sample && (
+              {shareInfo && !videoSize && (
+                <EmptyState title={reader.pending || activeSession ? '正在连接分享直播' : '分享直播未连接'} />
+              )}
+              {!shareInfo && device.selection && !videoSize && !sample && (
                 <EmptyState title={studio && blocked && !activeSession && !reader.pending ? '暂时无法投屏' : '等待设备画面'} description={studio ? blocked ?? (activeSession ? '正在接收设备画面' : '选择「开始投屏」查看设备画面。') : '点右栏底部的开始投屏拉取画面。'} />
               )}
             </div>
@@ -1765,11 +1800,19 @@ export function DeviceScreen({
               type="checkbox"
               checked={shareControl}
               disabled={shareInfo?.control === false}
-              onChange={(event) => setShareControl(event.target.checked)}
+              onChange={(event) => {
+                setShareControl(event.target.checked);
+                setShareUrl('');
+                setShareMessage('');
+              }}
             />
             允许链接持有人申请接管设备
           </label>
-          <Button onClick={generateShareLink}>生成分享链接</Button>
+          {addresses.length > 1 && <label>分享地址 <select value={shareOrigin} onChange={(event) => {
+            setShareOrigin(event.target.value); setShareUrl(''); setShareMessage('');
+          }}>{addresses.map(address => <option key={address}>{address}</option>)}</select></label>}
+          {shareOrigin && !addresses.length && <p role="status">此链接仅限本机。请用局域网地址打开工作台后再分享给同事。</p>}
+          <Button disabled={!shareOrigin} onClick={generateShareLink}>生成分享链接</Button>
           {shareUrl && <textarea readOnly value={shareUrl} rows={3} aria-label="分享链接" />}
           {shareMessage && (
             <p className="muted" aria-live="polite">

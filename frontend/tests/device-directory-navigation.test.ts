@@ -249,6 +249,13 @@ test('Studio 单条采样保留时间，切换指标仅更新趋势，换机时�
     assert.equal(surface.querySelectorAll('svg').length, 1);
     await act(async () => root.render(createElement(CurrentReadings, { samples })));
     assert.match(surface.textContent ?? '', /当前设备.*60\.0 fps.*23\.0 %.*864 MiB/);
+    const stream = [110, 125].map((value, i) => ({ time: 1000 + i * 1000, pid: 23,
+      metrics: [{ id: 'cpu_percent', label: '进程 CPU', scope: 'process' as const, unit: '%', value }] }));
+    await act(async () => root.render(createElement(DeviceReadings, { samples: stream })));
+    assert.match(surface.querySelector('svg')?.getAttribute('aria-label') ?? '', /进程 CPU趋势.*125/);
+    assert.doesNotMatch(surface.textContent ?? '', /MiB|帧率/);
+    await act(async () => root.render(createElement(CurrentReadings, { samples: stream })));
+    assert.match(surface.textContent ?? '', /进程 CPU.*125.0 %/);
     await act(async () => root.render(createElement(CurrentReadings, { samples: [] })));
     assert.equal(surface.childElementCount, 0);
   } finally {

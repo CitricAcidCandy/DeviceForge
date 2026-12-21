@@ -6,7 +6,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { pack } from 'it-tar';
 import { parseWorkspaceBuildArguments, releaseProjects, releaseSourceIdentity, selectReleaseProjects, unpackPublicPackage } from '../scripts/workspace-release-inputs.ts';
-import { sdkBrowserPackage } from '../scripts/sdk-repository.ts';
+import { archiveInstalledSdkPackage } from '../scripts/installed-sdk-package.ts';
 
 let temporary = '';
 before(async () => { temporary = await mkdtemp(join(tmpdir(), 'deviceforge-release-inputs-')); });
@@ -84,7 +84,7 @@ test('CLI支持固定输出与逗号selected参数，不把筛选值误作输出
 test('筛选帮助示例使用原始manifest ID而不是目录或复合发布ID', async () => {
   const root = join(temporary, 'manifest-selected');
   const settings = await project(root, 'settings'), marketplace = await project(root, 'marketplace');
-  for (const [directory, id] of [[settings, 'deviceforge_settings'], [marketplace, 'deviceforge_marketplace']]) {
+  for (const [directory, id] of [[settings, 'deviceforge_settings'], [marketplace, 'deviceforge_marketplace']] as const) {
     const path = join(directory, 'manifest.json');
     const manifest = JSON.parse(await readFile(path, 'utf8'));
     await writeFile(path, JSON.stringify({ ...manifest, id }));
@@ -99,7 +99,8 @@ test('筛选帮助示例使用原始manifest ID而不是目录或复合发布ID'
 
 test('真实公开 SDK 归档解出实际运行与声明出口，拒绝覆盖', async () => {
   const root = join(temporary, 'sdk');
-  const result = await unpackPublicPackage(join(sdkBrowserPackage(resolve(import.meta.dirname, '..'), 'sdk'), 'dist/deviceforge-plugin-sdk-0.1.0.tgz'), root);
+  const sdk = await archiveInstalledSdkPackage(resolve(import.meta.dirname, '..'), 'sdk', join(temporary, 'archives'));
+  const result = await unpackPublicPackage(sdk.archive, root);
   assert.equal(result.name, '@deviceforge/plugin-sdk');
   assert.equal(result.imports['@deviceforge/plugin-sdk'], join(root, 'lib/index.js'));
   assert.equal(result.declarations['@deviceforge/plugin-sdk'], join(root, 'lib/index.d.ts'));

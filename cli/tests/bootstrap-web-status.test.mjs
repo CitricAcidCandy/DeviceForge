@@ -5,7 +5,8 @@ import { startWebServer } from '../src/web-server.mjs';
 test('启动状态为只读无缓存接口，MCP端口不开放此接口', async () => {
   const status = { format_version: 1, state: 'running', revision: 1, remaining: ['marketplace'] };
   const allowedHosts = [];
-  const web = await startWebServer({ port: 0, backendPort: 1, allowedHosts,
+  const shareOrigins = ['http://192.168.0.10:7030'];
+  const web = await startWebServer({ port: 0, backendPort: 1, allowedHosts, shareOrigins,
     bootstrapStatus: () => status,
   });
   try {
@@ -15,6 +16,8 @@ test('启动状态为只读无缓存接口，MCP端口不开放此接口', async
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await response.json(), status);
+    const origins = await fetch('http://127.0.0.1:' + port + '/__deviceforge/share-origins');
+    assert.deepEqual(await origins.json(), shareOrigins);
     assert.equal((await fetch(`http://127.0.0.1:${port}/__deviceforge/bootstrap`, {
       method: 'POST',
     })).status, 405);

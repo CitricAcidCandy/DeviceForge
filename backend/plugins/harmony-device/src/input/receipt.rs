@@ -6,12 +6,10 @@ pub(super) struct Receipt {
 }
 
 pub(super) fn parse(bytes: &[u8], token: &str, stage: &str) -> Result<Receipt> {
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| Error::Dependency("Harmony输入回执不是有效UTF-8"))?
-        .replace("\r\n", "\n");
-    if !text.ends_with('\n') || text.contains('\r') {
-        return Err(Error::Dependency("Harmony输入缺少完整终端回执"));
-    }
+    let raw = std::str::from_utf8(bytes)
+        .map_err(|_| Error::Dependency("Harmony输入回执不是有效UTF-8"))?;
+    let text = crate::rules::receipt_lines(raw)
+        .ok_or(Error::Dependency("Harmony输入缺少完整终端回执"))?;
     let mut frames = text
         .lines()
         .filter(|line| line.starts_with("DF_INPUT_DONE:"));

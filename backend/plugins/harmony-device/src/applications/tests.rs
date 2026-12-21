@@ -158,7 +158,7 @@ fn public_detail_preserves_unknown_fields_and_non_startable_module_shapes() {
         "metadata":[1,"two"],
         "hapModuleInfos":[{"bundleName":"other.app","mainElementName":"Entry"},null]
     });
-    for prefix in ["", "demo.app:\n", "demo.app:\r\n"] {
+    for prefix in ["", "demo.app:\n", "demo.app:\r\n", "demo.app:\r\r\n"] {
         let body = format!("{prefix}{expected}");
         let value = details::parse(body.as_bytes(), b"", "demo.app").unwrap();
         assert_eq!(value, expected);

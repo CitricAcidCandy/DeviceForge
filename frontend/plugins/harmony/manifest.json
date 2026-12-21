@@ -1,0 +1,27 @@
+{
+  "manifest_version": 1,
+  "id": "deviceforge_harmony",
+  "version": "0.1.7",
+  "name": "Harmony 设备",
+  "description": "在设备工作台主画布使用 HOScrcpy 实时投屏，支持 HDC 截图与原生输入。实时投屏需要 JDK 11+ 和独立配置的 HOScrcpy SDK。",
+  "market": {
+    "summary": "鸿蒙设备实时投屏、截图与控制",
+    "keywords": ["鸿蒙", "HarmonyOS", "HDC"],
+    "categories": ["function", "ui"],
+    "applies_to": ["deviceforge"],
+    "supports_mcp": "none",
+    "supports_agent": true,
+    "restart_policy": "none",
+    "author": "DeviceForge",
+    "visibility": "internal"
+  },
+  "components": [{
+    "kind": "browser",
+    "package_name": "@deviceforge/harmony",
+    "entrypoints": { "any": { "path": "dist/index.js", "runtime": "browser" } },
+    "files": ["dist"],
+    "plugin": { "api_version": 2 }
+  }],
+  "requirements": [],
+  "dependencies": { "dependencies": [], "format_version": 1 }
+}

@@ -42,27 +42,28 @@ pub(super) fn frame(path: &Path, token: &str, received: u64) -> Result<Frame> {
         return Err(Error::Dependency("截图回执重复或不是终端帧"));
     }
     let footer = rules::utf8(&tail[position + 1..])?;
-    let status = rules::status(rules::terminal(footer, "DF_READ_DONE", token)?)?;
+    let status = rules::status(rules::terminal(&footer, "DF_READ_DONE", token)?)?;
     let mut body_bytes = start + position as u64;
-    if position > 0 && tail[position - 1] == b'\r' {
-        body_bytes -= 1;
-    }
+    body_bytes -= if tail[..position].ends_with(b"\r\r") {
+        2
+    } else {
+        u64::from(tail[..position].ends_with(b"\r"))
+    };
     if body_bytes > 0 {
         input
-            .seek(SeekFrom::Start(body_bytes.saturating_sub(2)))
+            .seek(SeekFrom::Start(body_bytes.saturating_sub(3)))
             .map_err(|_| Error::Io("编码正文尾部无法定位"))?;
-        let mut ending = [0; 2];
-        let length = usize::try_from(body_bytes.min(2)).map_err(|_| Error::TooLarge)?;
+        let mut ending = [0; 3];
+        let length = usize::try_from(body_bytes.min(3)).map_err(|_| Error::TooLarge)?;
         input
             .read_exact(&mut ending[..length])
             .map_err(|_| Error::Io("编码正文尾部无法读取"))?;
-        if length > 0 && ending[length - 1] == b'\n' {
-            body_bytes -= if length == 2 && ending[0] == b'\r' {
-                2
-            } else {
-                1
-            };
-        }
+        body_bytes -= match &ending[..length] {
+            [b'\r', b'\r', b'\n'] => 3,
+            [.., b'\r', b'\n'] => 2,
+            [.., b'\n'] => 1,
+            _ => 0,
+        };
     }
     files::opened(path, &input, &metadata)?;
     Ok(Frame { body_bytes, status })

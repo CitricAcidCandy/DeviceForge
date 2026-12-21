@@ -9,6 +9,7 @@ const empty = (target: RecoveryTarget | null): PluginRecoverySnapshot => ({
 
 export function createPluginRecovery(client: ApiClient, id: string) {
   let state = empty(null);
+  let lastReadAt = 0;
   let closed = false;
   let request: { controller: AbortController; target: RecoveryTarget; kind: 'reading' | 'recovering'; posted: boolean; rechecked: boolean } | null = null;
   const listeners = new Set<(value: PluginRecoverySnapshot) => void>();
@@ -52,6 +53,7 @@ export function createPluginRecovery(client: ApiClient, id: string) {
         guard();
         reportTarget = target.key;
       }
+      lastReadAt = kind === 'reading' ? Date.now() : 0;
       publish({ ...state, phase: 'idle', result, reportTarget,
         error: null, unavailable: false, cancelled: preserveCancelled });
       return result;
@@ -103,6 +105,9 @@ export function createPluginRecovery(client: ApiClient, id: string) {
         publish({ ...state, phase: 'idle', reportTarget: null });
         return;
       }
+      // 刚进入设备页时已经核对过状态。仅复用同一目标的健康读数，主动恢复仍重新获取代次。
+      if (state.result && !state.error && !state.cancelled && !state.result.data.recovering &&
+          !state.result.data.cleanup_failed && lastReadAt && Date.now() - lastReadAt < 30_000) return;
       try { await refresh(signal); }
       catch {
         if (signal.aborted || closed || state.target !== target) throw cancelled();

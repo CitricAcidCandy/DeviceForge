@@ -10,6 +10,8 @@ use std::path::{Component, Path, PathBuf};
 #[serde(deny_unknown_fields)]
 pub(crate) struct Tools {
     pub hdc: Option<String>,
+    pub java: Option<PathBuf>,
+    pub hoscrcpy_jar: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -80,6 +82,12 @@ impl Config {
         }
         if let Some(scratch) = &self.scratch_root {
             absolute(scratch)?;
+        }
+        if let Some(java) = &self.tools.java {
+            absolute(java)?;
+        }
+        if let Some(jar) = &self.tools.hoscrcpy_jar {
+            absolute(jar)?;
         }
         Ok(())
     }

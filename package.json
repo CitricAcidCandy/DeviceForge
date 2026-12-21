@@ -1,6 +1,6 @@
 {
   "name": "@deviceforge/cli",
-  "version": "0.1.9",
+  "version": "0.1.12",
   "description": "DeviceForge 设备工坊的前后端启动与服务器插件安装入口",
   "type": "module",
   "license": "MIT",
@@ -30,6 +30,7 @@
     "test": "node --test cli/tests/*.test.mjs scripts/tests/*.test.mjs",
     "prepare:runtime": "node scripts/prepare-runtime.mjs",
     "prepack": "node scripts/verify-package.mjs",
+    "pack:local": "node scripts/pack-local.mjs",
     "pack:cli": "npm run prepare:runtime && npm pack --pack-destination artifacts",
     "pack:full": "node scripts/pack-full.mjs",
     "pack:official-plugins": "node scripts/plugin-releases/build-official-plugin-releases.mjs",

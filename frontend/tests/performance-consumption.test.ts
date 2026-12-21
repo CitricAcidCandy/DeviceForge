@@ -149,7 +149,7 @@ test('等待真实 Job 终态并分别保留提交、查询日志与失败原文
       }),
       getJob: async () => {
         ++polls;
-        return complete('android.performance.inspect', session());
+        return complete('performance.inspect', session());
       },
     },
     { pollIntervalMs: 0 },
@@ -215,7 +215,7 @@ test('八操作均拒绝 sample 封套，查询身份错误保留真实日志', 
         data: { id: 'expected-job', operation, status: 'running', result: null, error: null },
         logId: 'submit-log',
       }),
-      getJob: async () => complete('android.performance.inspect', session(), 'wrong-job'),
+      getJob: async () => complete('performance.inspect', session(), 'wrong-job'),
     },
     { pollIntervalMs: 0 },
   );
@@ -250,11 +250,11 @@ test('同会话控制串行，第一项失败后队列仍允许 stop', async () 
   const failed = assert.rejects(pause, PerformanceJobFailure);
   const stop = consumer.stop(firstId, signal());
   await entered.promise;
-  assert.deepEqual(calls, ['android.performance.pause']);
+  assert.deepEqual(calls, ['performance.pause']);
   pending.resolve({
     data: {
       id: 'job-pause',
-      operation: 'android.performance.pause',
+      operation: 'performance.pause',
       status: 'failed',
       result: null,
       error: '原始失败',
@@ -263,7 +263,7 @@ test('同会话控制串行，第一项失败后队列仍允许 stop', async () 
   });
   await failed;
   await stop;
-  assert.deepEqual(calls, ['android.performance.pause', 'android.performance.stop']);
+  assert.deepEqual(calls, ['performance.pause', 'performance.stop']);
   consumer.dispose();
 });
 
@@ -315,7 +315,7 @@ test('取消控制等待后不伪造停止、不重放，恢复前显式重查',
   );
   assert.equal(submits, 2);
   pending.resolve(
-    complete('android.performance.pause', session(firstId, 2, 'paused'), 'pause-job'),
+    complete('performance.pause', session(firstId, 2, 'paused'), 'pause-job'),
   );
   await consumer.inspect(firstId, signal());
   assert.equal(consumer.snapshot().needsReconcile, false);
@@ -358,7 +358,7 @@ test('选择变化和销毁抑制忽略取消的晚响应，来源撤销保留�
   await entered.promise;
   await consumer.select(secondId, signal());
   await rejected;
-  pending.resolve(complete('android.performance.inspect', session()));
+  pending.resolve(complete('performance.inspect', session()));
   await Promise.resolve();
   assert.equal(consumer.snapshot().session?.id, secondId);
   consumer.invalidateSource();

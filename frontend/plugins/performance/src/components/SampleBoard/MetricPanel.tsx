@@ -3,17 +3,18 @@ import { nearestSampleIndex, timelineRatio } from './timeline.ts';
 import type { SampleBoardProps } from './types.ts';
 
 interface MetricProps extends SampleBoardProps {
-  readonly metric: '帧率' | 'CPU' | '内存';
+  readonly metric: string;
+  readonly track: 'primary' | 'comparison' | 'memory';
   readonly values: readonly (number | null)[];
   readonly secondary?: readonly (number | null)[];
 }
 
 const colors = {
-  帧率: 'text-studio-signal', CPU: 'text-studio-series-cpu', 内存: 'text-studio-series-pss', RSS: 'text-studio-series-rss',
+  primary: 'text-studio-signal', comparison: 'text-studio-series-cpu', memory: 'text-studio-series-pss', RSS: 'text-studio-series-rss',
 };
 const ticks = [0, 0.25, 0.5, 0.75, 1];
 
-function waveform({ samples, values, secondary, span, metric }: MetricProps) {
+function waveform({ samples, values, secondary, span, track }: MetricProps) {
   let low = Infinity;
   let high = -Infinity;
   for (const series of [values, secondary]) {
@@ -25,9 +26,11 @@ function waveform({ samples, values, secondary, span, metric }: MetricProps) {
     }
   }
   if (low === Infinity) return null;
-  const floor = low === high ? 0 : low;
-  const ceiling = high || 1;
-  const ordinate = (value: number) => (1 - (value - floor) / (ceiling - floor)) * 100;
+  const floor = low === high ? Math.min(low, 0) : low;
+  const ceiling = low === high ? Math.max(high, 0) || 1 : high;
+  const scale = Number.isFinite(ceiling - floor) ? 1 : 2;
+  const ordinate = (value: number) =>
+    (1 - (value / scale - floor / scale) / (ceiling / scale - floor / scale)) * 100;
   function line(points: readonly (number | null)[]) {
     const segments: string[] = [];
     const areas: string[] = [];
@@ -37,7 +40,7 @@ function waveform({ samples, values, secondary, span, metric }: MetricProps) {
     function finish() {
       if (!path) return;
       segments.push(start === end ? `${path} h0` : path);
-      if (metric === '帧率') areas.push(`${path} L${end} 100 H${start} Z`);
+      if (track === 'primary') areas.push(`${path} L${end} 100 H${start} Z`);
       path = '';
     }
     points.forEach((value, index) => {
@@ -54,8 +57,8 @@ function waveform({ samples, values, secondary, span, metric }: MetricProps) {
 }
 
 export function MetricPanel(props: MetricProps) {
-  const { samples, span, selected, onSelect, metric, values, secondary } = props;
-  const chart = useMemo(() => waveform(props), [samples, span, values, secondary, metric]);
+  const { samples, span, selected, onSelect, metric, track, values, secondary } = props;
+  const chart = useMemo(() => waveform(props), [samples, span, values, secondary, track]);
   const touch = useRef<{ id: number; startX: number; startY: number } | null>(null);
   function pick(node: HTMLElement, clientX: number) {
     const box = node.getBoundingClientRect();
@@ -63,7 +66,7 @@ export function MetricPanel(props: MetricProps) {
   }
   const time = samples[selected]?.t ?? 0;
   const position = `${timelineRatio(time, span) * 100}%`;
-  const main = metric === '帧率';
+  const main = track === 'primary';
   const primary = values[selected];
   const rss = secondary?.[selected];
   return (
@@ -110,16 +113,16 @@ export function MetricPanel(props: MetricProps) {
         {main && chart ? [0, 0.5, 1].map((tick) => (
           <span key={tick} className="absolute inset-x-0 h-px bg-studio-grid" style={{ top: `${tick * 100}%` }}>
             <span className="absolute right-full -translate-y-1/2 pr-3 font-mono text-studio-meta text-studio-legend @max-[600px]/performance:pr-1">
-              {Number((chart.ceiling - tick * (chart.ceiling - chart.floor)).toFixed(2))}
+              {Number((chart.ceiling * (1 - tick) + chart.floor * tick).toFixed(2))}
             </span>
           </span>
         )) : !main && <span className="absolute inset-x-0 top-1/2 h-px bg-studio-grid" />}
         <span data-cursor={time} className={main ? 'absolute -top-3 -bottom-4 w-px bg-studio-trace @min-[940px]/performance:-top-4' : 'absolute -inset-y-4 w-px bg-studio-trace'} style={{ left: position }} />
         {chart ? (
           <>
-            <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 1000 100" preserveAspectRatio="none" strokeLinecap="round">
+            <svg data-floor={chart.floor} data-ceiling={chart.ceiling} className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 1000 100" preserveAspectRatio="none" strokeLinecap="round">
               {main && <path d={chart.primary.areas} className="fill-studio-signal/10" />}
-              <path d={chart.primary.segments} className={colors[metric]} fill="none" stroke="currentColor" strokeWidth={main ? 2.8 : 2.3} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              <path d={chart.primary.segments} className={colors[track]} fill="none" stroke="currentColor" strokeWidth={main ? 2.8 : 2.3} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
               {chart.secondary && <path d={chart.secondary.segments} className={colors.RSS} fill="none" stroke="currentColor" strokeWidth="1.8" strokeDasharray="7 5" vectorEffect="non-scaling-stroke" />}
             </svg>
             {primary != null && (

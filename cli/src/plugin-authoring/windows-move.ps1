@@ -8,9 +8,10 @@ try {
   $sourcePath = [System.IO.Path]::GetFullPath($Source)
   $targetPath = [System.IO.Path]::GetFullPath($Target)
   $parentPath = [System.IO.Path]::GetDirectoryName($sourcePath)
+  $sourceName = [System.IO.Path]::GetFileName($sourcePath)
+  $targetName = [System.IO.Path]::GetFileName($targetPath)
   if ($sourcePath -ne $Source -or $targetPath -ne $Target -or
-      $parentPath -ne [System.IO.Path]::GetDirectoryName($targetPath) -or
-      [System.IO.Path]::GetFileName($sourcePath) -notmatch '^\.deviceforge-pack-[A-Za-z0-9]{6}$') {
+      $parentPath -ne [System.IO.Path]::GetDirectoryName($targetPath)) {
     throw '目录提交范围无效'
   }
   $sourceItem = Get-Item -LiteralPath $sourcePath -Force
@@ -20,6 +21,22 @@ try {
       ($parentItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or
       (Test-Path -LiteralPath $targetPath)) {
     throw '暂存类型或目标冲突'
+  }
+  # 旧版随机暂存以外，只接受固定回执已核验的交付、备份和恢复路径对。
+  if ($sourceName -cnotmatch '^\.deviceforge-pack-[A-Za-z0-9]{6}$') {
+    if ($sourceName -ceq ".$targetName.deviceforge-pack" -or
+        $sourceName -ceq ".$targetName.deviceforge-pack.rollback") {
+      $delivery = $targetPath
+    } elseif ($targetName -ceq ".$sourceName.deviceforge-pack.rollback") {
+      $delivery = $sourcePath
+    } else {
+      throw '固定交付目录不匹配'
+    }
+    $marker = Get-Item -LiteralPath ([System.IO.Path]::Combine($sourcePath, '.deviceforge-pack-owner.json')) -Force
+    if ($marker.PSIsContainer -or ($marker.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or
+        $marker.Length -gt 1MB) { throw '交付归属文件无效' }
+    $owner = [System.IO.File]::ReadAllText($marker.FullName) | ConvertFrom-Json
+    if ($owner.formatVersion -ne 1 -or $owner.target -cne $delivery) { throw '交付归属不匹配' }
   }
   # 原子目录重命名不会将源嵌入并发出现的目标，也不复制合并或覆盖。
   [System.IO.Directory]::Move($sourcePath, $targetPath)

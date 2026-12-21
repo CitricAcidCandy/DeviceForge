@@ -5,13 +5,18 @@ import { isReadingDeviceObservation } from './device-observation.ts';
 import type {
   PerformanceAction,
   PerformanceCapabilities,
+  LegacyStart,
+  PerformanceDevice,
   PerformancePage,
   PerformanceSession,
   PerformanceSessions,
   PerformanceStart,
 } from '../types/index.ts';
 
-export const performanceOperation = (action: PerformanceAction) => `android.performance.${action}`;
+export const performanceOperation = (action: PerformanceAction, legacy = false) =>
+  `${legacy ? 'android.' : ''}performance.${action}`;
+export const isStreamSession = (session: PerformanceSession) =>
+  session.source?.operation.endsWith('.performance.stream') === true;
 const uuid = (value: unknown): value is string =>
   typeof value === 'string' &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -25,22 +30,42 @@ const numberOrMissing = (value: unknown): boolean =>
 const keys = (value: Record<string, unknown>, allowed: readonly string[]) =>
   Object.keys(value).every((key) => allowed.includes(key));
 
+function visible(value: unknown): value is string {
+  return text(value) && !!value.trim() && !/\p{Cc}/u.test(value);
+}
+function localId(value: unknown): value is string {
+  return visible(value) && !value.startsWith('-') && new TextEncoder().encode(value).length <= 200;
+}
+export function isPerformanceDevice(value: unknown): value is PerformanceDevice {
+  return isRecord(value) && keys(value, ['provider_id', 'generation', 'local_id']) &&
+    visible(value.provider_id) && visible(value.generation) &&
+    localId(value.local_id);
+}
+export function matchesDevice(session: PerformanceSession, device: PerformanceDevice) {
+  const source = session.source?.device;
+  return source?.provider_id === device.provider_id && source.generation === device.generation &&
+    source.local_id === device.local_id;
+}
+function applicationId(value: unknown): value is string {
+  return text(value) && value.length <= 255 && /^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(value);
+}
+function validSchedule(value: unknown): value is { target: Record<string, unknown> } {
+  return isRecord(value) && keys(value, ['target', 'interval_ms', 'duration_secs']) &&
+    isRecord(value.target) && integer(value.interval_ms, 50, 60000) && integer(value.duration_secs, 1, 3600);
+}
+function isSessionRequest(value: unknown): value is LegacyStart {
+  return validSchedule(value) && keys(value.target, ['device_id', 'package']) &&
+    localId(value.target.device_id) && applicationId(value.target.package);
+}
 export function isPerformanceStart(value: unknown): value is PerformanceStart {
-  return (
-    isRecord(value) &&
-    keys(value, ['target', 'interval_ms', 'duration_secs']) &&
-    isRecord(value.target) &&
-    keys(value.target, ['device_id', 'package']) &&
-    typeof value.target.device_id === 'string' &&
-    value.target.device_id.length > 0 &&
-    value.target.device_id.length <= 200 &&
-    /^[a-zA-Z0-9._:\[\]][a-zA-Z0-9._:\[\]-]*$/.test(value.target.device_id) &&
-    typeof value.target.package === 'string' &&
-    value.target.package.length <= 200 &&
-    /^[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)+$/.test(value.target.package) &&
-    integer(value.interval_ms, 50, 60000) &&
-    integer(value.duration_secs, 1, 3600)
-  );
+  if (isSessionRequest(value)) {
+    // 只有旧 Android 入参沿用包名和设备序列号限制。所有会话回读都使用上述通用标识。
+    return /^[a-zA-Z0-9._:\[\]][a-zA-Z0-9._:\[\]-]*$/.test(value.target.device_id) &&
+      value.target.package.length <= 200 &&
+      /^[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)+$/.test(value.target.package);
+  }
+  return validSchedule(value) && keys(value.target, ['device', 'application_id']) &&
+    isPerformanceDevice(value.target.device) && applicationId(value.target.application_id);
 }
 
 // 只检查真实返回的来源，不造临时 DTO，也不借当前目录补齐历史。
@@ -59,11 +84,7 @@ function validSource(value: unknown, deviceId: string): boolean {
   return (
     device === undefined ||
     device === null ||
-    (isRecord(device) &&
-      keys(device, ['provider_id', 'generation', 'local_id']) &&
-      text(device.provider_id) &&
-      text(device.generation) &&
-      text(device.local_id) &&
+    (isPerformanceDevice(device) &&
       device.provider_id === value.plugin_id &&
       device.generation === value.generation &&
       device.local_id === deviceId)
@@ -73,7 +94,7 @@ export function isPerformanceSession(value: unknown): value is PerformanceSessio
   return (
     isRecord(value) &&
     uuid(value.id) &&
-    isPerformanceStart(value.request) &&
+    isSessionRequest(value.request) &&
     typeof value.state === 'string' &&
     ['running', 'paused', 'stopped', 'completed', 'failed', 'interrupted'].includes(value.state) &&
     integer(value.revision) &&
@@ -85,12 +106,34 @@ export function isPerformanceSession(value: unknown): value is PerformanceSessio
     validSource(value.source, value.request.target.device_id)
   );
 }
-function validReading(value: unknown, deviceId: string): boolean {
+function validMetrics(metrics: unknown): boolean {
+  if (!Array.isArray(metrics) || metrics.length < 1 || metrics.length > 16) return false;
+  const ids = new Set<string>();
+  for (const metric of metrics) {
+    if (!isRecord(metric) || !keys(metric, ['id', 'label', 'unit', 'scope', 'value']) ||
+        !text(metric.id) || !/^[a-z][a-z0-9_]{0,47}$/.test(metric.id) || ids.has(metric.id) ||
+        !visible(metric.label) || [...metric.label].length > 32 ||
+        !visible(metric.unit) || [...metric.unit].length > 16 ||
+        (metric.scope !== 'process' && metric.scope !== 'device') ||
+        !(metric.value === null || Number.isFinite(metric.value))) return false;
+    ids.add(metric.id);
+  }
+  return true;
+}
+function validReading(value: unknown, session: PerformanceSession): boolean {
   if (
     !isRecord(value) ||
     !integer(value.sequence, 1, 3600) ||
     !integer(value.captured_at) ||
-    !integer(value.pid, 1, 4294967295) ||
+    !integer(value.pid, 1, 4294967295)
+  ) return false;
+  if (isStreamSession(session)) {
+    return integer(value.captured_at, 1, 8_640_000_000_000_000) && validMetrics(value.metrics) &&
+      Object.entries(value).every(([key, item]) =>
+        ['sequence', 'captured_at', 'pid', 'metrics'].includes(key) || item == null);
+  }
+  if (
+    value.metrics != null ||
     !isReadingMetricValues(value) ||
     !numberOrMissing(value.cpu_share_percent) ||
     !numberOrMissing(value.cpu_core_percent) ||
@@ -109,7 +152,7 @@ function validReading(value: unknown, deviceId: string): boolean {
     !isReadingDeviceObservation(
       value.device_observation,
       value.battery_net_power_mw,
-      deviceId,
+      session.request.target.device_id,
       value.captured_at,
     )
   )
@@ -138,7 +181,7 @@ export function isPerformancePage(value: unknown): value is PerformancePage {
   let previous = 0;
   for (const reading of value.readings) {
     if (
-      !validReading(reading, value.session.request.target.device_id) ||
+      !validReading(reading, value.session) ||
       !isRecord(reading) ||
       !integer(reading.sequence) ||
       reading.sequence <= previous ||
@@ -189,6 +232,13 @@ export function decodePerformanceCapabilities(
   const metrics: unknown[] = value.metrics;
   const names = metrics.filter(text);
   const deviceObservation = value.device_observation === true;
+  if (value.mode === 'stream') {
+    if (!/^plugin\..+/.test(value.source) || names.length || value.fps || deviceObservation)
+      throw invalidResult(logId);
+    return { mode: 'stream', metrics: [], fps: false, deviceObservation: false,
+      sourceLabel: value.source, scope: value.scope, maxSamples: value.max_samples,
+      sampleTimeoutMs: value.sample_timeout_ms };
+  }
   const expected = [
     'cpu_share_percent',
     'cpu_core_percent',

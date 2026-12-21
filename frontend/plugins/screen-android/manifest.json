@@ -1,0 +1,50 @@
+{
+  "manifest_version": 1,
+  "id": "deviceforge_screen_android",
+  "version": "0.1.1",
+  "name": "Android 投屏适配",
+  "description": "为设备工作台提供 Android 投屏、音频、录制、应用安装和输入控制。需要 Android 设备和投屏与录制服务。",
+  "market": {
+    "summary": "为设备工作台提供 Android 投屏、音频、录制、应用安装和输入控制。需要 Android 设备和投屏与录制服务。",
+    "keywords": [
+      "Android",
+      "scrcpy",
+      "WebRTC"
+    ],
+    "categories": [
+      "function",
+      "ui"
+    ],
+    "applies_to": [
+      "deviceforge"
+    ],
+    "supports_mcp": "none",
+    "supports_agent": true,
+    "restart_policy": "none",
+    "author": "DeviceForge",
+    "visibility": "market"
+  },
+  "components": [
+    {
+      "kind": "browser",
+      "package_name": "@deviceforge/android",
+      "entrypoints": {
+        "any": {
+          "path": "dist/index.js",
+          "runtime": "browser"
+        }
+      },
+      "files": [
+        "dist"
+      ],
+      "plugin": {
+        "api_version": 2
+      }
+    }
+  ],
+  "requirements": [],
+  "dependencies": {
+    "dependencies": [],
+    "format_version": 1
+  }
+}

@@ -42,10 +42,20 @@ impl Control {
     }
 
     pub(crate) async fn capture(&self, args: &[String]) -> Result<ToolOutput> {
+        self.capture_until(args, &self.context.cancellation()).await
+    }
+
+    pub(crate) async fn capture_until(
+        &self,
+        args: &[String],
+        caller: &tokio_util::sync::CancellationToken,
+    ) -> Result<ToolOutput> {
         self.check()?;
+        if caller.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
         let mut command = ToolCommand::new(&self.executable, args);
         command.environment = Environment::Restricted;
-        let caller = self.context.cancellation();
         let mut waiting = Waiting::new(caller.child_token(), self.unresolved.clone(), &self.lease);
         let result = {
             let work = capture_with_lease(

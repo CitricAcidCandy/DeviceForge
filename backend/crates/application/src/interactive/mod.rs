@@ -83,8 +83,21 @@ impl Application {
         input: Value,
         client_is_local: Option<bool>,
     ) -> Result<SessionInfo> {
+        self.open_bound_session(operation, input, client_is_local, None)
+    }
+
+    pub(crate) fn open_bound_session(
+        self: &Arc<Self>,
+        operation: &str,
+        input: Value,
+        client_is_local: Option<bool>,
+        expected: Option<&Arc<crate::registry::Owner>>,
+    ) -> Result<SessionInfo> {
         let admitted_at = tokio::time::Instant::now();
         let registered = self.registry.session(operation)?;
+        if expected.is_some_and(|owner| !Arc::ptr_eq(owner, &registered.owner)) {
+            return Err(Error::Conflict("会话来源已重载".into()));
+        }
         self.registry
             .check_required(registered.owner.executor.as_ref(), operation, true)?;
         registered
@@ -196,6 +209,27 @@ impl Application {
 
     pub fn session(&self, id: &str) -> Result<SessionInfo> {
         Ok(self.sessions.find(id)?.snapshot())
+    }
+
+    /// 内部单消费者等待下一条消息，外部按游标读取仍使用 session_output。
+    pub(crate) async fn next_session_output(
+        &self,
+        id: &str,
+        after: u64,
+    ) -> Result<SessionOutputPage> {
+        let entry = self.sessions.find(id)?;
+        let mut finished = entry.finished.subscribe();
+        loop {
+            let page = entry.output(after, 1)?;
+            if !page.chunks.is_empty() || page.session.status == SessionStatus::Finished {
+                return Ok(page);
+            }
+            tokio::select! {
+                _ = entry.output_ready.notified() => (),
+                _ = finished.changed() => (),
+                _ = entry.cancel.cancelled() => return Err(Error::Cancelled),
+            }
+        }
     }
 
     pub fn session_output(&self, id: &str, after: u64, limit: usize) -> Result<SessionOutputPage> {

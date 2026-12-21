@@ -2,6 +2,8 @@ use crate::{Error, Result, rules};
 use apk_plugin_sdk::devices::{CapabilityAvailability, DeviceState, PluginDevice};
 use std::collections::HashSet;
 
+pub(crate) const UNAUTHORIZED_REASON: &str = "设备尚未授权，请在设备上确认 USB 调试授权";
+
 pub(crate) fn parse(output: &str) -> Result<Vec<PluginDevice>> {
     let mut devices = Vec::new();
     let mut ids = HashSet::new();
@@ -12,11 +14,14 @@ pub(crate) fn parse(output: &str) -> Result<Vec<PluginDevice>> {
             .or_else(|| raw_line.strip_suffix("\r\n"))
             .or_else(|| raw_line.strip_suffix('\n'))
             .unwrap_or(raw_line);
-        if line.chars().any(char::is_control) {
+        // 只识别 HDC 的完整未授权后缀，其他位置的制表符仍是非法控制符。
+        let unauthorized_id = line.strip_suffix("\tUnauthorized");
+        let serial = unauthorized_id.unwrap_or(line);
+        if serial.chars().any(char::is_control) {
             return Err(Error::Dependency("HDC发现输出含非法控制符"));
         }
-        let id = line.trim();
-        if matches!(id, "" | "[Empty]") {
+        let id = serial.trim();
+        if unauthorized_id.is_none() && matches!(id, "" | "[Empty]") {
             continue;
         }
         if id.starts_with('[')
@@ -26,10 +31,19 @@ pub(crate) fn parse(output: &str) -> Result<Vec<PluginDevice>> {
         {
             return Err(Error::Dependency("HDC发现条目无效、重复或超过128条"));
         }
+        let (state, raw_state, reason) = if unauthorized_id.is_some() {
+            (
+                DeviceState::Unauthorized,
+                "Unauthorized",
+                Some(UNAUTHORIZED_REASON),
+            )
+        } else {
+            (DeviceState::Online, "device", None)
+        };
         devices.push(PluginDevice {
             id: id.to_owned(),
-            state: DeviceState::Online,
-            raw_state: Some("device".into()),
+            state,
+            raw_state: Some(raw_state.into()),
             model: None,
             capabilities: [
                 "packages",
@@ -45,8 +59,8 @@ pub(crate) fn parse(output: &str) -> Result<Vec<PluginDevice>> {
             .map(|id| CapabilityAvailability {
                 id: id.into(),
                 version: 1,
-                available: true,
-                reason: None,
+                available: reason.is_none(),
+                reason: reason.map(str::to_owned),
             })
             .collect(),
         });

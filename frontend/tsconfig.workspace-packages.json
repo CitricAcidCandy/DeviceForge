@@ -52,6 +52,9 @@
       "@deviceforge/performance/profile": [
         "./plugins/performance/src/android-profile/index.ts"
       ],
+      "@deviceforge/business-kit/media": [
+        "./plugins/business-kit/src/media.ts"
+      ],
       "@deviceforge/business-kit/react": [
         "./plugins/business-kit/src/react/index.tsx"
       ],
@@ -127,6 +130,9 @@
       "@deviceforge/business-kit": [
         "./plugins/business-kit/src/index.ts"
       ],
+      "@deviceforge/device-views": [
+        "./plugins/device-views/src/index.ts"
+      ],
       "@deviceforge/ai/services": [
         "./plugins/ai/src/services.ts"
       ],
@@ -157,6 +163,9 @@
       "@deviceforge/frida/view": [
         "./plugins/frida/src/view.tsx"
       ],
+      "@deviceforge/screen-ios": [
+        "./plugins/screen-ios/src/index.ts"
+      ],
       "@deviceforge/tasks/view": [
         "./plugins/tasks/src/view.tsx"
       ],
@@ -172,8 +181,14 @@
       "@deviceforge/ai/view": [
         "./plugins/ai/src/view.tsx"
       ],
+      "@deviceforge/android": [
+        "./plugins/screen-android/src/index.ts"
+      ],
       "@deviceforge/devices": [
         "./plugins/devices/src/index.ts"
+      ],
+      "@deviceforge/harmony": [
+        "./plugins/harmony/src/index.ts"
       ],
       "@deviceforge/files": [
         "./plugins/files/src/index.ts"

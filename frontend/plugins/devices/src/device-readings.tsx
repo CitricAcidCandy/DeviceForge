@@ -2,13 +2,23 @@ import { useState } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { useDeviceTelemetry } from './device-telemetry.ts';
 
-const metrics = [
+const defaults = [
   { key: 'fps', label: '帧率', unit: 'fps' },
   { key: 'cpu', label: 'CPU', unit: '%' },
   { key: 'memory', label: '内存', unit: 'MiB' },
 ] as const;
-type Metric = typeof metrics[number];
+type Metric = typeof defaults[number] | { key: string; label: string; unit: string; scope: 'device' | 'process' };
 type Samples = ReturnType<typeof useDeviceTelemetry>;
+
+function metricsFor(point: Samples[number] | undefined): readonly Metric[] {
+  return point?.metrics?.map(({ id, label, unit, scope }) => ({ key: id, label, unit, scope })) ?? defaults;
+}
+
+function reading(point: Samples[number] | undefined, metric: Metric) {
+  if (!point) return null;
+  if (!('scope' in metric)) return point[metric.key] ?? null;
+  return point.metrics?.find((item) => item.id === metric.key && item.scope === metric.scope && item.unit === metric.unit)?.value ?? null;
+}
 
 function SampleTime({ time }: { readonly time: number }) {
   const date = new Date(time);
@@ -21,8 +31,9 @@ export function CurrentReadings({ samples }: { readonly samples: Samples }) {
   return <section aria-label="当前设备最近采样" className="shrink-0 border-t border-hairline pt-2 text-xs text-studio-legend @min-[840px]/device:mt-3 @min-[840px]/device:pt-[11px]">
     <div className="flex justify-between"><span>当前设备 · 最近采样</span><SampleTime time={latest.time} /></div>
     <div className="mt-1 flex flex-wrap justify-between gap-x-2 gap-y-1">
-      {metrics.map(({ key, label, unit }) => {
-        const value = latest[key];
+      {metricsFor(latest).map((metric) => {
+        const { key, label, unit } = metric;
+        const value = reading(latest, metric);
         return value == null ? null : <span key={key}>{label} <strong className="font-mono text-studio-black">{value.toFixed(key === 'memory' ? 0 : 1)} {unit}</strong></span>;
       })}
     </div>
@@ -30,20 +41,21 @@ export function CurrentReadings({ samples }: { readonly samples: Samples }) {
 }
 
 function Trend({ samples, metric }: { readonly samples: Samples; readonly metric: Metric }) {
-  const values = samples.flatMap((point) => point[metric.key] ?? []);
+  const values = samples.flatMap((point) => reading(point, metric) ?? []);
   const first = samples[0]?.time, last = samples.at(-1)?.time;
   if (values.length < 2 || first == null || last == null || last <= first) {
     return <p className="hidden h-full items-center justify-center text-sm text-studio-legend @min-[1100px]/device:flex">等待更多采样…</p>;
   }
   const duration = last - first;
-  const peak = Math.max(1, ...values);
+  const bottom = Math.min(0, ...values);
+  const range = Math.max(1, Math.max(...values) - bottom);
   let connected = false;
   const path = samples.map((point) => {
-    const value = point[metric.key];
+    const value = reading(point, metric);
     if (value === null) { connected = false; return ''; }
     const command = connected ? 'L' : 'M';
     connected = true;
-    return `${command}${(point.time - first) * 328 / duration} ${82 - value * 76 / peak}`;
+    return `${command}${(point.time - first) * 328 / duration} ${82 - (value - bottom) * 76 / range}`;
   }).join(' ');
   return <figure aria-label="性能趋势" className="@min-[1100px]/device:px-3 @min-[1100px]/device:py-1">
     <svg viewBox="0 0 328 88" preserveAspectRatio="none" role="img" aria-label={`${metric.label}趋势，峰值 ${Math.max(...values).toFixed(1)} ${metric.unit}`} className="block h-16 w-full text-studio-black @min-[840px]/device:@max-[1100px]/device:h-[88px]" fill="none">
@@ -59,9 +71,10 @@ function Trend({ samples, metric }: { readonly samples: Samples; readonly metric
 
 export function DeviceReadings({ samples }: { readonly samples: Samples }) {
   const { cn } = hostUi();
-  const [choice, choose] = useState<Metric>(metrics[0]);
+  const [choice, choose] = useState<Metric>(defaults[0]);
   const latest = samples.at(-1);
-  const available = metrics.filter(({ key }) => latest?.[key] != null);
+  const metrics = metricsFor(latest);
+  const available = metrics.filter((metric) => reading(latest, metric) !== null);
   const active = available.find(({ key }) => key === choice.key) ?? available[0];
   return <section aria-label="最近采样" className="min-w-0 border-t border-hairline pt-2 text-studio-black @min-[840px]/device:pt-3 @min-[1100px]/device:pt-[19px]">
     <div className="flex h-6 items-center justify-between gap-2">
@@ -70,7 +83,7 @@ export function DeviceReadings({ samples }: { readonly samples: Samples }) {
     </div>
     <div role="group" aria-label="切换性能指标" className="mt-2 grid grid-cols-3 gap-2 @min-[1100px]/device:mt-[11px]">
       {metrics.map((metric) => {
-        const value = latest?.[metric.key];
+        const value = reading(latest, metric);
         const selected = active?.key === metric.key;
         const display = value == null ? '—' : value.toFixed(metric.key === 'memory' ? 0 : 1);
         return <button key={metric.key} type="button" disabled={value == null} aria-pressed={selected}

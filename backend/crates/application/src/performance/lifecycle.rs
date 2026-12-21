@@ -38,7 +38,21 @@ impl PerformanceService {
         cancel: CancellationToken,
         deadline: Option<Instant>,
     ) -> Result<PerformanceSession> {
-        request.validate()?;
+        self.start_bound(request, None, cancel, deadline).await
+    }
+
+    pub(super) async fn start_bound(
+        &self,
+        request: PerformanceStart,
+        device: Option<apk_domain::devices::DeviceRef>,
+        cancel: CancellationToken,
+        deadline: Option<Instant>,
+    ) -> Result<PerformanceSession> {
+        if device.is_some() {
+            request.validate_device_request()?;
+        } else {
+            request.validate()?;
+        }
         // 只取消本次启动；调用者令牌和装配成功后的会话取消树保持独立。
         let cancel = cancel.child_token();
         let mut start_wait = CancelStartOnDrop {
@@ -56,11 +70,16 @@ impl PerformanceService {
         };
         let (binding, owner_token) = match &self.0.source {
             Source::Registered(access) => {
-                let (binding, token) =
-                    access.admit(&request.target, &context.cancel, context.deadline)?;
+                let (binding, token) = match &device {
+                    Some(device) => {
+                        access.admit_device(&request, device, &context.cancel, context.deadline)?
+                    }
+                    None => access.admit(&request.target, &context.cancel, context.deadline)?,
+                };
                 (Some(binding), Some(token))
             }
-            Source::Probe(_) => (None, None),
+            Source::Probe(_) if device.is_none() => (None, None),
+            Source::Probe(_) => return Err(Error::NotFound("设备性能来源不可用".into())),
         };
         let permit = self
             .0

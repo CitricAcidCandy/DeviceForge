@@ -122,6 +122,7 @@ export async function start(
       web: resources.web,
       ip: options.ip,
       allowedHosts: network.hosts,
+      shareOrigins: network.urls.map(({ web }) => web),
       bootstrapStatus: bootstrapStatus.snapshot,
     });
     mcp = await startWebServer({

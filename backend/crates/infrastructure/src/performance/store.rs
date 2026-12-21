@@ -58,7 +58,11 @@ impl SqlitePerformance {
 }
 impl PerformanceStore for SqlitePerformance {
     fn create(&self, session: PerformanceSession) -> Result<()> {
-        session.request.validate()?;
+        if session.source.as_ref().is_some_and(|s| s.device.is_some()) {
+            session.request.validate_device_request()?;
+        } else {
+            session.request.validate()?;
+        }
         if session.state != PerformanceState::Running
             || session.samples != 0
             || session.revision != 0
@@ -116,48 +120,15 @@ impl PerformanceStore for SqlitePerformance {
     }
     fn append(&self, id: &str, revision: u64, raw: RawPerformance) -> Result<bool> {
         raw.validate()?;
-        let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(storage)?;
-        let mut session = get(&transaction, id)?;
-        if session.state != PerformanceState::Running || session.revision != revision {
-            return Ok(false);
-        }
-        if raw
-            .device_observation
-            .as_ref()
-            .is_some_and(|observation| observation.device_id != session.request.target.device_id)
-        {
-            return Err(Error::Dependency("设备观测不属于会话的固定设备".into()));
-        }
-        if session.samples >= 3600 {
-            return Err(Error::Conflict("会话已达到 3600 个样本上限".into()));
-        }
-        let previous: Option<String> = transaction
-            .query_row(
-                "SELECT last_raw FROM performance_sessions WHERE id=?1",
-                [id],
-                |row| row.get(0),
-            )
-            .map_err(storage)?;
-        let previous: Option<RawPerformance> = previous.as_deref().map(decode).transpose()?;
-        session.samples += 1;
-        let reading = PerformanceReading::from_raw(session.samples, &raw, previous.as_ref());
-        transaction
-            .execute(
-                "INSERT INTO performance_readings(session_id,sequence,body) VALUES(?1,?2,?3)",
-                params![id, session.samples, encode(&reading)?],
-            )
-            .map_err(storage)?;
-        session.updated_at = now();
-        save(&transaction, &session)?;
-        transaction
-            .execute(
-                "UPDATE performance_sessions SET last_raw=?2 WHERE id=?1",
-                params![id, encode(&raw)?],
-            )
-            .map_err(storage)?;
-        transaction.commit().map_err(storage)?;
-        Ok(true)
+        self.append_reading(id, revision, Some(&raw), |sequence, previous| {
+            PerformanceReading::from_raw(sequence, &raw, previous)
+        })
+    }
+    fn append_stream(&self, id: &str, revision: u64, sample: StreamSample) -> Result<bool> {
+        sample.validate()?;
+        self.append_reading(id, revision, None, |sequence, _| {
+            sample.into_reading(sequence)
+        })
     }
     fn samples(&self, id: &str, after: u64, limit: u32) -> Result<PerformancePage> {
         if !(1..=100).contains(&limit) || after > i64::MAX as u64 {
@@ -230,5 +201,56 @@ impl PerformanceStore for SqlitePerformance {
         }
         transaction.commit().map_err(storage)?;
         Ok(count)
+    }
+}
+impl SqlitePerformance {
+    fn append_reading(
+        &self,
+        id: &str,
+        revision: u64,
+        raw: Option<&RawPerformance>,
+        build: impl FnOnce(u64, Option<&RawPerformance>) -> PerformanceReading,
+    ) -> Result<bool> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction().map_err(storage)?;
+        let mut session = get(&transaction, id)?;
+        if session.state != PerformanceState::Running || session.revision != revision {
+            return Ok(false);
+        }
+        if raw
+            .and_then(|sample| sample.device_observation.as_ref())
+            .is_some_and(|observation| observation.device_id != session.request.target.device_id)
+        {
+            return Err(Error::Dependency("设备观测不属于会话的固定设备".into()));
+        }
+        if session.samples >= 3600 {
+            return Err(Error::Conflict("会话已达到 3600 个样本上限".into()));
+        }
+        let previous: Option<String> = transaction
+            .query_row(
+                "SELECT last_raw FROM performance_sessions WHERE id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        let previous: Option<RawPerformance> = previous.as_deref().map(decode).transpose()?;
+        session.samples += 1;
+        let reading = build(session.samples, previous.as_ref());
+        transaction
+            .execute(
+                "INSERT INTO performance_readings(session_id,sequence,body) VALUES(?1,?2,?3)",
+                params![id, session.samples, encode(&reading)?],
+            )
+            .map_err(storage)?;
+        session.updated_at = now();
+        save(&transaction, &session)?;
+        transaction
+            .execute(
+                "UPDATE performance_sessions SET last_raw=?2 WHERE id=?1",
+                params![id, raw.map(encode).transpose()?],
+            )
+            .map_err(storage)?;
+        transaction.commit().map_err(storage)?;
+        Ok(true)
     }
 }

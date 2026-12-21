@@ -1,0 +1,236 @@
+{
+  "id": "ios-device",
+  "version": "0.1.2",
+  "protocol_version": 4,
+  "args": [],
+  "devices": {
+    "api_version": 3,
+    "platform": "ios",
+    "discover_operation": "discover",
+    "capabilities": [
+      {
+        "id": "packages",
+        "version": 1,
+        "operation": "packages",
+        "scope": "device",
+        "access": "read",
+        "execution_timeout_ms": 30000
+      },
+      {
+        "id": "app.detail",
+        "version": 1,
+        "operation": "app.detail",
+        "scope": "device",
+        "access": "read",
+        "execution_timeout_ms": 30000
+      },
+      {
+        "id": "app.start",
+        "version": 1,
+        "operation": "app.start",
+        "scope": "device",
+        "access": "write",
+        "execution_timeout_ms": 30000
+      },
+      {
+        "id": "screenshot",
+        "version": 1,
+        "operation": "screenshot",
+        "scope": "device",
+        "access": "write",
+        "execution_timeout_ms": 30000
+      }
+    ]
+  },
+  "operations": [
+    {
+      "name": "discover",
+      "title": "发现 iOS USB 设备",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "packages",
+      "title": "列出 iOS 用户应用",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "pattern": "^([0-9a-fA-F]{40}|[0-9a-fA-F]{8}-[0-9a-fA-F]{16})$"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {},
+            "required": []
+          }
+        },
+        "required": [
+          "device_id",
+          "input"
+        ]
+      }
+    },
+    {
+      "name": "app.detail",
+      "title": "查询 iOS 应用详情",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "pattern": "^([0-9a-fA-F]{40}|[0-9a-fA-F]{8}-[0-9a-fA-F]{16})$"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "bundle": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "pattern": "^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)*$"
+              }
+            },
+            "required": [
+              "bundle"
+            ]
+          }
+        },
+        "required": [
+          "device_id",
+          "input"
+        ]
+      }
+    },
+    {
+      "name": "app.start",
+      "title": "启动 iOS 应用",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "pattern": "^([0-9a-fA-F]{40}|[0-9a-fA-F]{8}-[0-9a-fA-F]{16})$"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "bundle": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "pattern": "^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)*$"
+              }
+            },
+            "required": [
+              "bundle"
+            ]
+          }
+        },
+        "required": [
+          "device_id",
+          "input"
+        ]
+      }
+    },
+    {
+      "name": "screenshot",
+      "title": "保存 iOS 截图",
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "pattern": "^([0-9a-fA-F]{40}|[0-9a-fA-F]{8}-[0-9a-fA-F]{16})$"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {},
+            "required": []
+          }
+        },
+        "required": [
+          "device_id",
+          "input"
+        ]
+      }
+    }
+  ],
+  "sessions": {
+    "protocol_version": 5,
+    "output_retention": "bounded_tail",
+    "operations": [{
+      "name": "performance.stream",
+      "title": "采集 iOS 应用性能",
+      "execution": {"api_version": 1, "total_timeout_ms": 3600000},
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["device_id", "application_id", "interval_ms"],
+        "properties": {
+          "device_id": {"type": "string", "pattern": "^([0-9a-fA-F]{40}|[0-9a-fA-F]{8}-[0-9a-fA-F]{16})$"},
+          "application_id": {"type": "string", "minLength": 1, "maxLength": 255, "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*([.][A-Za-z0-9-]+)*$"},
+          "interval_ms": {"type": "integer", "minimum": 50, "maximum": 60000}
+        }
+      }
+    }]
+  },
+  "configuration": {
+    "version": 2,
+    "schema": {
+      "type": "object",
+      "title": "iOS 设备配置",
+      "additionalProperties": false,
+      "properties": {
+        "tools": {
+          "type": "object",
+          "title": "本机工具",
+          "additionalProperties": false,
+          "properties": {
+            "sib": {
+              "type": "string",
+              "title": "Sonic iOS Bridge",
+              "description": "由工具供应绑定，也可指定 sib.exe 的绝对路径。",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "sib"
+          ]
+        },
+        "probe_details": {
+          "type": "boolean",
+          "title": "刷新时读取机型和授权状态",
+          "description": "可能触发设备信任提示。仅在已确认连接的设备上启用。"
+        }
+      },
+      "required": [
+        "tools"
+      ]
+    },
+    "defaults": {
+      "tools": {
+        "sib": "sib"
+      },
+      "probe_details": false
+    },
+    "apply_policy": "next_invocation"
+  },
+  "artifacts": {
+    "input_fields": [],
+    "outputs": true
+  }
+}

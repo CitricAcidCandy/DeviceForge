@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, MoreHorizontal, PackagePlus, RefreshCw, Search, X } from 'lucide-react';
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, EmptyState, Field, JsonResult } from './ui.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './dropdown-menu.tsx';
@@ -94,9 +94,11 @@ export function AppsPage({
   const currentList = list?.key === key ? list.data : null;
   const currentReport = report?.key === key ? report : null;
   const summary = detailSummary(currentReport);
+  const names = useMemo(() => new Map(currentList?.applications?.map((app) => [app.identifier, app.label])), [currentList]);
   const query = filter.trim().toLowerCase();
   const filtered = currentList?.identifiers.filter((identifier) =>
     identifier.toLowerCase().includes(query) ||
+    names.get(identifier)?.toLowerCase().includes(query) ||
     (identifier === currentReport?.identifier && summary?.label.toLowerCase().includes(query)),
   ) ?? [];
   const rows = filtered.slice(0, visible);
@@ -235,7 +237,7 @@ export function AppsPage({
               setFilter(event.target.value);
               setVisible(FIRST_PAGE);
             }}
-            placeholder={summary?.label ? '搜索应用名或包名' : '搜索包名'}
+            placeholder={names.size || summary?.label ? '搜索应用名或包名' : '搜索包名'}
             aria-label="筛选应用标识"
             type="text"
             spellCheck={false}
@@ -311,12 +313,13 @@ export function AppsPage({
               {rows.map((identifier) => {
                 const selected = currentReport?.capability === 'app.detail' && currentReport.identifier === identifier;
                 const metadata = selected ? summary : null;
+                const label = metadata?.label || names.get(identifier);
                 const split = identifier.lastIndexOf('.') + 1;
                 return <li key={identifier} data-selected={selected}
                   className="flex min-w-0 flex-wrap items-center gap-x-1 py-1.5 pl-1 hover:bg-studio-action-soft data-[selected=true]:bg-studio-selected @min-[480px]/apps:gap-x-3">
                   {metadata?.icon && <img className="mr-1 size-8 shrink-0 rounded-lg" alt="" src={metadata.icon} />}
                   <div className="min-w-0 flex-1 [overflow-wrap:anywhere] @min-[480px]/apps:flex @min-[480px]/apps:items-baseline @min-[480px]/apps:gap-3">
-                    {metadata?.label && <strong className="text-sm font-semibold text-studio-black">{metadata.label}</strong>}
+                    {label && label !== identifier && <strong className="text-sm font-semibold text-studio-black">{label}</strong>}
                     <div className="font-mono text-xs leading-5 text-studio-legend" title={identifier}>
                       {identifier.slice(0, split)}<span className="text-[13px] font-semibold text-studio-black">{identifier.slice(split)}</span>
                     </div>
