@@ -77,7 +77,9 @@ function TargetDialog({
   const action = useAction();
   const [duration, setDuration] = useState('60');
   const [interval, setInterval] = useState('1000');
-  const [launchApp, setLaunchApp] = useState(true);
+  const android = devices.selection?.providerId === 'android-device';
+  const identifierLabel = android ? '应用包名' : '应用标识';
+  const [launchApp, setLaunchApp] = useState(android);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState(packageId);
   const [switching, setSwitching] = useState(false);
@@ -118,8 +120,13 @@ function TargetDialog({
     void action.run(async (signal) => {
       const selectedDevice = devices.selected;
       if (!selectedDevice || !reference) throw new Error('尚未选择设备');
+      const device = { provider_id: reference.providerId, generation: reference.generation, local_id: reference.localId };
       if (launchApp) {
         if (!launchGate.capability) throw new Error('当前设备不支持启动应用');
+        // 在启动应用这个有副作用的操作之前确认同一设备具备采集能力。
+        const { data } = await services.performance.capabilities(signal, device);
+        if (signal.aborted) return null;
+        if (data.sourceLabel !== 'plugin.' + device.provider_id) throw new Error('采集来源与设备不符，请刷新设备');
         await executeDeviceTask(
           services,
           'app.start',
@@ -131,7 +138,10 @@ function TargetDialog({
       }
       const result = await services.performance.start(
         {
-          target: { device_id: reference.localId, package: target },
+          target: {
+            device,
+            application_id: target,
+          },
           interval_ms: Number(interval),
           duration_secs: Number(duration),
         },
@@ -145,9 +155,9 @@ function TargetDialog({
     });
   }
   const empty = pending ? '正在读取应用…'
-    : !available ? '设备暂不支持列出应用，可手动填写包名'
-    : error ? '读取失败，请刷新或手动填写包名'
-    : search ? '没有匹配的应用' : '未找到应用，可手动填写包名';
+    : !available ? '设备暂不支持列出应用，可手动填写' + identifierLabel
+    : error ? '读取失败，请刷新或手动填写' + identifierLabel
+    : search ? '没有匹配的应用' : '未找到应用，可手动填写' + identifierLabel;
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
@@ -159,7 +169,7 @@ function TargetDialog({
             </span>
             {archive ? '录制目标' : '性能采集'}
           </DialogTitle>
-          <DialogDescription className="sr-only">选择在线设备，搜索应用或手动填写包名。</DialogDescription>
+          <DialogDescription className="sr-only">选择在线设备，搜索应用或手动填写{identifierLabel}。</DialogDescription>
           {!choosing && <Button aria-label="切换设备" variant="ghost" disabled={busy} onClick={() => setSwitching(true)}
             title={selected.reference.localId}
             className="min-h-9! min-w-0 max-w-full rounded-full bg-studio-action-soft/80 hover:bg-studio-selected @min-[480px]:max-w-[56%]">
@@ -171,7 +181,7 @@ function TargetDialog({
         {choosing ? <DeviceList discovery={discovery} devices={devices} services={services} archive={archive} onChosen={() => setSwitching(false)} /> : <>
         <div className="mx-4 flex shrink-0 items-center gap-2 rounded-[10px] bg-studio-action-soft/75 pr-1 pl-3 text-muted-foreground focus-within:ring-2 focus-within:ring-ring/40 @min-[480px]:mx-6">
           <Search className="size-4 shrink-0" aria-hidden />
-          <Input type="search" aria-label="搜索应用" placeholder="搜索应用名称或包名"
+          <Input type="search" aria-label="搜索应用" placeholder={'搜索名称或' + identifierLabel}
             className="min-w-0 flex-1 border-0 bg-transparent px-0.5 text-foreground shadow-none focus-visible:ring-0"
             value={query} onChange={(event) => setQuery(event.target.value)} />
           {apps.length > 0 && <span className="shrink-0 text-xs tabular-nums @max-[420px]:sr-only">
@@ -212,17 +222,17 @@ function TargetDialog({
             {chosen?.icon ? <img src={chosen.icon} alt="" className="size-8 shrink-0 rounded-lg" />
               : <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-studio-action-soft text-muted-foreground"><Grid2X2 className="size-4" aria-hidden /></span>}
             <div className="min-w-0 flex-1">
-              <label htmlFor={packageInputId} className="sr-only">应用包名</label>
+              <label htmlFor={packageInputId} className="sr-only">{identifierLabel}</label>
               <div className="flex items-center gap-1.5 text-sm font-medium">
                 <span className="truncate">{chosen?.label ?? (target ? '自定义应用' : '选择应用')}</span>
-                <label htmlFor={packageInputId} className="cursor-text text-muted-foreground hover:text-foreground" title="编辑包名"><Pencil className="size-3" aria-hidden /></label>
+                <label htmlFor={packageInputId} className="cursor-text text-muted-foreground hover:text-foreground" title={'编辑' + identifierLabel}><Pencil className="size-3" aria-hidden /></label>
               </div>
               <input id={packageInputId} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={busy}
-                title={target || '应用包名'} placeholder="或在此输入包名" spellCheck={false} autoComplete="off"
+                title={target || identifierLabel} placeholder={'或在此输入' + identifierLabel} spellCheck={false} autoComplete="off"
                 className="block h-5 w-full min-w-0 truncate rounded-sm bg-transparent text-xs text-muted-foreground outline-none placeholder:text-muted-foreground focus:bg-studio-action-soft focus:text-foreground focus:ring-2 focus:ring-ring/40" />
             </div>
           </div>
-          {!archive && <div className="flex shrink-0 items-center gap-2">
+          {!archive && (android || launchGate.capability || launchApp) && <div className="flex shrink-0 items-center gap-2">
             <Checkbox id={launchId} className="size-4 min-h-4!" checked={launchApp} disabled={busy} onCheckedChange={(value) => setLaunchApp(value === true)} />
             <Label htmlFor={launchId} className="min-h-10 cursor-pointer text-[13px]">先启动应用</Label>
           </div>}
@@ -236,7 +246,7 @@ function TargetDialog({
           {!archive && <div className="mr-auto flex w-full flex-wrap items-center gap-x-4 gap-y-2 @min-[560px]:w-auto">
             <CollectionField label="时长" unit="秒" min={1} max={3600} value={duration} onChange={setDuration} disabled={busy} />
             <CollectionField label="间隔" unit="毫秒" min={50} max={60000} value={interval} onChange={setInterval} disabled={busy}
-              title="最短间隔 50 毫秒，实际间隔包含设备读取耗时。画面单独低频采样。" />
+              title="最短间隔 50 毫秒，实际间隔包含设备读取耗时。" />
           </div>}
           <DialogClose asChild><Button variant="ghost" disabled={busy}>取消</Button></DialogClose>
           <Button className="h-10 min-w-32 rounded-lg bg-studio-black px-5 text-white hover:bg-studio-black/90" disabled={!ready || busy} onClick={submit}>

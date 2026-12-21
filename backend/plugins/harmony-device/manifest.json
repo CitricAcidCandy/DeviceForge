@@ -1,6 +1,6 @@
 {
   "id": "harmony-device",
-  "version": "0.1.1",
+  "version": "0.1.7",
   "protocol_version": 4,
   "args": [],
   "artifacts": {"input_fields": [], "input_pointers": ["/input/artifact_id"], "outputs": true},
@@ -9,6 +9,7 @@
     "platform": "harmony",
     "discover_operation": "discover",
     "capabilities": [
+      {"id":"mirror.status","version":1,"operation":"mirror.status","scope":"provider","access":"read","execution_timeout_ms":15000},
       {"id":"input","version":1,"operation":"input","scope":"device","access":"write","execution_timeout_ms":30000},
       {"id":"packages","version":1,"operation":"packages","scope":"device","access":"read","execution_timeout_ms":30000},
       {"id":"connect","version":1,"operation":"connect","scope":"provider","access":"write","execution_timeout_ms":30000},
@@ -23,6 +24,7 @@
     ]
   },
   "operations": [
+    {"name":"mirror.status","title":"检查鸿蒙投屏的 HDC、HOScrcpy SDK、工作目录和 JDK，不连接设备","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"null"},"input":{"type":"object","additionalProperties":false}},"required":["device_id","input"]}},
     {"name":"input","title":"发送Harmony设备输入","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"action":{"oneOf":[{"type":"object","additionalProperties":false,"properties":{"kind":{"const":"tap"},"x":{"type":"integer","minimum":1,"maximum":32767},"y":{"type":"integer","minimum":1,"maximum":32767}},"required":["kind","x","y"]},{"type":"object","additionalProperties":false,"properties":{"kind":{"const":"swipe"},"x1":{"type":"integer","minimum":1,"maximum":32767},"y1":{"type":"integer","minimum":1,"maximum":32767},"x2":{"type":"integer","minimum":1,"maximum":32767},"y2":{"type":"integer","minimum":1,"maximum":32767},"velocity_pps":{"type":"integer","minimum":200,"maximum":40000}},"required":["kind","x1","y1","x2","y2"]},{"type":"object","additionalProperties":false,"properties":{"kind":{"const":"keyevent"},"key_code":{"type":"integer","minimum":1}},"required":["kind","key_code"]},{"type":"object","additionalProperties":false,"properties":{"kind":{"const":"text"},"x":{"type":"integer","minimum":1,"maximum":32767},"y":{"type":"integer","minimum":1,"maximum":32767},"text":{"type":"string","minLength":1,"maxLength":1024},"enter":{"type":"boolean"}},"required":["kind","x","y","text"]}]}},"required":["action"]}},"required":["device_id","input"]}},
     {"name":"discover","title":"发现Harmony设备","input_schema":{"type":"object","additionalProperties":false,"properties":{},"required":[]}},
     {"name":"packages","title":"枚举Harmony应用","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{},"required":[]}},"required":["device_id","input"]}},
@@ -36,6 +38,28 @@
     {"name":"app.reset","title":"重置Harmony应用数据","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"bundle":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+$"}},"required":["bundle"]}},"required":["device_id","input"]}},
     {"name":"screenshot","title":"保存Harmony截图","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{},"required":[]}},"required":["device_id","input"]}}
   ],
+  "sessions": {
+    "protocol_version": 5,
+    "output_retention": "bounded_tail",
+    "operations": [{
+      "name": "mirror", "title": "HOScrcpy 实时投屏",
+      "execution": {"api_version":1,"total_timeout_ms":3600000},
+      "input_schema": {"type":"object","additionalProperties":false,"required":["device_id"],
+        "properties":{"device_id":{"type":"string","minLength":1,"maxLength":200}}}
+    }, {
+      "name": "performance.stream", "title": "采集鸿蒙应用性能",
+      "execution": {"api_version":1,"total_timeout_ms":3600000},
+      "input_schema": {
+        "type":"object", "additionalProperties":false,
+        "required":["device_id","application_id","interval_ms"],
+        "properties":{
+          "device_id":{"type":"string","minLength":1,"maxLength":200},
+          "application_id":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*([.][A-Za-z][A-Za-z0-9_]*)+$"},
+          "interval_ms":{"type":"integer","minimum":50,"maximum":60000}
+        }
+      }
+    }]
+  },
   "configuration": {
     "version": 1,
     "schema": {
@@ -56,6 +80,11 @@
           "title": "本机工具",
           "additionalProperties": false,
           "properties": {
+            "hoscrcpy_jar": {
+              "type": ["string", "null"], "title": "HOScrcpy SDK JAR",
+              "description": "可选。填写 hosScrcpy-1.0.18-beta.jar 的绝对路径。投屏需要 JDK 11 或更高版本。",
+              "minLength": 1, "maxLength": 4096
+            },
             "hdc": {
               "type": [
                 "string",

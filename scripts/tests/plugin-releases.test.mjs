@@ -101,11 +101,11 @@ async function fixture(root) {
   };
   return { source, inputs, options };
 }
-test('十八份官方发布声明均有明确依赖分类，源码空变体不会当作成品', async () => {
+test('官方发布声明均有明确依赖分类，源码空变体不会当作成品', async () => {
   const root = fileURLToPath(new URL('../../', import.meta.url)),
     report = await officialSources(root);
-  assert.equal(report.official_count, 18);
-  assert.equal(report.declarations_valid, 18);
+  assert.equal(report.official_count, 19);
+  assert.equal(report.declarations_valid, 19);
   assert.ok(report.reports.every((item) => !item.complete));
   const source = JSON.parse(await readFile(join(root, 'backend/plugins/mirroring/release.json')));
   assert.throws(() => validateRelease(source), /归档变体/);
@@ -650,6 +650,8 @@ async function officialInputFixture(root) {
       await readFile(join(repository, 'backend/plugins', directory, 'release.json')),
     );
     source.format_version = 1;
+    // 第一版夹具的模拟归档统一为 0.1.0，与各插件当前发行版本无关。
+    source.components[0].version = '0.1.0';
     delete source.dependencies;
     source.tools = officialDependencies[directory].tools.map((tool) => ({
       ...tool,
@@ -671,11 +673,12 @@ async function officialInputFixture(root) {
   };
 }
 
-test('十八份输入绑定冻结组件摘要并明确可选缺项，不执行组件', async () =>
+test('官方输入绑定冻结组件摘要并明确可选缺项，不执行组件', async () =>
   temporary(async (root) => {
     const options = await officialInputFixture(root);
     const result = await prepareOfficialInputs(options);
-    assert.equal(result.components, 18);
+    assert.equal(result.components, options.native.length);
+    await access(join(options.destination, 'ios-device.json'));
     const ai = JSON.parse(await readFile(join(options.destination, 'ai-sdk.json')));
     assert.match(ai.components['ai-sdk'].sha256, /^[a-f0-9]{64}$/);
     assert.equal(ai.components['ai-sdk'].version, '0.1.0');
@@ -700,14 +703,14 @@ test('官方冻结输入接受源码范围并锁定归档版本，拒绝工具�
       );
       source.components[0].version = '^0.1.0';
       for (const tool of source.tools)
-        if (options.tools[tool.id] && options.tools[tool.id].version !== '5.0.0.71')
+        if (options.tools[tool.id] && sourceVersion(`>=${options.tools[tool.id].version}`))
           tool.version = `>=${options.tools[tool.id].version}`;
       const destination = join(developmentRoot, 'backend/plugins', directory);
       await mkdir(destination, { recursive: true });
       await writeFile(join(destination, 'release.json'), jsonBytes(source));
     }
     const result = await prepareOfficialInputs({ ...options, root: developmentRoot });
-    assert.equal(result.components, 18);
+    assert.equal(result.components, options.native.length);
     const input = JSON.parse(await readFile(join(options.destination, 'android-device.json')));
     assert.equal(input.components['android-device'].version, '0.1.0');
     assert.equal(input.tools.adb.version, '36.0.0');
@@ -735,7 +738,7 @@ test('官方输入按选择排除插件，不要求被排除组件的冻结产�
       jsonBytes(options.native.filter((item) => selected.includes(item.id))),
     );
     const result = await prepareOfficialInputs({ ...options, selected });
-    assert.equal(result.components, 16);
+    assert.equal(result.components, selected.length);
     await assert.rejects(access(join(options.destination, 'ai-assistant.json')), {
       code: 'ENOENT',
     });

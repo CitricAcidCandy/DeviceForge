@@ -115,7 +115,7 @@ test('配置声明要求可携带的公开模板，拒绝路径穿越和不完�
   });
 });
 
-test('18 个工作区插件声明均通过便携清单、模板复制和安装入口映射保持', async () => {
+test('工作区插件声明均通过便携清单、模板复制和安装入口映射保持', async () => {
   const ids = [
     'ai-assistant',
     'ai-sdk',
@@ -128,6 +128,7 @@ test('18 个工作区插件声明均通过便携清单、模板复制和安装�
     'echo',
     'frida',
     'harmony-device',
+    'ios-device',
     'marketplace',
     'mirroring',
     'msgpack',

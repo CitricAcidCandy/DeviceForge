@@ -1,6 +1,5 @@
 import type { Dispose } from '../../plugin-sdk/index.ts';
 import type { ProductPlatformServices } from '../product/platform-services.ts';
-import { createDeviceViewsBridge } from '../product/device-views.tsx';
 import { createLegacyCompositionAdapter } from './legacy-adapters.ts';
 import { startShellSelection } from './shell-selection.ts';
 
@@ -35,11 +34,6 @@ export function startWorkspace(options: WorkspaceStartupOptions): Dispose {
       if (!combined.aborted) options.report(label, error);
     });
   }
-  launch('设备画面适配暂未启动', async () => {
-    const plugin = createDeviceViewsBridge(services);
-    runtime.bundledPlugins.register({ id: plugin.id, trusted: true, plugin });
-    await runtime.webPlugins.load(plugin.id);
-  });
   launch('兼容扩展适配暂未启动', async () => {
     const plugin = createLegacyCompositionAdapter(runtime.extensions);
     runtime.bundledPlugins.register({ id: plugin.id, trusted: true, plugin });

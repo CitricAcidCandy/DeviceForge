@@ -6,7 +6,7 @@
     "../plugins/tasks/src/footer.tsx",
     "../plugins/devices/src/page-metadata.ts",
     "../plugins/device-apps/src/index.ts",
-    "../src/app/product/device-views.tsx",
+    "../plugins/device-views/src/index.ts",
     "./workspace-page-updates.test.ts",
     "./task-drawer-view.test.ts",
     "./task-drawer-core.test.ts",

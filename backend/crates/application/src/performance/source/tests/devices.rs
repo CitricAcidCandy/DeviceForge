@@ -60,9 +60,15 @@ impl std::task::Wake for BarrierReleaseProbe {
 }
 
 #[derive(Default)]
-struct DeviceSource(Source);
+struct DeviceSource(
+    Source,
+    Option<Arc<dyn apk_domain::interactive::SessionProvider>>,
+);
 #[async_trait]
 impl Executor for DeviceSource {
+    fn session_provider(&self) -> Option<Arc<dyn apk_domain::interactive::SessionProvider>> {
+        self.1.clone()
+    }
     fn operations(&self) -> Vec<Operation> {
         vec![
             Operation {
@@ -99,6 +105,9 @@ impl Executor for DeviceSource {
         })
     }
     fn performance_source(&self) -> Option<PerformanceSourceDefinition> {
+        if self.1.is_some() {
+            return None;
+        }
         Some(PerformanceSourceDefinition {
             api_version: 2,
             operation: "plugin.source.sample".into(),
@@ -137,8 +146,13 @@ impl Executor for DeviceSource {
 }
 
 fn fixture() -> (Arc<Application>, Arc<DeviceSource>, SourceAccess) {
+    fixture_with(None)
+}
+fn fixture_with(
+    stream: Option<Arc<dyn apk_domain::interactive::SessionProvider>>,
+) -> (Arc<Application>, Arc<DeviceSource>, SourceAccess) {
     let application = app();
-    let executor = Arc::new(DeviceSource::default());
+    let executor = Arc::new(DeviceSource(Source::default(), stream));
     application
         .registry
         .publish(
@@ -184,6 +198,8 @@ fn observe(application: &Application, state: DeviceState, version: u32, availabl
         )
         .unwrap();
 }
+
+mod routing;
 
 #[tokio::test]
 async fn device_source_requires_current_online_device_and_exact_available_capability() {

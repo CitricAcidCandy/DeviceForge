@@ -4,8 +4,11 @@ mod control;
 mod discovery;
 mod error;
 mod input;
+mod live;
+pub use live::serve;
 mod network;
 mod operations;
+mod performance;
 mod rules;
 mod screenshot;
 mod session;
@@ -30,6 +33,9 @@ pub async fn execute(request: Request, context: InvocationContext) -> Execution 
         && let Err(error) = screenshot::validate_context(&request)
     {
         return Execution::complete(Err(error.to_string()));
+    }
+    if matches!(input, operations::Input::MirrorStatus) {
+        return live::status(&context).await;
     }
     let config = match config::Config::read(&context).await {
         Ok(config) => config,

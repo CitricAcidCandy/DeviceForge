@@ -1,0 +1,79 @@
+{
+  "format_version": 2,
+  "host_api_version": 2,
+  "id": "ios-device",
+  "version": "0.1.2",
+  "name": "iOS 设备",
+  "description": "通过 Sonic iOS Bridge 发现 USB 设备，读取应用名称和版本、启动应用、保存截图，并采集运行中应用的 CPU、内存及设备帧率。需要本机 Apple USB 服务、设备信任和兼容的开发者服务。",
+  "components": [
+    {
+      "id": "ios-device",
+      "kind": "server",
+      "version": "0.1.2",
+      "variants": []
+    }
+  ],
+  "tools": [],
+  "dependencies": {
+    "format_version": 1,
+    "dependencies": [
+      {
+        "id": "sib",
+        "entries": [
+          "sib"
+        ],
+        "discovery": [
+          {
+            "kind": "environment",
+            "value": "SIB_PATH",
+            "entries": {
+              "sib": "."
+            }
+          },
+          {
+            "kind": "path",
+            "value": "sib.exe",
+            "entries": {
+              "sib": "."
+            }
+          },
+          {
+            "kind": "path",
+            "value": "sib",
+            "entries": {
+              "sib": "."
+            }
+          },
+          {
+            "kind": "user_directory",
+            "value": "tools/sib",
+            "entries": {
+              "sib": "sib.exe"
+            }
+          }
+        ],
+        "name": "Sonic iOS Bridge",
+        "probe": {
+          "entry": "sib",
+          "args": [
+            "version"
+          ],
+          "pattern": "([0-9]+\\.[0-9]+\\.[0-9]+(?:\\.[0-9]+)?)",
+          "timeout_ms": 3000
+        },
+        "version_requirement": "=1.3.20",
+        "required": true,
+        "requires": [],
+        "sources": [],
+        "bindings": [
+          {
+            "component_id": "ios-device",
+            "config_pointer": "/tools/sib",
+            "entry": "sib"
+          }
+        ]
+      }
+    ]
+  },
+  "requirements": []
+}

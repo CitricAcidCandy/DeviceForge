@@ -148,8 +148,16 @@ export const officialDependencies = {
   },
   'harmony-device': {
     description:
-      '提供鸿蒙设备发现与连接、应用安装和管理、截图及输入。完整发布包自动准备并绑定 HDC；用户选择目标设备并配置传输限额等业务选项，实际能力取决于设备与授权状态。',
-    tools: [tool('hdc', '/tools/hdc', 'hdc', true, '5.0.0.71')],
+      '通过本机发现、共享复用或随包资源自动准备并绑定 HDC，提供鸿蒙设备发现与连接、应用管理、截图及输入。配合性能插件可采集应用 CPU 和 PSS 内存，需设备支持 HiDumper 并授权调试。',
+    tools: [
+      tool('hdc', '/tools/hdc', 'hdc', true, '3.1.0b'),
+      tool('jdk', '/tools/java', 'java', false),
+      tool('hoscrcpy', '/tools/hoscrcpy_jar', 'jar', false, '1.0.18-beta'),
+    ],
+    requirements: [],
+  },
+  'ios-device': {
+    tools: [tool('sib', '/tools/sib', 'sib', true, '1.3.20')],
     requirements: [],
   },
   marketplace: {

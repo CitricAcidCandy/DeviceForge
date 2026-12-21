@@ -69,6 +69,9 @@ function AppIcon({ app }: { app: Application }) {
 }
 
 const listLifetime = 5 * 60_000;
+type LauncherCache = { list: AppList; loadedAt: number; key: string };
+// 每个宿主只保留最近一个设备的列表，跨工作区切页复用，不写入浏览器持久存储。
+const lastLists = new WeakMap<ProductServices, LauncherCache>();
 const samplingKey = 'deviceforge.studio.sampleOnLaunch';
 const settingsKey = `${samplingKey}.settings`;
 const intervals = [1, 2, 3, 5, 10, 30, 60];
@@ -87,7 +90,11 @@ function readSampling(): LaunchSampling {
 // 外层由设备引用（含提供者代次）确定生命周期，关闭抽屉只卸载交互面板。
 export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean }) {
   const { services, target, listing } = props;
-  const [cache, setCache] = useState<{ list: AppList; loadedAt: number } | null>(null);
+  const key = JSON.stringify(target);
+  const [cache, setCache] = useState<LauncherCache | null>(() => {
+    const saved = lastLists.get(services);
+    return target && saved?.key === key && Date.now() - saved.loadedAt < listLifetime ? saved : null;
+  });
   const { run, pending, error, cancel } = useAction();
   const installation = useAction();
   const [installed, setInstalled] = useState(0);
@@ -166,21 +173,29 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
       const result = await executeDeviceTask(services, 'packages', request, signal, decodeAppList);
       if (signal.aborted) return;
       if (result.data.unrecognized.length) throw new Error('无法识别设备返回的应用列表');
-      setCache({ list: result.data, loadedAt: Date.now() });
+      const next = { list: result.data, loadedAt: Date.now(), key };
+      lastLists.set(services, next);
+      setCache(next);
     }, { quiet: true, errorFeedback: 'inline' });
   }
 
   const loadIfNeeded = useEffectEvent(() => {
-    if (!cache || Date.now() - cache.loadedAt >= listLifetime) refresh(rich);
+    if (!cache || Date.now() - cache.loadedAt >= listLifetime || (rich && !cache.list.applications)) refresh(rich);
   });
   const operation = listing.capability?.operation;
   useEffect(() => {
-    if (open && operation) loadIfNeeded();
+    if (!operation) return;
+    if (open) { loadIfNeeded(); return; }
+    // 选机稳定后预取一次，快速切机取消定时器，提前打开抽屉则立即读取。
+    if (!rich || cache || error || pending) return;
+    const timer = window.setTimeout(loadIfNeeded, 350);
+    return () => window.clearTimeout(timer);
   }, [open, operation, rich, installed]);
 
   function removeApp(identifier: string) {
     // 卸载前发起的后台刷新可能仍带有旧图标。
     cancel();
+    lastLists.delete(services);
     setCache((current) => current && {
       ...current,
       list: {
@@ -211,6 +226,7 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
       if (signal.aborted) return;
       setStep('');
       cancel();
+      lastLists.delete(services);
       setCache(null);
       setInstalled((value) => value + 1);
     }, { quiet: true });

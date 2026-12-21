@@ -1,9 +1,7 @@
-import { createRoot } from 'react-dom/client';
-import { getInstanceByDom } from 'echarts/core';
-import { createProductServices } from '../src/app/product/services.ts';
-import type { ProductServices } from '../src/app/product/services.ts';
-import { PerformancePage } from '../src/pages/performance/index.tsx';
-import { MessageProvider } from '../src/components/Message/index.tsx';
+import { createProductPlatformServices } from '../src/app/product/platform-services.ts';
+import { installPublicUi } from '../src/app/public-ui.ts';
+import { hostUi, type Dispose } from '../src/plugin-sdk/index.ts';
+import { createPerformanceServices } from '@deviceforge/performance/services';
 import '../src/app/styles.css';
 
 type Fields = Record<string, unknown>;
@@ -21,9 +19,11 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const packageId = 'com.ChillyRoom.DungeonShooter';
 const allowedOperations = new Set([
   'start', 'inspect', 'samples', 'pause', 'resume', 'stop',
-].map((action) => `android.performance.${action}`));
-let services: ProductServices | null = null;
-let root: ReturnType<typeof createRoot> | null = null;
+].map((action) => `performance.${action}`));
+let platform: ReturnType<typeof createProductPlatformServices> | null = null;
+let services: ReturnType<typeof createPerformanceServices> | null = null;
+let releaseView: Dispose | null = null;
+let releaseUi: Dispose | null = null;
 let container: HTMLElement | null = null;
 let ownedSession: string | null = null;
 let startJob: string | null = null;
@@ -35,7 +35,7 @@ const blocked: string[] = [];
 const errors: string[] = [];
 const ownedJobs = new Set<string>();
 
-function requireServices(): ProductServices {
+function requireServices() {
   if (!services) throw new Error('验收页面尚未挂载');
   return services;
 }
@@ -74,8 +74,12 @@ function fill(dialog: HTMLElement, text: string, value: string): void {
 function checked(element: HTMLElement): boolean {
   return element instanceof HTMLInputElement ? element.checked : element.getAttribute('aria-checked') === 'true';
 }
+function checkbox(name: string) {
+  const label = [...document.querySelectorAll('label')].find((item) => item.textContent?.trim() === name);
+  return label?.htmlFor ? document.getElementById(label.htmlFor) : null;
+}
 async function toggle(id: string, value: boolean): Promise<void> {
-  const element = document.getElementById(id);
+  const element = checkbox(id);
   check(element instanceof HTMLElement && visible(element), `未找到复选框：${id}`);
   check(!element.hasAttribute('disabled') && element.getAttribute('aria-disabled') !== 'true', `复选框不可用：${id}`);
   if (checked(element) !== value) element.click();
@@ -93,12 +97,15 @@ function auditedTransport(base: URL): typeof fetch {
       const body: unknown = await request.clone().json().catch(() => null);
       if (url.pathname === '/api/v2/jobs' && isRecord(body) && typeof body['operation'] === 'string') {
         action = body['operation'];
-        allowed = allowedOperations.has(action) && (!closing || action === 'android.performance.stop');
-        if (action === 'android.performance.start') {
+        allowed = allowedOperations.has(action) && (!closing || action === 'performance.stop');
+        if (action === 'performance.start') {
           const payload: unknown = body['input'];
           const target: unknown = isRecord(payload) ? payload['target'] : null;
+          const device = isRecord(target) ? target['device'] : null;
           allowed = allowed && !startAttempted && isRecord(payload) && isRecord(target) &&
-            target['device_id'] === selectedDevice?.localId && target['package'] === packageId &&
+            selectedDevice !== null && isRecord(device) && device['provider_id'] === selectedDevice.providerId &&
+            device['generation'] === selectedDevice.generation && device['local_id'] === selectedDevice.localId &&
+            target['application_id'] === packageId &&
             payload['duration_secs'] === 45 && payload['interval_ms'] === 1000;
           if (allowed) startAttempted = true;
         }
@@ -129,7 +136,7 @@ function auditedTransport(base: URL): typeof fetch {
       const envelope: unknown = await response.clone().json().catch(() => null);
       if (isRecord(envelope) && isRecord(envelope['data']) && typeof envelope['data']['id'] === 'string') {
         ownedJobs.add(envelope['data']['id']);
-        if (action === 'android.performance.start') startJob = envelope['data']['id'];
+        if (action === 'performance.start') startJob = envelope['data']['id'];
       }
     }
     return response;
@@ -137,7 +144,7 @@ function auditedTransport(base: URL): typeof fetch {
 }
 
 export async function mount(baseUrl: string) {
-  check(!services, '不能重复挂载验收实例');
+  check(!platform, '不能重复挂载验收实例');
   const base = new URL(baseUrl);
   check(['http:', 'https:'].includes(base.protocol) && !base.username && !base.password && !base.search && !base.hash,
     '后端地址必须是不含凭据、查询或片段的 HTTP 地址');
@@ -146,28 +153,38 @@ export async function mount(baseUrl: string) {
   const panel = document.createElement('div');
   panel.hidden = true;
   container.append(panel);
-  services = createProductServices({ baseUrl: base.href, transport: auditedTransport(base), panelTarget: () => panel });
+  platform = createProductPlatformServices({ baseUrl: base.href, transport: auditedTransport(base), panelTarget: () => panel });
+  const { runtime } = platform;
   const signal = AbortSignal.timeout(15000);
-  await services.runtime.operations.refresh(signal);
-  await services.runtime.devices.refreshProviders(signal);
-  await services.runtime.devices.refreshDirectories(signal);
-  check(!closing && services, '公开目录返回时页面已进入释放，禁止重新挂载');
-  const devices = services.runtime.devices.snapshot();
+  await runtime.devices.refreshProviders(signal);
+  await runtime.devices.refreshDirectories(signal);
+  check(!closing && platform, '公开目录返回时页面已进入释放，禁止重新挂载');
+  const devices = runtime.devices.snapshot();
   const candidates = devices.directories.flatMap((directory) => directory.devices)
-    .filter((device) => device.model === 'SM_G991U' && device.state === 'online');
+    .filter((device) => device.reference.providerId === 'android-device' && device.model === 'SM_G991U' && device.state === 'online');
   check(candidates.length === 1 && candidates[0], '公开目录必须已有且仅有一台在线 SM_G991U；不会自动发现或连接');
   selectedDevice = candidates[0].reference;
-  services.runtime.devices.select(selectedDevice);
-  root = createRoot(container);
-  root.render(
-    <MessageProvider controller={services.messages}>
-      <main className="product-app flex h-dvh min-h-[640px] flex-col overflow-auto bg-[color:var(--background)] p-4 text-[color:var(--text-strong)]">
-        <PerformancePage services={services} />
-      </main>
-    </MessageProvider>,
-  );
+  runtime.devices.select(selectedDevice);
+  // 手填目标，禁止弹窗自动列出设备应用。保留真实操作目录中的其它能力。
+  const lists = new Set(devices.providers.flatMap(({ definition }) =>
+    definition.capabilities.filter(({ id }) => id === 'packages').map(({ operation }) => operation)));
+  services = createPerformanceServices({ ...runtime.host, async listOperations(signal) {
+    const result = await runtime.host.listOperations(signal);
+    return { ...result, data: result.data.filter(({ id }) => !lists.has(id)) };
+  } });
+  releaseUi = installPublicUi();
+  const { PerformancePage } = await import('@deviceforge/performance/view');
+  check(!closing && container && services, '页面已进入释放');
+  const main = document.createElement('main');
+  main.className = 'product-app h-dvh min-h-[640px] overflow-auto bg-background p-4 text-foreground';
+  main.dataset.deviceforgePlugin = 'deviceforge_performance';
+  main.dataset.deviceforgeGeneration = '1';
+  main.dataset.deviceforgeExtension = 'performance.acceptance';
+  container.append(main);
+  releaseView = hostUi().mountReact(main, <PerformancePage services={services} />);
   await until(() => document.querySelector('[data-product-page="performance"]') !== null, '生产性能页');
-  return { device: candidates[0], operations: services.runtime.operations.snapshot().result?.data.map((item) => item.id) ?? [] };
+  await until(() => !!services?.operations.snapshot().result, '操作目录');
+  return { device: candidates[0], operations: services.operations.snapshot().result?.data.map((item) => item.id) ?? [] };
 }
 
 export async function begin() {
@@ -182,18 +199,16 @@ export async function begin() {
   fill(dialog, '时长（秒）', '45');
   await wait(0);
   fill(dialog, '间隔（毫秒）', '1000');
-  await toggle('collect-launch', false);
-  const frames = document.getElementById('performance-live-frames');
-  check(frames && !checked(frames), '采样画面必须默认关闭');
+  await toggle('先启动应用', false);
   button('开始采集', dialog).click();
   await until(() => {
-    const error = current.messages.snapshot().find((message) => message.level === 'error');
+    const error = platform?.messages.snapshot().find((message) => message.level === 'error');
     if (error) throw new Error(`${error.title}${error.logId ? `；日志 ID ${error.logId}` : ''}`);
-    const session = current.runtime.performance.snapshot().session;
+    const session = current.performance.snapshot().session;
     if (session) ownedSession = session.id;
     return session?.state === 'running';
   }, 'DOM 开始采集', 15000);
-  const session = current.runtime.performance.snapshot().session;
+  const session = current.performance.snapshot().session;
   check(session?.request.target.package === packageId && session.request.duration_secs === 45 &&
     session.request.interval_ms === 1000 && session.request.target.device_id === selectedDevice?.localId,
   '实际会话参数不符合 DOM 输入');
@@ -201,47 +216,49 @@ export async function begin() {
   check(source && selectedDevice && source.generation === selectedDevice.generation &&
     source.provider_id === selectedDevice.providerId &&
     source.local_id === selectedDevice.localId, '真实会话来源与选中设备不符');
+  await until(() => !!checkbox('采样画面'), '采样画面开关');
+  const frames = checkbox('采样画面');
+  check(frames && !checked(frames), '采样画面必须默认关闭');
   return { id: ownedSession, request: session.request, source: session.source };
 }
 
 export async function enableFrames() {
-  await toggle('performance-live-frames', true);
+  await toggle('采样画面', true);
 }
 
-function chartPoints(value: unknown): readonly (number | null)[] {
-  if (!Array.isArray(value)) return [];
-  return value.map((item: unknown) => {
-    const point: unknown = isRecord(item) ? item['value'] : item;
-    const y: unknown = Array.isArray(point) ? point[1] : point;
-    return typeof y === 'number' && Number.isFinite(y) ? y : null;
-  });
-}
-function chartObservation(label: string) {
-  const host = document.querySelector(`[aria-label="${label}"]`);
-  if (!(host instanceof HTMLElement)) return null;
-  const chart = getInstanceByDom(host);
-  const canvas = host.querySelector('canvas');
-  if (!chart || !(canvas instanceof HTMLCanvasElement)) return null;
-  const box = canvas.getBoundingClientRect();
-  const option: unknown = chart.getOption();
-  check(isRecord(option), 'ECharts 实际选项不是对象');
-  const series: unknown = option['series'];
-  const axes: unknown = option['yAxis'];
-  return {
-    label, width: box.width, height: box.height, canvasWidth: canvas.width, canvasHeight: canvas.height,
-    series: Array.isArray(series) ? series.filter(isRecord).map((item) => ({
-      id: typeof item['id'] === 'string' ? item['id'] : '', data: chartPoints(item['data']),
-    })) : [],
-    axes: Array.isArray(axes) ? axes.filter(isRecord).map((axis) => ({
-      min: typeof axis['min'] === 'number' ? axis['min'] : null,
-      max: typeof axis['max'] === 'number' ? axis['max'] : null,
-    })) : [],
-  };
+// 从真实 SVG 的路径逐点核对时间和纵坐标。React 尚未绘制到最新一页时等待下一次观测。
+function chartObservation(metric: string, readings: readonly { capturedAt: number }[], series: {
+  id: string; data: (number | null)[];
+}[]) {
+  const svg = document.querySelector('[data-metric="' + metric + '"] svg[data-floor]');
+  if (!(svg instanceof SVGSVGElement)) return null;
+  const box = svg.getBoundingClientRect();
+  const min = Number(svg.dataset.floor), max = Number(svg.dataset.ceiling);
+  if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) return null;
+  const paths = svg.querySelectorAll('path[stroke]');
+  const start = readings[0]?.capturedAt ?? 0;
+  const span = (readings.at(-1)?.capturedAt ?? start) - start;
+  if (paths.length !== series.length) return null;
+  for (const [index, line] of series.entries()) {
+    const path = paths[index]?.getAttribute('d') ?? '';
+    const points = [...path.matchAll(/[ML]([^ ]+) ([^ ]+)/g)];
+    let cursor = 0;
+    for (const [i, value] of line.data.entries()) {
+      if (value === null) continue;
+      const point = points[cursor++], reading = readings[i];
+      if (!point || !reading) return null;
+      const x = span > 0 ? (reading.capturedAt - start) / span * 1000 : 0;
+      const y = (1 - (value - min) / (max - min)) * 100;
+      if (Number(point[1]) !== x || Number(point[2]) !== y || y < 0 || y > 100) return null;
+    }
+    if (cursor !== points.length) return null;
+  }
+  return { label: metric + '曲线', width: box.width, height: box.height, series, axes: [{ min, max }] };
 }
 
 export async function observe() {
   const current = requireServices();
-  const snapshot = current.runtime.performance.snapshot();
+  const snapshot = current.performance.snapshot();
   const framed: { sequence: number; capturedAt: number; deltaMs: number; title: string; width: number; height: number }[] = [];
   const imageFailures: string[] = [];
   for (const image of document.querySelectorAll('[aria-label="采样画面"] img')) {
@@ -269,11 +286,18 @@ export async function observe() {
       imageFailures.push(error instanceof Error ? error.message : '画面解码失败');
     }
   }
-  const charts = ['帧率曲线', '性能数据三轨曲线'].map(chartObservation);
   const readings = snapshot.readings.map((reading) => ({
     sequence: reading.sequence, capturedAt: reading.captured_at, fps: reading.fps ?? null,
     cpu: reading.cpu_share_percent ?? null, pssKib: reading.pss_kib ?? null, rssKib: reading.rss_kib ?? null,
   }));
+  const charts = [
+    chartObservation('帧率', readings, [{ id: 'fps', data: readings.map((item) => item.fps) }]),
+    chartObservation('CPU', readings, [{ id: 'cpu', data: readings.map((item) => item.cpu) }]),
+    chartObservation('内存', readings, [
+      { id: 'pss', data: readings.map((item) => item.pssKib) },
+      { id: 'rss', data: readings.map((item) => item.rssKib) },
+    ]),
+  ];
   return {
     at: new Date().toISOString(), session: snapshot.session, readings, count: readings.length,
     pending: snapshot.pending, nextAfter: snapshot.nextAfter, needsReconcile: snapshot.needsReconcile,
@@ -287,12 +311,12 @@ export async function observe() {
 
 export async function control(action: 'pause' | 'resume' | 'stop') {
   const current = requireServices();
-  check(ownedSession && current.runtime.performance.snapshot().selection === ownedSession, '只能控制本轮创建的会话');
+  check(ownedSession && current.performance.snapshot().selection === ownedSession, '只能控制本轮创建的会话');
   const labels = { pause: '暂停', resume: '继续', stop: '终止' };
   const states = { pause: 'paused', resume: 'running', stop: 'stopped' };
   button(labels[action]).click();
   await until(() => {
-    const snapshot = current.runtime.performance.snapshot();
+    const snapshot = current.performance.snapshot();
     return snapshot.session?.state === states[action] && !snapshot.pending;
   }, `DOM ${labels[action]}`);
   return observe();
@@ -303,20 +327,20 @@ export async function readState() {
   let after = requests.length;
   button('重查状态').click();
   await wait(0);
-  await until(() => !current.runtime.performance.snapshot().pending && requests.slice(after).some((request) =>
-    request.action === 'android.performance.inspect' && request.status !== null && request.status < 300), '重查会话状态');
-  check(current.runtime.performance.snapshot().error === null, '重查状态未被模型成功消费');
+  await until(() => !current.performance.snapshot().pending && requests.slice(after).some((request) =>
+    request.action === 'performance.inspect' && request.status !== null && request.status < 300), '重查会话状态');
+  check(current.performance.snapshot().error === null, '重查状态未被模型成功消费');
   after = requests.length;
   button('追加样本').click();
   await wait(0);
-  await until(() => !current.runtime.performance.snapshot().pending && requests.slice(after).some((request) =>
-    request.action === 'android.performance.samples' && request.status !== null && request.status < 300), '读取实际样本页');
-  check(current.runtime.performance.snapshot().error === null, '样本页未被模型成功消费');
+  await until(() => !current.performance.snapshot().pending && requests.slice(after).some((request) =>
+    request.action === 'performance.samples' && request.status !== null && request.status < 300), '读取实际样本页');
+  check(current.performance.snapshot().error === null, '样本页未被模型成功消费');
   return observe();
 }
 
 export async function readTerminal() {
-  const snapshot = requireServices().runtime.performance.snapshot();
+  const snapshot = requireServices().performance.snapshot();
   check(snapshot.session?.id === ownedSession && snapshot.session.state === 'stopped', '尚未消费本轮停止终态');
   return readState();
 }
@@ -333,21 +357,21 @@ export async function dispose() {
   const current = services;
   const cleanup: { stopped: boolean; disposed: boolean; errors: string[] } = { stopped: false, disposed: false, errors: [] };
   try {
-    const frames = document.getElementById('performance-live-frames');
+    const frames = checkbox('采样画面');
     if (frames && checked(frames) && !frames.hasAttribute('disabled') && frames.getAttribute('aria-disabled') !== 'true') {
-      try { await toggle('performance-live-frames', false); }
+      try { await toggle('采样画面', false); }
       catch (error) { cleanup.errors.push(error instanceof Error ? error.message : '关闭画面开关失败'); }
     }
     if (current && startJob && !ownedSession) {
       // 开始操作可能已在服务器成功、但页面还没选择；查回本轮作业，不能把关页当成停止采集。
-      let result = await current.runtime.tasks.get(startJob, AbortSignal.timeout(3000));
+      let result = await current.context.getJob(startJob, AbortSignal.timeout(3000));
       if (['queued', 'running'].includes(result.data.status))
-        result = await current.runtime.tasks.cancel(startJob, AbortSignal.timeout(3000));
+        result = await current.context.cancelJob(startJob, AbortSignal.timeout(3000));
       if (result.data.status === 'succeeded') {
         const value: unknown = result.data.result;
         if (isRecord(value) && typeof value['id'] === 'string' && value['state'] === 'running') {
           ownedSession = value['id'];
-          const stopped = await current.runtime.performance.stop(ownedSession, AbortSignal.timeout(3000));
+          const stopped = await current.performance.stop(ownedSession, AbortSignal.timeout(3000));
           check(stopped.data.state === 'stopped', '未消费到异常开始会话的停止终态');
         } else cleanup.errors.push('开始作业成功但会话归属尚未核对，不能确认采集回收');
       } else if (!['cancelled', 'failed'].includes(result.data.status))
@@ -355,26 +379,30 @@ export async function dispose() {
     }
     if (startAttempted && !startJob && !ownedSession)
       cleanup.errors.push('开始请求没有返回作业归属，不能确认服务器采集是否已创建');
-    const session = current?.runtime.performance.snapshot().session;
+    const session = current?.performance.snapshot().session;
     if (session && ownedSession === session.id && ['running', 'paused'].includes(session.state)) {
       // 异常收尾优先走页面；只有 DOM 已损坏才用私有实例停止本轮会话，不启动或重启游戏。
       try { await control('stop'); }
       catch {
-        await current?.runtime.performance.stop(session.id, AbortSignal.timeout(5000));
+        await current?.performance.stop(session.id, AbortSignal.timeout(5000));
       }
     }
-    cleanup.stopped = (!session && cleanup.errors.length === 0) || current?.runtime.performance.snapshot().session?.state === 'stopped' ||
-      current?.runtime.performance.snapshot().session?.state === 'completed';
+    cleanup.stopped = (!session && cleanup.errors.length === 0) || current?.performance.snapshot().session?.state === 'stopped' ||
+      current?.performance.snapshot().session?.state === 'completed';
   } catch (error) {
     cleanup.errors.push(error instanceof Error ? error.message : '停止采集失败');
   } finally {
-    try { root?.unmount(); }
+    try { await releaseView?.(); }
     catch (error) { cleanup.errors.push(error instanceof Error ? error.message : '页面卸载失败'); }
-    root = null;
+    releaseView = null;
     window.removeEventListener('error', pageError);
     window.removeEventListener('unhandledrejection', rejection);
     try {
-      await current?.dispose();
+      current?.dispose();
+      await releaseUi?.();
+      releaseUi = null;
+      await platform?.dispose();
+      platform = null;
       cleanup.disposed = true;
     } catch (error) {
       cleanup.errors.push(error instanceof Error ? error.message : '产品实例释放失败');

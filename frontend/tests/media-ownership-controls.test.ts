@@ -201,6 +201,14 @@ test('真实媒体页从未知到接管再失权时禁用触摸键盘粘贴，�
       browser.root.render(createElement(loaded.DeviceScreen, { services: pageServices, active: true }));
     });
     assert.equal(mirror.snapshot().opening, false);
+    const previous = mirror.snapshot().session;
+    assert.ok(previous);
+    const Screen = loaded.DeviceScreen;
+    assert.doesNotMatch(document.body.textContent ?? '', /选择一台设备开始/);
+    for (const active of [false, true]) {
+      await act(async () => browser.root.render(createElement(Screen, { services: pageServices, active })));
+      assert.equal(mirror.snapshot().session?.id, previous.id, '切页必须保留同一投屏会话');
+    }
     assert.equal(mirror.snapshot().status, 'streaming', JSON.stringify({
       session: mirror.snapshot().session?.status, opening: mirror.snapshot().opening,
       errors: Object.fromEntries(Object.entries(mirror.snapshot().errors).map(([key, error]) => [key, error.code])),

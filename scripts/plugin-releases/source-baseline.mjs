@@ -21,7 +21,8 @@ async function hashFile(path) {
   try {
     if (!sameFile(initial, await file.stat())) throw new Error(`采集期间源码身份变化，不签发或复用旧批：${path}`);
     const hash = createHash('sha256');
-    for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk);
+    if (initial.size <= 1024 * 1024) hash.update(await file.readFile());
+    else for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk);
     if (!sameFile(initial, await file.stat()) || !sameFile(initial, await regular(path)))
       throw new Error(`采集期间源码变化，不签发或复用旧批：${path}`);
     return hash.digest('hex');
@@ -38,15 +39,18 @@ export async function releaseSourceBaseline(root) {
   async function walk(path, extensions, recursive = true) {
     const directory = join(root, path), state = await regular(directory);
     if (!state.isDirectory()) throw new Error(`发行源码基线目录无效：${path}`);
+    const local = [];
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const name = `${path}/${entry.name}`;
       if (entry.isSymbolicLink()) throw new Error(`发行源码基线拒绝链接：${name}`);
       if (excluded.has(entry.name.toLowerCase())) continue;
       if (entry.isDirectory()) { if (recursive) await walk(name, extensions); }
       else if (entry.isFile()) {
-        if (extensions.some((extension) => entry.name.endsWith(extension))) await add(name);
+        if (extensions.some((extension) => entry.name.endsWith(extension))) local.push(name);
       } else throw new Error(`发行源码基线拒绝特殊文件：${name}`);
     }
+    // 限制同时打开的文件数，仍逐个检查文件身份与内容摘要，最终按路径排序。
+    for (let i = 0; i < local.length; i += 8) await Promise.all(local.slice(i, i + 8).map(add));
   }
   for (const directory of ['backend', 'frontend', 'cli', 'resource-server', 'examples', 'examples/browser-debugger']) {
     if (!(await regular(join(root, directory))).isDirectory()) throw new Error(`发行源码基线目录无效：${directory}`);

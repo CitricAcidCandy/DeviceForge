@@ -1,14 +1,26 @@
 import type { components } from '@deviceforge/contracts/api';
 import type { HostContext, Job } from '@deviceforge/plugin-sdk';
 
-// HTTP 会话模型只索引生成契约；公开 SDK 不因此依赖生成类型。
+// 保留生成的会话与旧请求结构，在插件内补充设备请求和流读数。
 export type PerformanceSession = components['schemas']['PerformanceSession'];
 export type PerformanceSource = PerformanceSession['source'];
-export type PerformanceDevice = NonNullable<PerformanceSource>['device'];
-export type PerformancePage = components['schemas']['PerformancePage'];
+export type PerformanceDevice = NonNullable<NonNullable<PerformanceSource>['device']>;
+type LegacyPage = components['schemas']['PerformancePage'];
+export type PerformancePage = Omit<LegacyPage, 'readings'> & { readings: PerformanceReading[] };
 export type PerformanceSessions = components['schemas']['PerformanceSessions'];
-export type PerformanceStart = PerformanceSession['request'];
-export type PerformanceReading = PerformancePage['readings'][number];
+export type LegacyStart = PerformanceSession['request'];
+export type DeviceStart = Omit<LegacyStart, 'target'> & {
+  target: { device: PerformanceDevice; application_id: string };
+};
+export type PerformanceStart = LegacyStart | DeviceStart;
+export type PerformanceMetric = {
+  id: string;
+  label: string;
+  unit: string;
+  scope: 'process' | 'device';
+  value: number | null;
+};
+export type PerformanceReading = LegacyPage['readings'][number] & { metrics?: PerformanceMetric[] | null };
 export type PerformanceDeviceObservation = NonNullable<PerformanceReading['device_observation']>;
 export type PerformanceBatteryObservation = NonNullable<PerformanceDeviceObservation['battery']>;
 export type PerformanceTemperature = PerformanceDeviceObservation['temperatures'][number];
@@ -25,6 +37,7 @@ export type PerformanceAction =
 
 // 能力响应目前没有生成组件；这里只定义校验后的消费视图。
 export interface PerformanceCapabilities {
+  readonly mode?: 'stream';
   readonly metrics: readonly string[];
   readonly fps: boolean;
   readonly deviceObservation: boolean;

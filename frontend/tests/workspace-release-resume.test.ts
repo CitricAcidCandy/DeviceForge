@@ -8,6 +8,7 @@ import { zipSync } from 'fflate';
 import { pack } from 'it-tar';
 import { assembledBrowserManifest, completedPluginRelease, freezeReleaseSources, sealPreparedProject, verifyPreparedProject } from '../scripts/workspace-release-resume.ts';
 import { auditBrowserBundle } from '../scripts/browser-bundle-closure.ts';
+import { browserBuildInputs, browserBuildKey, readBrowserCache, restoreBrowserBuild } from '../scripts/workspace-browser-cache.ts';
 import { workspacePluginEntry } from '../scripts/workspace-plugin-entry.ts';
 import { hash, readObject, releaseSourceIdentity } from '../scripts/workspace-release-inputs.ts';
 import type { ReleaseProject } from '../scripts/workspace-release-inputs.ts';
@@ -15,6 +16,30 @@ import type { ReleaseProject } from '../scripts/workspace-release-inputs.ts';
 let temporary = '';
 const styles = 'export function acquireStyles() { return () => {}; }\n';
 const distFiles = ['dist/index.js', 'dist/plugin-entry.js', 'dist/styles.js'];
+test('只复用本插件与共享输入均一致且逐文件审计通过的上次编译结果', async () => {
+  const { root, buildRoot, project, code } = await fixture('cache');
+  const inputs = (theme: string, tool: string) => browserBuildInputs(resolve(import.meta.dirname, '..'),
+    { packages: [], imports: {} }, theme, Buffer.from(tool));
+  const shared = await inputs('theme', 'tool');
+  const source = { id: project.id, files: await releaseSourceIdentity(root) };
+  const key = browserBuildKey(shared, source, project.entry);
+  assert.equal(key, browserBuildKey(await inputs('theme', 'tool'), source, project.entry));
+  assert.notEqual(key, browserBuildKey(await inputs('new', 'tool'), source, project.entry));
+  assert.notEqual(key, browserBuildKey(await inputs('theme', 'new'), source, project.entry));
+  await writeFile(project.entry, 'export default 0');
+  assert.notEqual(key, browserBuildKey(shared, { ...source, files: await releaseSourceIdentity(root) }, project.entry));
+  const closure = await auditBrowserBundle(join(buildRoot, 'dist'));
+  const digest = hash(Buffer.from(JSON.stringify(closure.files)));
+  assert.equal((await readBrowserCache(root)).size, 0);
+  await writeFile(join(root, 'build-report.json'), JSON.stringify({ formatVersion: 1, kind: 'official_browser_plugin_releases',
+    releases: [{ id: project.id, browserCache: { key, digest } }] }));
+  assert.deepEqual((await readBrowserCache(root)).get(project.id), { key, digest });
+  const next = join(temporary, 'new-build');
+  assert.equal(await restoreBrowserBuild(buildRoot, next, digest), true);
+  assert.equal(await readFile(join(next, 'dist/index.js'), 'utf8'), code);
+  await writeFile(join(buildRoot, 'dist/index.js'), 'export default 1');
+  assert.equal(await restoreBrowserBuild(buildRoot, join(temporary, 'changed'), digest), false);
+});
 before(async () => { temporary = await mkdtemp(join(tmpdir(), 'deviceforge-release-resume-')); });
 after(async () => {
   assert.ok(resolve(temporary).startsWith(resolve(tmpdir()) + sep));

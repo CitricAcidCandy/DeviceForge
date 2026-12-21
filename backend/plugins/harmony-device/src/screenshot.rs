@@ -141,7 +141,7 @@ impl Screenshot {
             .control
             .capture(&scripts::args(&self.device, scripts::PROBE, token)?)
             .await?;
-        let text = rules::utf8(&captured.stdout)?;
+        let text = &rules::utf8(&captured.stdout)?;
         let status = rules::status(rules::terminal(text, "DF_PROBE_DONE", token)?)?;
         self.control.lease.phase(RemotePhase::Idle)?;
         crate::rules::text(&captured.stdout, &captured.stderr)?;
@@ -157,7 +157,7 @@ impl Screenshot {
             .control
             .capture(&scripts::args(&self.device, scripts::CAPTURE, token)?)
             .await?;
-        let text = rules::utf8(&captured.stdout)?;
+        let text = &rules::utf8(&captured.stdout)?;
         if rules::exact(text, "DF_DIR_REJECTED", token) {
             self.control.lease.phase(RemotePhase::Rejected)?;
             crate::rules::text(&captured.stdout, &captured.stderr)?;
@@ -174,7 +174,7 @@ impl Screenshot {
             .control
             .capture(&scripts::args(&self.device, scripts::SIZE, token)?)
             .await?;
-        let text = rules::utf8(&captured.stdout)?;
+        let text = &rules::utf8(&captured.stdout)?;
         if rules::exact(text, "DF_SIZE_REJECTED", token) {
             self.control.lease.phase(RemotePhase::Captured)?;
             crate::rules::text(&captured.stdout, &captured.stderr)?;
@@ -215,7 +215,7 @@ impl Screenshot {
         } else {
             self.control.capture(&args).await?
         };
-        let text = rules::utf8(&captured.stdout)?;
+        let text = &rules::utf8(&captured.stdout)?;
         if !rules::exact(text, "DF_CLEARED", &token) {
             return Err(Error::CleanupFailed);
         }

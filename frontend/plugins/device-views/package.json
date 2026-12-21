@@ -1,0 +1,27 @@
+{
+  "name": "@deviceforge/device-views",
+  "description": "设备投屏、直播分享、应用抽屉与最近任务",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@deviceforge/business-kit": "file:../business-kit",
+    "@deviceforge/devices": "file:../devices",
+    "radix-ui": "1.8.1",
+    "lucide-react": "1.56.0"
+  },
+  "peerDependencies": {
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@deviceforge/plugin-sdk": "https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-plugin-sdk-0.1.0.tgz",
+    "@deviceforge/contracts": "https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/contracts-v0.1.1/deviceforge-contracts-0.1.1.tgz"
+  }
+}

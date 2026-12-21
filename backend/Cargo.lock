@@ -951,7 +951,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-harmony-device-plugin"
-version = "0.1.1"
+version = "0.1.7"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-data-codec",
@@ -964,6 +964,23 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "deviceforge-ios-device-plugin"
+version = "0.1.2"
+dependencies = [
+ "apk-plugin-sdk",
+ "crc32fast",
+ "deviceforge-plugin-runtime",
+ "deviceforge-tool-process",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

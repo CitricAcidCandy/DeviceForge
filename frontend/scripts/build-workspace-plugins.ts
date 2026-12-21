@@ -14,6 +14,7 @@ import { publicWorkspaceTheme } from './workspace-ui-theme.ts';
 import { workspacePluginEntry } from './workspace-plugin-entry.ts';
 import { completedPluginRelease, freezeReleaseSources, sealPreparedProject, verifyPreparedProject } from './workspace-release-resume.ts';
 import { readWorkspaceBuildTool } from './workspace-build-tool.ts';
+import { browserBuildInputs, browserBuildKey, restoreBrowserBuild, readBrowserCache } from './workspace-browser-cache.ts';
 import { relocateWorkspacePath, resetWorkspaceResumeInputs, withWorkspaceRelease, workspaceBuildOutput } from './workspace-release-directory.ts';
 import { resumePreparedRelease } from './workspace-release-receipts.ts';
 // 发布编排复用CLI同一准备提交协议；不重新实现归档、校验或目录迁移。
@@ -25,6 +26,7 @@ export interface WorkspacePluginBuildOptions {
   readonly output?: string;
   readonly signal: AbortSignal;
   readonly resume?: boolean;
+  readonly reuse?: boolean;
   readonly adoptCurrentInputs?: boolean;
   readonly selected?: readonly string[];
 }
@@ -70,25 +72,34 @@ async function buildWorkspaceCandidate(
       throw new Error('公开主题已改变，不能接续旧批次');
     await mkdir(join(output, 'releases'), { recursive: true });
     await mkdir(join(output, 'builds'), { recursive: true });
+    const inputs = await browserBuildInputs(frontend, prepared, theme.theme, toolBytes);
+    const cache = options.reuse && !options.resume ? await readBrowserCache(delivery) : undefined;
     const releases = [];
     for (const project of projects) {
       options.signal.throwIfAborted();
       const buildRoot = join(output, 'builds', project.id);
+      const source = sources.find((entry) => entry.id === project.id);
+      if (!source) throw new Error('源身份快照缺少本次构建工程');
+      const key = browserBuildKey(inputs, source, project.entry.slice(project.root.length + 1));
+      const started = Date.now();
+      let cached = false;
       const reuse = options.resume && await verifyPreparedProject(project, buildRoot);
       if (!reuse) {
         await mkdir(buildRoot, { recursive: false });
-        const source = sources.find((entry) => entry.id === project.id);
-        if (!source) throw new Error('源身份快照缺少本次构建工程');
         for (const input of source.files) {
           const target = join(buildRoot, input.name);
           await mkdir(dirname(target), { recursive: true });
           await copyFile(join(project.root, input.name), target, 1);
         }
-        await buildBrowserPlugin({ root: buildRoot, entry: project.entry.slice(project.root.length + 1),
-          outputDir: join(buildRoot, 'dist'), dependencies: prepared.imports, theme: theme.theme,
-          signal: options.signal,
-        });
-        await writeFile(join(buildRoot, 'dist/plugin-entry.js'), workspacePluginEntry(), { flag: 'wx' });
+        const prior = cache?.get(project.id);
+        if (prior?.key === key) cached = await restoreBrowserBuild(join(delivery, 'builds', project.id), buildRoot, prior.digest);
+        if (!cached) {
+          await buildBrowserPlugin({ root: buildRoot, entry: project.entry.slice(project.root.length + 1),
+            outputDir: join(buildRoot, 'dist'), dependencies: prepared.imports, theme: theme.theme,
+            signal: options.signal,
+          });
+          await writeFile(join(buildRoot, 'dist/plugin-entry.js'), workspacePluginEntry(), { flag: 'wx' });
+        }
       }
       const closure = await auditBrowserBundle(join(buildRoot, 'dist'));
       const files = await sealPreparedProject(project, buildRoot, closure);
@@ -108,7 +119,11 @@ async function buildWorkspaceCandidate(
         release = await completedPluginRelease(destination, project, buildRoot);
       }
       if (!release) throw new Error('打包结束后没有真实发布回执');
-      releases.push({ ...release, archive: deliveredPath(release.archive), directory: deliveredPath(release.directory),
+      const elapsedMs = Date.now() - started;
+      console.log(project.id + (cached ? ' 复用编译结果 ' : reuse ? ' 接续构建 ' : ' 重新编译 ') + elapsedMs + ' ms');
+      releases.push({ ...release, cached, elapsedMs,
+        ...(!options.resume ? { browserCache: { key, digest: hash(Buffer.from(JSON.stringify(closure.files))) } } : {}),
+        archive: deliveredPath(release.archive), directory: deliveredPath(release.directory),
         manifest: deliveredPath(release.manifest), components: release.components.map((component) => ({ ...component,
           archive: deliveredPath(component.archive), blob: deliveredPath(component.blob) })),
         files: files.length, sharedImports: closure.sharedImports });
@@ -141,6 +156,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   const arguments_ = parseWorkspaceBuildArguments(process.argv.slice(2));
   const output = workspaceBuildOutput(frontend, arguments_.output);
   const report = await buildWorkspacePlugins({ frontend, output, signal: AbortSignal.timeout(10 * 60 * 1000),
+    reuse: process.env.DEVICEFORGE_REUSE_BROWSER_BUILD === '1',
     ...(arguments_.resume ? { resume: true } : {}),
     ...(arguments_.adoptCurrentInputs ? { adoptCurrentInputs: true } : {}),
     ...(arguments_.selected === undefined ? {} : { selected: arguments_.selected }),

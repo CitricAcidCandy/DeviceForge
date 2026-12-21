@@ -1,8 +1,10 @@
 # 性能会话用例
 
-PerformanceService 注册 android.performance.start / inspect / pause / resume / stop / samples / list / capabilities；输入模式从领域类型生成，HTTP 和 MCP 使用同一任务调度入口。开始任务成功表示采样会话已创建，后台会话状态需独立查询。
+PerformanceService 注册 `performance.start / inspect / pause / resume / stop / samples / list / capabilities`，兼容 `android.performance.*`。HTTP 和 MCP 使用同一任务调度入口。开始成功表示会话已创建，采样结果和异常需要查询会话。详见[性能会话接口](../../../../docs/contracts/性能会话接口.md)。
 
-生产使用 `registered(store, max_sessions, default_plugin)`，随后以 `bind(&Arc<Application>)` 绑定轻量宿主弱引用，不保留永久平台探针，不形成强引用环。每次 start/capabilities 解析显式默认插件的当前来源；未配置或尚未加载来源时宿主仍可启动，live 请求返回固定 not_found，历史仍可读取。`new(probe, store, max_sessions)` 仅保留既有测试替身兼容。
+生产使用 `registered(store, max_sessions, default_plugin)`，随后以 `bind(&Arc<Application>)` 绑定宿主弱引用。新入口按完整 DeviceRef 解析同代在线设备，优先使用提供者的协议 5 `performance.stream` 会话，否则查找其 API 2 设备采样能力。只有旧入口的 start/capabilities 使用默认插件。历史独立于当前目录。
+
+流式采集在每个运行区间保持一个协议 5 会话，沿用交互会话的容量、取消、工具依赖及回收机制。暂停会释放该流，恢复时重新检查代次再打开。每条 stdout 消息对应一个样本，单次等待包含请求间隔和 10 秒余量，受总期限限制。插件负责计算指标，宿主校验传输边界并按会话 revision 写入。普通单次采样仍遵守下述设备锁和采样预算。
 
 会话容量为 1–32，默认装配仍为 4，Paused 继续占位；后台采样槽数量等于配置会话数。每会话最多一个在途样本，错过周期跳过，不补采，不占普通 Job worker，也不提交嵌套 Job。创建时同次固定单调会话期限与墙钟开始时间，装配和暂停均计入时长；worker 启动与恢复不延长期限。每 tick 固定 `D=min(准入+10秒,会话期限,能力预算)`，涵盖提交序列等待、采样槽、原执行内核、解码、资格与数据库排队。操作层 `execute_with_context` 将原任务期限传入启动、控制和历史查询。
 
