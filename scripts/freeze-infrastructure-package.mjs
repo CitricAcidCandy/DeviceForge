@@ -4,6 +4,7 @@ import { copyFile, glob, lstat, mkdir, mkdtemp, readFile, readdir, realpath, wri
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inside, packagePath, readJson, regularFile } from '../cli/src/paths.mjs';
+import { localProjectDirectories, localProjectExclusions } from './local-project-directories.mjs';
 import { loadRuntime, sha256 } from '../cli/src/runtime.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -54,6 +55,7 @@ async function inventoryInputs(sourceRoot, profile) {
     assert.ok(inside(await realpath(sourceRoot), await realpath(directory)), '输入目录不得越出源码根');
     const entries = await readdir(directory, { withFileTypes: true });
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (localProjectDirectories.includes(entry.name.toLowerCase())) continue;
       if (entry.isSymbolicLink()) throw new Error('冻结输入不能包含符号链接或目录联接');
       const next = `${source}/${entry.name}`;
       const target = `${destination}/${entry.name}`;
@@ -66,6 +68,7 @@ async function inventoryInputs(sourceRoot, profile) {
   const pkg = await readJson(join(sourceRoot, 'package.json'));
   assert.ok(Array.isArray(pkg.files) && pkg.files.length, '发布清单必须声明 files');
   for (const pattern of pkg.files) {
+    if (localProjectExclusions.includes(pattern)) continue;
     packagePath(sourceRoot, pattern);
     // 运行产物由本次指定构建重新装配，不混入根目录的历史 runtime。
     if (pattern === 'runtime' || pattern.startsWith('runtime/')) continue;

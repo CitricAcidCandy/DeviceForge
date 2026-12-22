@@ -1,6 +1,6 @@
 {
   "name": "@deviceforge/cli",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "DeviceForge 设备工坊的前后端启动与服务器插件安装入口",
   "type": "module",
   "license": "MIT",
@@ -24,7 +24,12 @@
     "scripts/plugin-releases/templates.mjs",
     "scripts/plugin-releases/publish.mjs",
     "runtime",
-    "README.md"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "README.md",
+    "!**/.codegraph/**",
+    "!**/.vscode/**",
+    "!**/.workbuddy/**"
   ],
   "scripts": {
     "test": "node --test cli/tests/*.test.mjs scripts/tests/*.test.mjs",

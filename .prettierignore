@@ -7,6 +7,8 @@ artifacts/
 runtime/
 .runtime-staging/
 .codegraph/
+.vscode/
+.workbuddy/
 .git/
 **/generated.ts
 **/*.min.js

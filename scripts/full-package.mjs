@@ -11,6 +11,7 @@ import { OFFLINE_LIMIT, relativePath, releaseResources } from './plugin-releases
 import { assertWithin, measureFile, readJson } from './plugin-releases/io.mjs';
 import { digestBytes, jsonBytes, verifyReleaseDirectory } from './plugin-releases/pack.mjs';
 import { planPublication } from './plugin-releases/publish.mjs';
+import { localProjectDirectories, localProjectExclusions } from './local-project-directories.mjs';
 import { validateDistributionConfiguration } from './distribution-metadata.mjs';
 
 const fail = (condition, message) => {
@@ -39,13 +40,16 @@ export async function copyPackageSources(sourceRoot, destination) {
     const info = await lstat(source);
     fail(!info.isSymbolicLink(), '发行源码不能包含链接');
     if (info.isDirectory()) {
-      for (const entry of await readdir(source)) await collect(`${path}/${entry}`);
+      for (const entry of await readdir(source)) {
+        if (!localProjectDirectories.includes(entry.toLowerCase())) await collect(`${path}/${entry}`);
+      }
     } else {
       fail(info.isFile(), '发行源码只能包含普通文件和目录');
       files.add(path);
     }
   };
   for (const pattern of pkg.files) {
+    if (localProjectExclusions.includes(pattern)) continue;
     packagePath(sourceRoot, pattern);
     if (pattern === 'runtime' || pattern.startsWith('runtime/')) continue;
     let matched = false;

@@ -13,7 +13,8 @@ const windows = { skip: process.platform !== 'win32' };
 const pkg = {
   name: '@deviceforge/cli', version: '0.1.0', type: 'module',
   bin: { deviceforge: 'cli/bin/deviceforge.mjs' },
-  files: ['cli/bin', 'cli/src', 'cli/README.md', 'runtime', 'README.md', 'scripts/plugin-releases/archive*.mjs'],
+  files: ['cli/bin', 'cli/src', 'cli/README.md', 'runtime', 'README.md', 'scripts/plugin-releases/archive*.mjs',
+    '!**/.codegraph/**', '!**/.vscode/**', '!**/.workbuddy/**'],
   scripts: { prepack: 'node scripts/verify-package.mjs' },
 };
 
@@ -158,7 +159,10 @@ test('发布文件清单中的脚本通配可供冻结后的CLI真实导入，�
   const root = await fixture(t);
   await write(root, 'scripts/plugin-releases/private.mjs', "export const secret = '不能发布';\n");
   await write(root, 'scripts/plugin-releases/archive-secret.txt', '通配后缀外的秘密材料');
+  const excluded = ['.codegraph', '.vscode', '.workbuddy'].map((name) => `cli/src/${name}`);
+  for (const path of excluded) await write(root, `${path}/local.json`, '{}');
   const { packRoot } = await freezeInfrastructurePackage(root);
+  for (const path of excluded) await assert.rejects(lstat(join(packRoot, path)), { code: 'ENOENT' });
 
   const entry = await import(pathToFileURL(join(packRoot, 'cli/src/entry.mjs')).href);
   assert.equal(typeof entry.publicReleaseLabel, 'function');

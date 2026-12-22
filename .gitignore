@@ -16,3 +16,8 @@
 tmp/
 .agents
 /tmp-dsh/
+
+# 本地索引、编辑器和工作助手
+.codegraph/
+.vscode/
+.workbuddy/
