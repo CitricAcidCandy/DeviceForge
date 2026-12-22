@@ -1,0 +1,47 @@
+{
+  "manifest_version": 1,
+  "id": "extension_automation_demo",
+  "version": "0.1.0",
+  "name": "公开自动化流程扩展示例",
+  "description": "通过公开任务与服务协议新增多步流程、提交、查询、取消和结果展示。",
+  "market": {
+    "summary": "只靠公开 SDK 添加并运行流程",
+    "keywords": ["示例", "自动化", "任务"],
+    "categories": ["function", "integration"],
+    "applies_to": ["deviceforge"],
+    "supports_mcp": "server",
+    "supports_agent": true,
+    "restart_policy": "plugin_reload",
+    "author": "DeviceForge",
+    "license": "MIT",
+    "visibility": "internal",
+    "details": {}
+  },
+  "components": [
+    {
+      "kind": "server", "root": "server", "files": ["entry.js"],
+      "entrypoints": {"any": {"runtime": "node", "path": "entry.js"}},
+      "plugin": {
+        "protocol_version": 1,
+        "operations": [{
+          "name": "run_flow", "title": "运行自动化扩展示例流程",
+          "input_schema": {
+            "type": "object", "additionalProperties": false, "required": ["steps", "delay_ms", "label"],
+            "properties": {
+              "steps": {"type": "integer", "minimum": 1, "maximum": 5},
+              "delay_ms": {"type": "integer", "minimum": 0, "maximum": 500},
+              "label": {"type": "string", "minLength": 1, "maxLength": 40}
+            }
+          }
+        }]
+      }
+    },
+    {
+      "kind": "browser", "files": ["browser/index.js"],
+      "entrypoints": {"any": {"runtime": "browser", "path": "browser/index.js"}},
+      "plugin": {"api_version": 2}
+    }
+  ],
+  "requirements": [],
+  "dependencies": {"format_version": 1, "dependencies": []}
+}

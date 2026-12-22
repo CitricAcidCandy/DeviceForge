@@ -1,0 +1,62 @@
+{
+  "manifest_version": 1,
+  "id": "extension_device_demo",
+  "version": "0.1.0",
+  "name": "公开设备能力扩展示例",
+  "description": "通过公开设备提供者协议新增模拟设备平台、发现和写能力，并由公开浏览器接口调用。",
+  "market": {
+    "summary": "只靠公开 SDK 添加并调用新设备能力",
+    "keywords": ["示例", "设备", "提供者"],
+    "categories": ["function", "integration"],
+    "applies_to": ["deviceforge"],
+    "supports_mcp": "server",
+    "supports_agent": true,
+    "restart_policy": "plugin_reload",
+    "author": "DeviceForge",
+    "license": "MIT",
+    "visibility": "internal",
+    "details": {}
+  },
+  "components": [
+    {
+      "kind": "server", "root": "server", "files": ["entry.js"],
+      "entrypoints": {"any": {"runtime": "node", "path": "entry.js"}},
+      "plugin": {
+        "protocol_version": 1,
+        "operations": [
+          {
+            "name": "discover", "title": "发现设备扩展示例终端",
+            "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}
+          },
+          {
+            "name": "probe", "title": "向设备扩展示例终端回显输入",
+            "input_schema": {
+              "type": "object", "additionalProperties": false, "required": ["device_id", "input"],
+              "properties": {
+                "device_id": {"type": "string", "minLength": 1, "maxLength": 200},
+                "input": {
+                  "type": "object", "additionalProperties": false, "required": ["message"],
+                  "properties": {"message": {"type": "string", "minLength": 1, "maxLength": 120}}
+                }
+              }
+            }
+          }
+        ],
+        "devices": {
+          "api_version": 3, "platform": "demo", "discover_operation": "discover",
+          "capabilities": [{
+            "id": "echo", "version": 1, "operation": "probe", "scope": "device",
+            "access": "write", "execution_timeout_ms": 15000
+          }]
+        }
+      }
+    },
+    {
+      "kind": "browser", "files": ["browser/index.js"],
+      "entrypoints": {"any": {"runtime": "browser", "path": "browser/index.js"}},
+      "plugin": {"api_version": 2}
+    }
+  ],
+  "requirements": [],
+  "dependencies": {"format_version": 1, "dependencies": []}
+}

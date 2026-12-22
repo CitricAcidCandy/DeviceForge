@@ -259,6 +259,32 @@ test('已安装状态保留未知启用信息，需处理与升级只取真实�
   assert.equal(describeStudioState({ entry: item, installed, browserStatus: { phase: 'loading', canActivate: false } }).attention, false);
 });
 
+test('发现页预览跟随选中项，同版合并展示，有更新时保留依赖处理入口', async (unit) => {
+  const state = await fixture(unit, {
+    catalog: [entry(0), entry(1, '1.3.2'), entry(2), entry(3, '0.9.0')],
+    installations: [installation(0), { ...installation(1), status: 'dependencies_required' }, installation(3)],
+  });
+  const preview = () => {
+    const pane = state.target.querySelector('aside[aria-label="当前资源"]');
+    assert.ok(pane);
+    return pane;
+  };
+  assert.equal(preview().querySelector('h2')?.textContent, '资源 50');
+  assert.equal(preview().textContent?.match(/1.0.0/gu)?.length, 1);
+  assert.match(preview().textContent ?? '', /版本一致/u);
+  await click(named(state.target, '选择 资源 49'));
+  assert.match(preview().textContent ?? '', /缺少必要依赖.*已安装1.0.0.*市场版本可更新1.3.2/u);
+  assert.equal(named(preview(), '查看依赖').disabled, false);
+  assert.ok(named(preview(), '展开 资源 49 详情'));
+  await click(named(state.target, '选择 资源 48'));
+  assert.doesNotMatch(preview().textContent ?? '', /版本一致|可更新|缺少必要依赖/u);
+  assert.ok(named(preview(), '安装 1.0.0'));
+  await click(named(state.target, '选择 资源 47'));
+  assert.match(preview().textContent ?? '', /已安装1.0.0.*市场版本0.9.0/u);
+  assert.doesNotMatch(preview().textContent ?? '', /版本一致|可更新/u);
+  assert.equal(state.writes(), 0);
+});
+
 test('远端五十条资源保持每页二十四条及服务端顺序，不在前端跨页排序', async (unit) => {
   const state = await fixture(unit);
   const catalogue = state.target.querySelector('[data-marketplace-catalogue]'); assert.ok(catalogue);
@@ -367,7 +393,7 @@ test('已安装状态筛选显示真实启停、升级与需处理资源，筛�
   await select(state.target, '已安装状态', 'attention');
   assert.deepEqual(rowNames(state.target), ['资源 48', '资源 47', '资源 46']);
   assert.match(state.target.textContent ?? '', /需要配置/u);
-  assert.match(state.target.textContent ?? '', /依赖未就绪/u);
+  assert.match(state.target.textContent ?? '', /缺少必要依赖/u);
   assert.match(state.target.textContent ?? '', /历史回收未确认/u);
   await state.settle();
   assert.deepEqual(state.queries.map((query) => query.toString()), reads);
@@ -388,7 +414,7 @@ test('已安装可叠加分类、状态和多词搜索，更新与必要依赖�
   await click(named(state.target, '缺少必要依赖 1'));
   assert.deepEqual(rowNames(state.target), ['资源 50']);
   const row = named(state.target, '查看依赖 · 资源 50').closest('article');
-  assert.match(row?.textContent ?? '', /依赖未就绪.*可更新/u);
+  assert.match(row?.textContent ?? '', /缺少必要依赖.*可更新/u);
   await select(state.target, '已安装分类', 'integration');
   await select(state.target, '已安装状态', 'disabled');
   const input = state.target.querySelector<HTMLInputElement>('input[aria-label="搜索市场"]'); assert.ok(input);
@@ -424,7 +450,8 @@ test('市场内容导航始终保留，发现页可直接叠加插件状态并�
 });
 
 test('在市场版本返回前筛选可更新，补齐资料后自动显示匹配项', async (unit) => {
-  const { promise, resolve } = Promise.withResolvers<readonly MarketplaceEntry[]>();
+  let resolve!: (entries: readonly MarketplaceEntry[]) => void;
+  const promise = new Promise<readonly MarketplaceEntry[]>(done => { resolve = done; });
   const state = await fixture(unit, { catalog: [], installations: [installation(0)], metadata: promise });
   await enterInstalled(state);
   await click(named(state.target, '可更新 …'));
@@ -444,7 +471,7 @@ test('待处理筛选保留依赖配置操作入口且不写入', async (unit) =
   await enterInstalled(state);
   await select(state.target, '已安装状态', 'attention');
   assert.deepEqual(rowNames(state.target), ['资源 49', '资源 48']);
-  assert.match(named(state.target, '查看依赖 · 资源 49').closest('article')?.textContent ?? '', /依赖未就绪.*查看依赖/u);
+  assert.match(named(state.target, '查看依赖 · 资源 49').closest('article')?.textContent ?? '', /缺少必要依赖.*查看依赖/u);
   await click(named(state.target, '查看依赖 · 资源 49'));
   const dependencies = state.target.querySelector('[aria-label="资源 49 依赖"]');
   assert.ok(dependencies);

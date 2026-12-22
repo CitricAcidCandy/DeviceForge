@@ -3,6 +3,7 @@ import { sameDevice, type MirrorStatus } from '@deviceforge/devices/model';
 import { isRecord } from '@deviceforge/business-kit/api';
 import { harmonyTarget, invokeHarmony } from './control.ts';
 import type { HarmonyDebug } from './debug.ts';
+import { decoderMode, unsupportedVideo } from './video.ts';
 
 export function hasMirrorStatus(snapshot: DeviceSnapshot, reference: DeviceRef) {
   return snapshot.providers.some(provider => provider.id === reference.providerId && provider.generation === reference.generation &&
@@ -37,8 +38,7 @@ async function checkStatus(context: HostContext, reference: DeviceRef, signal: A
   const snapshot = devices.snapshot();
   if (!sameDevice(harmonyTarget(snapshot)?.reference ?? null, reference)) throw new Error('投屏设备已变化');
   if (!transport || !context.onCleanup) return { ready: false, reason: '当前宿主缺少投屏会话能力' };
-  if (typeof VideoDecoder !== 'function' || typeof EncodedVideoChunk !== 'function')
-    return { ready: false, reason: '当前浏览器不支持 WebCodecs 视频解码' };
+  if (!decoderMode()) return { ready: false, reason: unsupportedVideo() };
   if (!hasMirrorStatus(snapshot, reference)) return { ready: null, reason: '当前鸿蒙服务端未声明投屏依赖检查' };
   const unsubscribe = devices.subscribe(verify);
   try {

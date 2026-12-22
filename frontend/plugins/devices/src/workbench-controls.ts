@@ -17,9 +17,16 @@ export function createWorkbenchControls(context: HostContext) {
   const listeners = new Set<() => void>();
   let current: WorkbenchHeader | null = null;
   // 归属插件生命周期，顶栏视图重挂载不撤销正在进行的扫描。
-  const headerModel = context.devices ? createDeviceHeader(context) : null;
+  let headerModel: ReturnType<typeof createDeviceHeader> | null = null;
   let discoveryState = { pending: false, progress: '', error: '', logId: null as string | null, notice: '' };
-  headerModel?.subscribe(() => {
+  function ensureHeader() {
+    if (headerModel || !context.devices || context.signal.aborted) return headerModel;
+    headerModel = createDeviceHeader(context);
+    headerModel.subscribe(updateDiscovery);
+    return headerModel;
+  }
+  function updateDiscovery() {
+    if (!headerModel) return;
     const { pending, progress: scanning, feedback } = headerModel.snapshot();
     const progress = feedback?.outcome === 'cancelled' ? feedback.message : scanning;
     const failed = feedback?.outcome === 'failed' || feedback?.outcome === 'partial';
@@ -29,7 +36,7 @@ export function createWorkbenchControls(context: HostContext) {
         discoveryState.error === error && discoveryState.logId === logId) return;
     discoveryState = { pending, progress, error, logId, notice: '' };
     for (const notify of listeners) notify();
-  });
+  }
   function publish(header: WorkbenchHeader | null) {
     current = header;
     for (const notify of listeners) notify();
@@ -42,13 +49,16 @@ export function createWorkbenchControls(context: HostContext) {
     } catch { return false; }
   }
   return {
-    headerModel,
+    get headerModel() { return ensureHeader(); },
+    releaseHeader() { headerModel?.dispose(); headerModel = null; },
     discoverySnapshot: () => discoveryState,
     cancelDiscovery: () => headerModel?.cancel(),
     async discover(source: 'automatic' | 'manual' = 'manual') {
-      if (!headerModel || context.signal.aborted || headerModel.snapshot().pending) return;
-      await headerModel.discover();
-      const { feedback } = headerModel.snapshot();
+      const model = ensureHeader();
+      if (!model || context.signal.aborted || model.snapshot().pending) return;
+      await model.discover();
+      if (model !== headerModel) return;
+      const { feedback } = model.snapshot();
       if (source === 'automatic' || !feedback || feedback.outcome === 'cancelled' || context.signal.aborted) return;
       const completed = discoveryState;
       const sent = await message(feedback.outcome === 'completed' ? 'success' : 'error', feedback.message);

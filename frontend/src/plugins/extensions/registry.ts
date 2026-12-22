@@ -36,12 +36,51 @@ import { createWorkspaceRegistry } from '../workspace/index.ts';
 import { createDataSourceRegistry } from '../data-sources/index.ts';
 import { createWorkspaceRendering } from '../workspace-rendering.ts';
 import { registerLegacyModulePages } from './legacy-modules.ts';
+import { createSurfaceRegistry } from '../surfaces/controller.ts';
 
 export function createExtensionRegistry(themeAdapter?: ThemeAdapter) {
   const points = createPointRegistry();
   const workspaces = createWorkspaceRegistry();
   const dataSources = createDataSourceRegistry();
   const workspaceRendering = createWorkspaceRendering();
+  let surfaceInstance = 0;
+  const surfaces = createSurfaceRegistry({
+    mountView: async ({ view, targetElement, target, signal }) => {
+      const ui = workspaceRendering.access(workspaces.hostAccess());
+      const instanceId = `host.surface.view.${++surfaceInstance}`;
+      const cancellation = new AbortController();
+      const combined = AbortSignal.any([signal, cancellation.signal]);
+      ui.open({
+        instanceId, workspaceId: 'host.surfaces', provider: { ...view }, target, visible: true, transient: true,
+      }, combined);
+      let release: Dispose | null = null;
+      try {
+        if (!ui.mount) throw new HostError('protocol', 'workspace_renderer_unavailable', '宿主视图挂载入口不可用');
+        release = await ui.mount(instanceId, targetElement, combined);
+      } catch (error) {
+        cancellation.abort();
+        try { ui.close(instanceId); } catch { /* 已撤销。 */ }
+        throw error;
+      }
+      let released = false;
+      return {
+        release: async () => {
+          if (released) return;
+          released = true;
+          cancellation.abort();
+          try { await release?.(); }
+          finally { try { ui.close(instanceId); } catch { /* 实例可能已撤销。 */ } }
+        },
+        setTarget: (next) => {
+          if (released || combined.aborted) return;
+          ui.setTarget(instanceId, next);
+        },
+      };
+    },
+  });
+  surfaces.setViewAvailability((pluginId, viewId) =>
+    workspaces.catalog().views.some((view) => view.pluginId === pluginId && view.id === viewId));
+  workspaces.hostAccess().subscribe(() => surfaces.refresh());
   const components = new Map<string, Owned<ComponentContribution>>();
   const modules = new Map<string, Owned<ModuleContribution>>();
   const commands = new Map<string, Owned<CommandContribution>>();
@@ -275,6 +314,7 @@ export function createExtensionRegistry(themeAdapter?: ThemeAdapter) {
     };
     return Object.freeze<ExtensionAccess>({
       points: points.access({ pluginId, generation, signal, track }),
+      surfaces: surfaces.access({ pluginId, generation, signal, track }),
       catalog: () => {
         current();
         return catalog();
@@ -417,6 +457,7 @@ export function createExtensionRegistry(themeAdapter?: ThemeAdapter) {
   }
   return {
     points,
+    surfaces,
     workspaces,
     dataSources,
     workspaceRendering,
@@ -501,6 +542,7 @@ export function createExtensionRegistry(themeAdapter?: ThemeAdapter) {
       bus.clear();
       themes.dispose();
       points.dispose();
+      surfaces.dispose();
       workspaces.dispose();
       dataSources.dispose();
       const renderingDisposal = workspaceRendering.dispose();

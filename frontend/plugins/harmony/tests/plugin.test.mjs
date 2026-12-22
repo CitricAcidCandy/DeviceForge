@@ -25,7 +25,8 @@ const releaseUi = installPublicUi();
 after(async () => { await releaseUi(); hooks.dispose(); browser.window.close(); });
 const { default: createPlugin } = await import('../src/index.ts');
 const { capture, keys } = await import('../src/control.ts');
-const { packetReader } = await import('../src/video.ts');
+const { packetReader, decoderMode, videoSink } = await import('../src/video.ts');
+const { initialization } = await import('../src/avc-mp4.ts');
 const { attachHarmonyDebug } = await import('../src/debug.ts');
 const { mirror } = await import('../src/mirror.ts');
 const { createDebugRegistry } = await import('../../../src/plugins/debugger/registry.ts');
@@ -233,6 +234,43 @@ test('宿主服务目录允许其他插件按版本查询，鸿蒙卸载后撤�
   assert.equal(calls.length, 0);
   await f.dispose();
   await assert.rejects(async () => query(), { code: 'service_unavailable' });
+});
+
+test('局域网 HTTP 的只读检查接受 MSE，不创建视频对象，不支持时解释 HTTPS 与本机访问', async t => {
+  const { f, state, calls, query } = statusFixture(t);
+  const previous = ['isSecureContext', 'MediaSource'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  t.after(() => {
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  });
+  globalThis.isSecureContext = false;
+  globalThis.MediaSource = class {
+    constructor() { assert.fail('检查不能启动播放器'); }
+    static isTypeSupported(mime) { return mime === 'video/mp4; codecs="avc1.640028"'; }
+  };
+  assert.equal(decoderMode(), 'WebCodecs', '原有解码器可用时应优先使用');
+  globalThis.VideoDecoder = undefined;
+  globalThis.EncodedVideoChunk = undefined;
+  await activate(f);
+  try {
+    assert.equal(decoderMode(), 'MediaSource');
+    assert.deepEqual((await query()).data, state.result);
+    assert.equal(state.definitions, 1);
+    globalThis.MediaSource.isTypeSupported = () => false;
+    const status = (await query()).data;
+    assert.equal(status.ready, false);
+    assert.match(status.reason, /HTTP.*H.264.*HTTPS.*localhost/);
+    assert.throws(() => videoSink(assert.fail, assert.fail), /H.264.*HTTPS/);
+    assert.equal(state.definitions, 1);
+    assert.equal(calls.length, 0);
+  } finally { await f.dispose(); }
+});
+
+test('异常 SPS、过长参数集不能启动兼容播放器', () => {
+  for (const sps of [Uint8Array.of(103, 100, 0, 40), new Uint8Array(256), new Uint8Array(65536)])
+    assert.throws(() => initialization(sps, Uint8Array.of(104)), /H.264/);
 });
 
 test('按需检查复用提供者能力，依赖缺失不打开会话，修复后可直接重试', async t => {
