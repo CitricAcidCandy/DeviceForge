@@ -78,6 +78,8 @@ Plugins run as trusted code. Review their source before installation. To share r
 
 Data lives on the host under `~/.deviceforge` by default. `--data-dir` or `DEVICEFORGE_DATA_DIR` selects the data directory, including `config.json`. `DEVICEFORGE_USER_DIR` controls installed plugins, shared tools, and plugin settings separately. Logs default to `logs/` under the data directory and can be moved with `DEVICEFORGE_LOG_DIR`.
 
+The optional `context.extensions.surfaces` SDK capability lets a plugin contribute actions or views to host-owned tool groups and non-modal windows, with host-managed resizing, screen avoidance, focus and per-tool layout restore. Plugins can also define their own surfaces for other plugins to extend. Existing canvas tool plugins keep their `@1` data and fall back to their original UI on hosts without this capability. See the [public extensions examples](examples/extensions/README.md) and the [2026-12-22 verification record](docs/通用插件扩展验收-20261222.md) for runnable UI, device-provider, automation and recursive-extension cases and the measured coverage boundaries.
+
 ## Development
 
 [Backend](backend/README.md) · [Frontend](frontend/README.md) · [CLI](cli/README.md) · [Plugin examples](examples/) · [SDK](https://github.com/CitricAcidCandy/DeviceForge-SDK)

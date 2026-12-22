@@ -16,7 +16,7 @@ export default function createExtensionAutomation(identity) {
       const prefix = identity.id;
       context.onDispose(ui.register({
         pages: [{
-          id: `${prefix}.page`, title: '公开自动化流程示例', route: 'extension-automation-showcase',
+          id: `${prefix}.page`, title: '公开自动化流程示例', route: '/extension-automation-showcase',
           async mount(target, host) {
             const root = document.createElement('section');
             root.dataset.extensionAutomationDemo = '';
@@ -69,7 +69,7 @@ export default function createExtensionAutomation(identity) {
                   const input = { steps: Number(steps.value), delay_ms: Number(delay.value), label: label.value };
                   run.disabled = true;
                   show('正在提交…');
-                  const accepted = await host.submit('plugin.extension_automation_demo.run_flow', input, signal);
+                  const accepted = await host.submit('plugin.extension_automation_demo.server.run_flow', input, signal);
                   jobId = accepted.data.id;
                   await poll(accepted.data);
                 } catch (error) { if (!signal.aborted) show(`提交或轮询失败：${error instanceof Error ? error.message : String(error)}`); }
