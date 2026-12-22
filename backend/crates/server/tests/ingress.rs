@@ -70,7 +70,8 @@ async fn switch(router: &Router, path: &Path, config: Value, uri: &str, expected
     let mut next = tempfile::NamedTempFile::new_in(path.parent().unwrap()).unwrap();
     serde_json::to_writer(&mut next, &config).unwrap();
     next.persist(path).unwrap();
-    timeout(Duration::from_secs(2), async {
+    // 预留宿主 10 秒探测窗口、文件轮询和进程调度时间。
+    timeout(Duration::from_secs(13), async {
         loop {
             let response = request_at(router, uri, "tools/list", json!({}), TOKEN).await;
             if response.status() == expected {
@@ -80,7 +81,7 @@ async fn switch(router: &Router, path: &Path, config: Value, uri: &str, expected
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("切换配置后 {uri} 未在 2 秒内返回 {expected}"));
+    .unwrap_or_else(|_| panic!("切换配置后 {uri} 未在探测窗口内返回 {expected}"));
 }
 
 async fn list(router: &Router, uri: &str) -> Value {
@@ -147,7 +148,7 @@ async fn hot_switch_standalone_ingress() {
     let mut limited = both.clone();
     limited["index"]["allow"] = json!(["deviceforge.get_job"]);
     fs::write(&path, limited.to_string()).unwrap();
-    timeout(Duration::from_secs(4), async {
+    timeout(Duration::from_secs(13), async {
         loop {
             let found = call(&router, INDEX, SEARCH, json!({})).await;
             let hits = found["structuredContent"]["tools"].as_array().unwrap();

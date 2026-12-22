@@ -259,6 +259,23 @@ test('已安装状态保留未知启用信息，需处理与升级只取真实�
   assert.equal(describeStudioState({ entry: item, installed, browserStatus: { phase: 'loading', canActivate: false } }).attention, false);
 });
 
+test('市场列表仅在同名或按 ID 搜索时补充标识', async unit => {
+  const state = await fixture(unit, {
+    catalog: [entry(0), { ...entry(1), name: entry(0).name }, entry(2)],
+    installations: [installation(2)],
+  });
+  const rows = () => Array.from(state.target.querySelectorAll('article[data-studio-card]'), row => row.textContent ?? '');
+  assert.match(rows()[0] ?? '', /density_00/u);
+  assert.match(rows()[1] ?? '', /density_01/u);
+  assert.doesNotMatch(rows()[2] ?? '', /density_02/u);
+  await enterInstalled(state);
+  assert.doesNotMatch(rows()[0] ?? '', /density_02/u);
+  const input = state.target.querySelector<HTMLInputElement>('input[aria-label="搜索市场"]'); assert.ok(input);
+  await type(input, 'DENSITY_02');
+  assert.match(rows()[0] ?? '', /density_02/u);
+  assert.equal(state.writes(), 0);
+});
+
 test('发现页预览跟随选中项，同版合并展示，有更新时保留依赖处理入口', async (unit) => {
   const state = await fixture(unit, {
     catalog: [entry(0), entry(1, '1.3.2'), entry(2), entry(3, '0.9.0')],

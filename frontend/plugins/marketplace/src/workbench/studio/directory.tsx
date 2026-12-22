@@ -1,6 +1,6 @@
 import { windowsInstaller } from '../distribution.ts';
 import { useState, type RefObject } from 'react';
-import { ArrowRight, ArrowUpCircle, ArrowUpRight, Check, ChevronRight, CircleAlert } from 'lucide-react';
+import { ArrowRight, ArrowUp, ArrowUpRight, Check, ChevronRight, CircleAlert } from 'lucide-react';
 import type { MarketplaceEntry } from '../../model/index.ts';
 import type { useMarketplace } from '../use-marketplace.ts';
 import { dependencyTarget } from '../components/PluginDependencies/target.ts';
@@ -39,12 +39,14 @@ function Cover({ entry, label, attention }: { entry: MarketplaceEntry; label: st
 }
 
 function RowStatus({ label, attention, update }: Pick<StudioRowState, 'label' | 'attention' | 'update'>) {
-  const pill = 'inline-flex min-h-[22px] items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap';
-  const tone = attention ? 'bg-[#FFF0D5] text-[#894900]' : label === '已启用'
-    ? 'bg-[#E4F3F0] text-[#226158]' : 'bg-studio-action-soft text-studio-legend';
+  const pill = 'inline-flex min-h-[22px] items-center gap-1 rounded-full border border-dashed bg-transparent px-[9px] py-0.5 text-xs font-semibold whitespace-nowrap';
+  const tone = attention ? 'border-[#CB8437] text-[#8A4700]' : label === '已启用'
+    ? 'border-[#969CB1] text-[#41465B]' : 'border-[#ADB2C1] text-studio-legend';
   return <>
-    {label && (attention || !update) && <span className={pill + ' ' + tone}>{label}</span>}
-    {update && <span className={pill + ' bg-[#EAE7FF] text-[#514294]'}><ArrowUpCircle aria-hidden className="size-3.5" />可更新</span>}
+    {label && (attention || !update) && <span className={pill + ' ' + tone}>
+      {attention && <CircleAlert aria-hidden className="size-3.5" />}{label}
+    </span>}
+    {update && <span className={pill + ' border-[#49976A] text-[#16643D]'}><ArrowUp aria-hidden className="size-3.5" />可更新</span>}
   </>;
 }
 
@@ -114,7 +116,7 @@ export function Directory({ viewport, market, discover, installedPage, stateFor,
   const current = rows.find(row => row.key === selection) ?? rows[0];
   if (!current) return null;
   const { entry, installed, issue, install, blocked } = current;
-  const columns = 'grid-cols-[32px_minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1.25fr)_minmax(108px,1fr)_184px]';
+  const columns = 'grid-cols-[32px_minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1.25fr)_minmax(118px,1fr)_184px]';
   const table = '@min-[820px]/results:grid @min-[820px]/results:gap-4 ' + columns;
   return <div className={`mx-auto grid min-h-0 w-full max-w-[1504px] flex-1 gap-6 px-8 text-studio-black @max-[940px]/studio:gap-4 @max-[800px]/studio:px-5 ${discover ? 'grid-cols-[minmax(0,1fr)_minmax(272px,32%)] @max-[780px]/studio:grid-cols-1' : 'grid-cols-1'}`}>
     <div ref={viewport} data-marketplace-scroll className="@container/results min-h-0 overflow-y-auto overscroll-contain border-t [scrollbar-width:thin]">
