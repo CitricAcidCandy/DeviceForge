@@ -147,7 +147,19 @@ export function MarketplacePage({
         } : undefined}
       onDependencies={inspected && installed && !bundled && dependencyTarget(inspected)
         ? () => { setStudioOperation({ kind: 'dependencies', entry: inspected }); } : undefined}
-      onClose={() => setSelected(null)}
+      onClose={() => {
+        // 工作区恢复时发现目录会重新挂载，只找同一来源和版本的原入口。
+        if (detailOrigin && !detailOrigin.target.current?.isConnected && !detailOrigin.fallback.current?.isConnected) {
+          const rows = migration.listFocus.current?.querySelectorAll<HTMLElement>('[data-entry-key]');
+          const row = Array.from(rows ?? []).find(node => node.dataset['entryKey'] === detailOrigin.key);
+          const title = row?.querySelector<HTMLButtonElement>('[data-resource-title]') ?? null;
+          detailOrigin.fallback.current = title;
+          const selector = detailOrigin.triggerKind === 'preview' ? '[data-studio-cover] button'
+            : detailOrigin.triggerKind === 'detail' ? '[data-resource-title]' : `[data-entry-action="${detailOrigin.triggerKind}"]`;
+          detailOrigin.target.current = row?.querySelector<HTMLButtonElement>(selector) ?? null;
+        }
+        setSelected(null);
+      }}
       onInstaller={() => { if (inspected) market.installer(inspected); }}
       onDownload={() => { if (inspected) market.download(inspected); }}
       onBeginInstall={() => {

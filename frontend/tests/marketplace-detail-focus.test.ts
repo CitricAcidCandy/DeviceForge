@@ -131,9 +131,6 @@ function named(root: ParentNode, name: string) {
 function search(root: ParentNode) {
   const result = root.querySelector<HTMLInputElement>('[aria-label="搜索市场"]'); assert.ok(result); return result;
 }
-function dialog(document: Document) {
-  const result = document.querySelector<HTMLElement>('[role="dialog"]'); assert.ok(result); return result;
-}
 function inspection(root: ParentNode, name: string) {
   const result = root.querySelector<HTMLElement>(`section[role="region"][aria-label="${name} 详情"]`);
   assert.ok(result); return result;
@@ -155,15 +152,15 @@ test('市场详情返焦：真实卡片标题与安装入口分别关闭后返�
   const install = named(card, '安装'); assert.equal(install.disabled, false);
   const counts = f.reads();
   await click(title);
-  const firstDetail = dialog(f.document); assert.match(firstDetail.textContent ?? '', /甲插件/u);
+  const firstDetail = inspection(f.root, '甲插件'); assert.match(firstDetail.textContent ?? '', /甲插件/u);
   await act(async () => { firstDetail.dispatchEvent(new f.browser.window.KeyboardEvent('keydown', {
     key: 'Escape', bubbles: true,
   })); });
   assert.equal(firstDetail.isConnected, false);
   assert.equal(f.document.activeElement === title, true, 'Escape必须返回实际点击的卡片标题');
   await click(install);
-  const secondDetail = dialog(f.document); assert.match(secondDetail.textContent ?? '', /乙插件/u);
-  await click(named(secondDetail, '关闭'));
+  const secondDetail = inspection(f.root, '乙插件'); assert.match(secondDetail.textContent ?? '', /乙插件/u);
+  await click(named(secondDetail, '返回市场目录'));
   assert.equal(secondDetail.isConnected, false);
   assert.equal(f.document.activeElement === install, true, '关闭按钮必须返回此次安装入口，而非另一张卡片标题');
   assert.equal(search(f.root) === input, true);
@@ -179,12 +176,12 @@ test('市场详情返焦：隐藏及卸载不夺外部焦点，详情按原约�
   const f = await fixture(unit, true);
   const title = named(f.root, '查看 甲插件 详情');
   await click(title);
-  const initial = dialog(f.document);
+  const initial = inspection(f.root, '甲插件');
   await f.visible(false, () => { f.outside.focus(); });
   assert.equal(initial.isConnected, false);
   assert.equal(f.document.activeElement === f.outside, true);
   await f.visible(true); await f.settleCatalog();
-  const restored = dialog(f.document);
+  const restored = inspection(f.root, '甲插件');
   assert.match(restored.textContent ?? '', /甲插件/u, '详情保留原恢复约定，不把切页当用户关闭');
   const restoredTrigger = named(f.root, '查看 甲插件 详情');
   await act(async () => { restored.dispatchEvent(new f.browser.window.KeyboardEvent('keydown', {
@@ -193,18 +190,18 @@ test('市场详情返焦：隐藏及卸载不夺外部焦点，详情按原约�
   assert.equal(restored.isConnected, false);
   assert.equal(f.document.activeElement === restoredTrigger, true, '恢复重建卡片后仍回同条目当前入口');
   await click(restoredTrigger);
-  const removedEntryDetail = dialog(f.document);
+  const removedEntryDetail = inspection(f.root, '甲插件');
   const input = search(f.root);
   // 使用真实筛选使原入口被移除，不手工伪造缺失DOM，也不按条目ID偷换返焦目标。
   await type(input, '没有匹配条目'); await f.settleCatalog();
   assert.equal(title.isConnected, false);
   assert.equal(f.root.querySelector('article'), null);
-  await click(named(removedEntryDetail, '关闭'));
+  await click(named(removedEntryDetail, '返回市场目录'));
   assert.equal(removedEntryDetail.isConnected, false);
   assert.equal(f.document.activeElement?.closest('article') ?? null, null, '失效入口不应改聚焦其他卡片');
   await type(input, '恢复目录'); await f.settleCatalog();
   await click(named(f.root, '查看 乙插件 详情'));
-  const beforeUnmount = dialog(f.document);
+  const beforeUnmount = inspection(f.root, '乙插件');
   await f.unmount(() => { f.outside.focus(); });
   assert.equal(beforeUnmount.isConnected, false);
   assert.equal(f.document.activeElement === f.outside, true, '卸载详情不得夺走已转移的外部焦点');
@@ -219,7 +216,7 @@ test('新版名称与预览详情返回各自真实入口，隐藏和卸载不�
   const selectedCard = trigger.closest('article[data-studio-card]');
   assert.ok(selectedCard);
   assert.equal(selectedCard.querySelectorAll('button[aria-label="查看 甲插件 详情"]').length, 1);
-  const previewTrigger = named(selectedCard, '预览 甲插件 功能');
+  const previewTrigger = named(selectedCard, '打开 甲插件 详情');
   const cover = previewTrigger.closest('[data-studio-cover]'); assert.ok(cover);
   const identity = cover.getAttribute('data-studio-cover-key'); assert.ok(identity);
   assert.equal(previewTrigger === trigger, false);
@@ -244,7 +241,7 @@ test('新版名称与预览详情返回各自真实入口，隐藏和卸载不�
   assert.equal(fixtureState.document.activeElement === fixtureState.outside, true, '隐藏详情保留外部焦点');
   await fixtureState.visible(true);
   await fixtureState.settleCatalog();
-  const restoredTrigger = named(fixtureState.root, '预览 甲插件 功能');
+  const restoredTrigger = named(fixtureState.root, '打开 甲插件 详情');
   const restoredCard = restoredTrigger.closest('article[data-studio-card]');
   assert.ok(restoredCard);
   const restoredDetail = inspection(fixtureState.root, '甲插件');

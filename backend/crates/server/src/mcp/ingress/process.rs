@@ -312,7 +312,14 @@ impl Process {
                     // 正常关停时 SSE 以 EOF 结束，普通响应中途断开仍须报告失败。
                     let stream =
                         futures_util::stream::try_unfold(exchange, |mut state| async move {
-                            let next = match state.next().await {
+                            let frame = if state.streaming {
+                                state.next().await
+                            } else {
+                                timeout(Duration::from_secs(120), state.next())
+                                    .await
+                                    .map_err(|_| io::ErrorKind::TimedOut)?
+                            };
+                            let next = match frame {
                                 Err(_) if state.process.stop.is_cancelled() && state.streaming => {
                                     return Ok(None);
                                 }

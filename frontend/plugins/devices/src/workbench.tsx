@@ -22,6 +22,7 @@ export function DeviceWorkbench({ context, instance, children, controls }: {
   const ui = hostUi();
   const { useCallback, useEffect, useLayoutEffect, useRef, useState } = ui.React;
   const [bridge] = useState(() => controls ?? createWorkbenchControls(context));
+  useEffect(() => () => { if (!controls) bridge.releaseHeader(); }, [bridge, controls]);
   const [visible, setVisible] = useState(() => instance.snapshot().visible);
   const [expanded, setExpanded] = useState(false);
   const origin = useRef<HTMLButtonElement | null>(null);

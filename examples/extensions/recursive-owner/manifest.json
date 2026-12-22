@@ -1,0 +1,20 @@
+{
+  "manifest_version": 1,
+  "id": "extension_owner_demo",
+  "version": "0.1.0",
+  "name": "插件自有扩展面所有者示例",
+  "description": "定义自己的扩展面并由宿主渲染其他插件提供的动作与视图。",
+  "market": {
+    "summary": "插件开放扩展面，其他插件继续扩展",
+    "keywords": ["示例", "扩展面", "递归"],
+    "categories": ["ui", "integration"], "applies_to": ["deviceforge"],
+    "supports_mcp": "none", "supports_agent": true, "restart_policy": "plugin_reload",
+    "author": "DeviceForge", "license": "MIT", "visibility": "internal", "details": {}
+  },
+  "components": [{
+    "kind": "browser", "files": ["browser/index.js"],
+    "entrypoints": {"any": {"runtime": "browser", "path": "browser/index.js"}},
+    "plugin": {"api_version": 2}
+  }],
+  "requirements": [], "dependencies": {"format_version": 1, "dependencies": []}
+}

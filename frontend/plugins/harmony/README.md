@@ -6,8 +6,10 @@
 
 1. 在已支持独立投屏插件的宿主中，启用公共投屏插件 deviceforge_device_views 0.1.3、设备工作区 deviceforge_devices 和鸿蒙组合包 harmony-device 0.1.8。确认 HDC 已就绪。
 2. 在市场的鸿蒙插件依赖页检查 HDC、JDK 和 HOScrcpy SDK。安装器会自动绑定工具。手动配置 SDK 时填写 hosScrcpy-1.0.18-beta.jar 的绝对路径，确认临时目录可写。
-3. 连接已授权调试的在线鸿蒙设备，在支持 WebCodecs 的本机或 HTTPS 页面选中设备，点击「开始投屏」。如设备提示授权，请在设备上确认。画面出现后可使用设备已开放的输入功能。点击「结束投屏」结束会话。
+3. 连接已授权调试的在线鸿蒙设备，在工作台选中设备，点击「开始投屏」。如设备提示授权，请在设备上确认。画面出现后可使用设备已开放的输入功能。点击「结束投屏」结束会话。
 4. 未配置 SDK 时仍可点「截图」预览，在「最近截图」中下载 JPEG。截图模式下输入成功后重新取图。投屏时直接通过视频更新画面。
+
+投屏优先使用 WebCodecs。通过局域网 IP 打开 HTTP 页面时，浏览器通常会禁用 WebCodecs，插件会自动改用 MediaSource 播放 H.264，无需修改浏览器安全设置。如果两种方式都不可用，请用新版 Chrome 或 Edge 访问 HTTPS 地址，或在运行宿主的电脑上通过 localhost 打开工作台。HTTP 不加密画面和输入，只适合可信内网，跨电脑访问推荐 HTTPS。
 
 每次刷新截图都会创建一份服务器产物。隐藏视图、切换目标或卸载会请求释放会话。停止等待不保证撤销已发出的输入。服务端通过 uitest 版本和命令帮助探测输入能力，兼容 5.0.1.1 和 7.0.0.1 的帮助格式。探测通过后，可点击或拖动画面，并使用主屏、返回等按键。未取得输入能力时保持只读。
 
@@ -27,7 +29,7 @@
 
 调用方可按[画面来源查询协议](../devices/README.md)从当前来源解析服务引用，无需判断平台。
 
-设备页和选机不会自动提交检查任务。点击「开始投屏」时，插件检查 WebCodecs、投屏会话声明和服务端依赖。依赖缺失时在原画面区显示原因，修复后再次点击即可复查。旧服务端没有声明检查能力时仍可直接尝试投屏。
+设备页和选机不会自动提交检查任务。点击「开始投屏」时，插件检查浏览器的 H.264 播放能力、投屏会话声明和服务端依赖。依赖缺失时在原画面区显示原因，修复后再次点击即可复查。旧服务端没有声明检查能力时仍可直接尝试投屏。
 
 其他浏览器插件可通过公开服务 `deviceforge_harmony.mirror.status`（版本 `1`）传入当前在线设备的完整引用 `{providerId,generation,localId}`。返回数据为 `{ready,reason}`，ready 为 true 表示本次检查通过，false 表示缺少依赖，null 表示旧服务端无法确认。切换设备或撤销调用会使检查失效。检查通过后仍可能需要真机授权。
 
@@ -37,8 +39,10 @@
 - [HOScrcpy](https://gitcode.com/OpenHarmonyToolkitsPlaza/HOScrcpy) 有 Java API 和 WebSocket 网页示例。接入前需核对目标设备兼容性、发行版 JAR 和设备端依赖的再分发条件。华为开发者站上的[介绍](https://developer.huawei.com/consumer/cn/blog/topic/03227030237085330)属于社区文章。
 - [OpenHarmony AVScreenCapture](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/media/media/avscreencapture-c-basic-process.md) 可由设备应用采集屏幕数据，需处理用户授权、编码和传输。HDC 提供[端口转发](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/dfx/hdc.md)。
 
-鸿蒙组合包随附 HOScrcpy SDK，手动配置时也可从[社区项目](https://github.com/ns-zzj/dsh-hos-scrcpy/tree/main/resources)单独获取。适配版本 SHA256 为 `2ce60b1893cc2be471a8cd7eab7e4127e41921f1f89a32a134c730ba15c8c0fd`。浏览器经宿主协议5 会话获取 H.264 视频，使用 WebCodecs 解码，不需要另开 WebSocket 端口。当前仅传输视频，不传输音频。
+鸿蒙组合包随附 HOScrcpy SDK，手动配置时也可从[社区项目](https://github.com/ns-zzj/dsh-hos-scrcpy/tree/main/resources)单独获取。适配版本 SHA256 为 `2ce60b1893cc2be471a8cd7eab7e4127e41921f1f89a32a134c730ba15c8c0fd`。浏览器经宿主协议 5 会话获取 H.264 视频。MediaSource 模式在浏览器内将视频封装成分片 MP4，无需转码或另开 WebSocket 端口。当前仅传输视频，不传输音频。
 
 ## 本地验证
 
 在仓库根执行 node frontend/plugins/harmony/tests/plugin.test.mjs 和 node scripts/tests/official-plugin-groups.test.mjs。在 frontend 目录执行 node node_modules/typescript/bin/tsc -p plugins/harmony。服务端验证在 backend 目录执行 cargo test --locked -p deviceforge-harmony-device-plugin -- --test-threads=3。
+
+在仓库根执行 `node frontend/plugins/harmony/tests/webcodecs-smoke.mjs` 验证两种播放方式。测试需要 Chrome、JDK、FFmpeg 和本地 HOScrcpy SDK。脚本使用回环地址模拟局域网 HTTP 页面，校验首帧、连续播放、横竖屏切换和停止后的资源释放，无需连接手机。

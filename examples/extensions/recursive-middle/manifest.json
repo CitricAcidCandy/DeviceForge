@@ -1,0 +1,20 @@
+{
+  "manifest_version": 1,
+  "id": "extension_middle_demo",
+  "version": "0.1.0",
+  "name": "插件扩展面中间层示例",
+  "description": "向所有者扩展面提供视图，同时在自己的视图内开放第二个扩展面。",
+  "market": {
+    "summary": "既扩展其他插件，也允许第三方继续扩展自己",
+    "keywords": ["示例", "扩展面", "中间层"],
+    "categories": ["ui", "integration"], "applies_to": ["deviceforge"],
+    "supports_mcp": "none", "supports_agent": true, "restart_policy": "plugin_reload",
+    "author": "DeviceForge", "license": "MIT", "visibility": "internal", "details": {}
+  },
+  "components": [{
+    "kind": "browser", "files": ["browser/index.js"],
+    "entrypoints": {"any": {"runtime": "browser", "path": "browser/index.js"}},
+    "plugin": {"api_version": 2}
+  }],
+  "requirements": [], "dependencies": {"format_version": 1, "dependencies": []}
+}

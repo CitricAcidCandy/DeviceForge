@@ -10,7 +10,7 @@ import { categoryLabels, describeDetail, installBlock, kindLabels, mcpLabels, ne
 import { resourceKey, distinctSummary, platformName } from './identity.ts';
 import { inspectionId } from './card.tsx';
 import { StudioToggle } from './toggle.tsx';
-import { StudioPreview } from './preview.tsx';
+import { StudioPreview, StudioStripes } from './preview.tsx';
 import { describeStudioState } from './installed-catalogue.ts';
 import { isLegacyCleanupWarning } from '../installations.ts';
 import { studioContentWidth, studioScrollContent, studioScrollViewport } from './scroll.ts';
@@ -79,8 +79,10 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
     revision: props.installationRevisionAtOpen === undefined ? installation?.revision ?? null : props.installationRevisionAtOpen,
   }));
   const region = useRef<HTMLElement>(null);
+  const closing = useRef(false);
   const capture = useStudioCoverOrigin();
   const closeInspector = () => {
+    closing.current = true;
     capture(region.current?.querySelector<HTMLElement>('[data-studio-cover]') ?? null);
     props.onClose();
   };
@@ -97,14 +99,14 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
       surface?.querySelector<HTMLElement>('[data-marketplace-technical]')?.scrollIntoView?.({ block: 'start' });
     return () => {
       const focused = document.activeElement;
-      const shouldReturn = !focused || focused === document.body || focused === document.documentElement || !!surface?.contains(focused);
+      const shouldReturn = closing.current || !focused || focused === document.body || focused === document.documentElement || !!surface?.contains(focused);
       if (!shouldReturn) return;
       queueMicrotask(() => {
         const preferred = trigger?.current;
         const origin = preferred?.isConnected && !preferred.disabled ? preferred : fallback?.current;
         if (!props.visibility.current || !origin?.isConnected || origin.disabled || origin.closest('[hidden],[inert]')) return;
         const next = document.activeElement;
-        if (next && next !== document.body && next !== document.documentElement && next !== origin && !surface?.contains(next)) return;
+        if (next && next !== focused && next !== document.body && next !== document.documentElement && next !== origin && !surface?.contains(next)) return;
         const style = document.defaultView?.getComputedStyle(origin);
         if (style?.display === 'none' || style?.visibility === 'hidden') return;
         origin.focus({ preventScroll: true });
@@ -187,8 +189,8 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
         <div className="flex min-w-0 flex-wrap items-center gap-4">
           <StudioPreview entry={entry} usage="inspector" compact />
           <div className="min-w-0 flex-1 basis-48">
-            <h1 data-resource-title className="break-words text-2xl leading-8 font-semibold tracking-tight text-balance">{entry.name}</h1>
-            <p className="mt-1 break-words text-[13px] leading-5 text-muted-foreground">v{installed?.version || entry.version}{entry.author ? ` · ${entry.author}` : ''}</p>
+            <h1 data-resource-title className="break-words text-[28px] leading-9 font-bold tracking-tight text-balance">{entry.name}</h1>
+            <p className="mt-1 break-words text-[13px] leading-5 text-muted-foreground"><span className="font-mono">v{installed?.version || entry.version}</span>{entry.author ? ` · ${entry.author}` : ''}</p>
             {!confirming && update && installationWarning && <p role="status" className={`mt-2 ${warningClass}`}>{installationWarning}</p>}
           </div>
           {installed && <div className="ml-auto flex flex-wrap items-center gap-5">
@@ -226,7 +228,7 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
       {!installed && props.onMigrate && <Button type="button" variant="outline" disabled={busy} onClick={props.onMigrate}>合并旧安装</Button>}
       <div className={`grid min-w-0 items-start gap-6 ${hasOverview ? '@min-[820px]/inspection:grid-cols-[minmax(0,1fr)_320px] @min-[820px]/inspection:gap-x-10' : ''}`}>
         <div data-marketplace-overview hidden={!hasOverview} className="min-w-0 space-y-3">
-          {content && <h2 className="text-base font-semibold">简介</h2>}
+          {content && <h2 className="flex items-center gap-3 text-base font-semibold"><StudioStripes />简介</h2>}
           {content && <p className="whitespace-pre-wrap break-words text-sm leading-7 text-body">{content}</p>}
           {homepage && <a href={homepage} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center gap-1 text-[13px] text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">项目主页<ArrowUpRight className="size-3.5" /></a>}
         </div>
