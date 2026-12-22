@@ -2,6 +2,7 @@ import * as React from 'react';
 import type { JsonValue } from '../../../frontend/src/plugin-sdk/index.ts';
 import { array, object, text } from './protocol.ts';
 
+import { StudioIcon, StudioSegments, StudioTag } from '../../../frontend/src/components/StudioControls/index.tsx';
 export const fieldClass = 'min-w-0 rounded-md border border-[var(--input)] bg-[var(--surface-card)] px-2 py-1.5 text-[13px] text-[color:var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50';
 export function Button({ children, primary = false, soft = false, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; soft?: boolean }) {
   return <button type="button" {...props} className={`${primary
@@ -10,6 +11,20 @@ export function Button({ children, primary = false, soft = false, ...props }: Re
       : 'border-[var(--hairline)] bg-[var(--surface-card)] text-[color:var(--foreground)] hover:bg-[var(--surface-hover)]'} min-h-9 shrink-0 rounded-lg border px-3 py-1.5 text-[13px] disabled:cursor-not-allowed disabled:opacity-50 ${props.className ?? ''}`}>
     {children}
   </button>;
+}
+export type SourceKind = 'browser' | 'server';
+export function SourceTag({ kind }: { kind: SourceKind }) {
+  return <StudioTag tone={kind === 'server' ? 'violet' : 'blue'} icon={<StudioIcon name={kind} size={12} />}>{kind === 'browser' ? '前端' : '后端'}</StudioTag>;
+}
+export function SourceFilter({ value, onChange, sources, roomy = false }: {
+  roomy?: boolean;
+  value: SourceKind | ''; onChange: (kind: SourceKind | '') => void; sources?: readonly (SourceKind | undefined)[];
+}) {
+  const count = (kind: SourceKind) => sources?.filter(source => source === kind).length;
+  return <StudioSegments roomy={roomy} label="插件来源" value={value} onChange={onChange} options={[
+    { value: '', label: '全部', count: sources?.length }, { value: 'browser', label: '前端', count: count('browser') },
+    { value: 'server', label: '后端', count: count('server') },
+  ]} />;
 }
 export function Badge({ children, warning = false }: { children: React.ReactNode; warning?: boolean }) {
   return <span className={`${warning ? 'bg-[var(--warning)]/10 text-[color:var(--warning)]' : 'bg-[var(--studio-action-soft)] text-[color:var(--text-body)]'} inline-flex rounded px-1.5 py-0.5 text-xs`}>{children}</span>;

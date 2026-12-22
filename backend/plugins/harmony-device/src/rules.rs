@@ -71,6 +71,61 @@ pub(crate) fn packages(stdout: &[u8], stderr: &[u8]) -> Result<serde_json::Value
     Ok(result)
 }
 
+// bm dump -a -l 一次返回当前用户的包名和本地化名称。不把资源路径当成图片或网址。
+pub(crate) fn launcher(stdout: &[u8], stderr: &[u8]) -> Result<serde_json::Value> {
+    #[derive(serde::Deserialize)]
+    struct Entry {
+        #[serde(rename = "bundleName")]
+        identifier: String,
+        #[serde(default)]
+        label: Option<String>,
+    }
+    text(b"", stderr)?;
+    let entries: Vec<Entry> = match serde_json::from_slice(stdout) {
+        Ok(entries) => entries,
+        Err(_) => {
+            text(stdout, stderr)?;
+            return Err(Error::Dependency("设备不支持批量读取应用名，请按包名读取"));
+        }
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut names = Vec::new();
+    let mut apps = Vec::new();
+    for entry in &entries {
+        let id = entry.identifier.as_str();
+        if package(id).is_err() || !seen.insert(id) {
+            return Err(Error::Dependency("应用清单中的包名无效或重复"));
+        }
+        let name = entry
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 512 && !s.chars().any(char::is_control))
+            .unwrap_or(id);
+        names.push(id);
+        apps.push(serde_json::json!({"identifier":id,"label":name}));
+    }
+    Ok(
+        serde_json::json!({"output":names.join("\n"),"identifier_format":"bundle-name","applications":apps}),
+    )
+}
+
+#[test]
+fn launcher_labels_preserve_identity_and_reject_partial_results() {
+    let apps = launcher(
+        r#"[{"bundleName":"com.demo.12","label":"  游戏 "},{"bundleName":"org.app","label":null}]"#
+            .as_bytes(),
+        b"",
+    )
+    .unwrap();
+    assert_eq!(apps["output"], "com.demo.12\norg.app");
+    assert_eq!(apps["applications"][0]["label"], "游戏");
+    assert_eq!(apps["applications"][1]["label"], "org.app");
+    assert!(launcher(br#"[{"bundleName":"a.b"},{"bundleName":"a.b"}]"#, b"").is_err());
+    assert!(launcher(br#"[{"bundleName":"a.b"},{"bundleName":"bad"}]"#, b"").is_err());
+    assert!(launcher(b"[]", b"error").is_err());
+}
+
 pub(crate) fn artifact_id(value: &str) -> Result<()> {
     if value.len() != 36
         || !value.bytes().enumerate().all(|(index, byte)| {

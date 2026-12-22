@@ -2,6 +2,10 @@
 
 本目录按 Ant Design Pro 的具名组件目录组织：每个跨功能复用组件使用 PascalCase 目录和 index.tsx 入口。官方基础控件、通用组合、第三方库包装均位于 components 根目录，例如 Button、FormField、CodeEditor；不按 ui、common 或供应商再分类。当前仅保留实际组件，不预建 CodeEditor 等未实现目录。
 
+## Studio 控件
+
+[StudioControls](StudioControls/index.tsx) 提供 `StudioTab` 一级页签、`StudioSegments` 斜切单选筛选、`StudioStatus` 状态点、`StudioSearch` 搜索框、`StudioTag` 标签、`StudioIcon` 线性图标和 `StudioPrimaryButton` 主操作。Radix 页签使用 [StudioTabsTrigger](Tabs/index.tsx)，与 `StudioSegments` 共用斜切样式。只读标签用浅色，状态用圆点和文字，实底保留给主操作和选中的分段。新增风格化控件优先复用公共库，业务判断放在调用方。
+
 ## 公开入口与私有实现
 
 components/index.ts 显式汇总公开组件及类型。业务消费者可使用汇总入口或具体具名组件入口；组件内部必须按具体入口导入兄弟组件，不回引根汇总文件，避免循环依赖。FormField 目录保留原 Field 导出名称。目录可按实际复杂度增加 types.ts、hooks.ts、style.module.css 和 components/ 私有子组件；私有文件不加入根汇总入口，不创建空文件。

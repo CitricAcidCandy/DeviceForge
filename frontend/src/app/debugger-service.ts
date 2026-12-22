@@ -38,7 +38,7 @@ export async function invokeDebuggerPublic(options: DebuggerPublicOptions, reque
   combined.throwIfAborted();
   if (value.action === 'capabilities' || value.action === 'status') {
     return { logId: null, data: { protocol_version: 1, stage: 'integration', local_only: true,
-      bridge: { ...options.snapshot() }, source_breakpoints: false, arbitrary_evaluation: false,
+      installation_directory: Boolean(options.installation), bridge: { ...options.snapshot() }, source_breakpoints: false, arbitrary_evaluation: false,
       plugin_data: { catalog: true, read: true, write: true, registration_required: true },
       automation: { run: true, max_steps: 32, total_timeout_ms: 28000,
         step_timeout_ms: 10000, result_binding: ['target_from_step', 'revision_from_step'],

@@ -44,7 +44,7 @@ export function DataView({ state, controller, narrow }: { state: DebuggerState; 
       setDirty(false); setBaseRevision(latest.dataSnapshot.revision); setDraft(latest.dataSnapshot.value); setJsonText(JSON.stringify(latest.dataSnapshot.value, null, 2));
     }
   }
-  if (state.target?.kind === 'server') return <Empty title="服务器数据通过公开能力读取">服务器插件仍沿原公开服务与任务入口使用。此面板只显示浏览器插件主动登记的数据源。</Empty>;
+  if (state.target?.kind === 'server') return <Empty title="该插件没有可查看的页面数据">可在「调用能力」中查看插件公开的服务和操作。</Empty>;
   const errors = source && snapshot ? [...Object.values(fieldErrors).filter(Boolean), ...(source.schemaComplete ? validateInput(draft, source.schema) : [])] : [];
   const policy = source?.applyPolicy === 'next_invocation' ? '下次调用生效' : source?.applyPolicy === 'reload' ? '重载后生效' : source?.applyPolicy === 'immediate' ? '按插件声明立即生效' : '生效方式未提供，请核对插件';
   return <div className={`grid gap-6 ${narrow ? 'grid-cols-1' : 'grid-cols-[224px_minmax(0,1fr)]'}`}>

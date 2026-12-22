@@ -113,7 +113,10 @@ impl Handler {
                 let catalog = self.catalog().await?;
                 let index = catalog.index.as_ref().ok_or_else(Failure::transport)?;
                 if name == "deviceforge.search" {
-                    let (requested_view, requested_action) = index::parse_view_options(&input);
+                    let (mut requested_view, requested_action) = index::parse_view_options(&input);
+                    if input["includeSchema"] == true || input["include_schema"] == true {
+                        requested_view.get_or_insert(schema_slice::SchemaView::Schema);
+                    }
                     let mut result = index.search(input).map_err(Failure::invalid)?;
                     let is_detail = result.get("id").is_some();
                     let entry = if is_detail {
@@ -142,10 +145,7 @@ impl Handler {
                                 entry[key] = value.clone();
                             }
                         }
-                        if is_detail
-                            || requested_view.is_some()
-                            || requested_action.is_some()
-                        {
+                        if is_detail || requested_view.is_some() || requested_action.is_some() {
                             schema_slice::apply_view_to_entry(
                                 entry,
                                 requested_view,
@@ -157,7 +157,10 @@ impl Handler {
                 }
                 let (target, arguments, result_control) =
                     index.target(input).map_err(Failure::invalid)?;
-                let control = result_control.unwrap_or_else(|| json!({"max_chars": 8000}));
+                let mut control = result_control.unwrap_or_else(|| json!({}));
+                if control["detail"] != "full" && control.get("max_chars").is_none() {
+                    control["max_chars"] = json!(8000);
+                }
                 self.channel
                     .invoke_with_result(&target, arguments, catalog.revision, Some(control))
                     .await

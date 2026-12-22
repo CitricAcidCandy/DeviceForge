@@ -11,7 +11,7 @@ import { workspacePluginPackages } from '../scripts/workspace-plugin-packages.ts
 import { createExtensionRegistry } from '../src/plugins/extensions/registry.ts';
 import { createWorkspaceRegistry } from '../src/plugins/workspace/index.ts';
 import { DEVICE_CANVAS_TOOLS_POINT, canvasToolSchema } from '../plugins/devices/src/contracts.ts';
-import type { DeviceRef, Dispose, HostContext, JsonValue, WorkspaceInstanceInput } from '../src/plugin-sdk/index.ts';
+import type { DeviceRef, DeviceSnapshot, Dispose, HostContext, JsonValue, WorkspaceInstanceInput } from '../src/plugin-sdk/index.ts';
 
 const browser = new JSDOM('<!doctype html><html><body></body></html>', {
   url: 'http://localhost/', pretendToBeVisual: true,
@@ -86,8 +86,19 @@ const devA: DeviceRef = { providerId: 'prov-a', generation: 'g1', localId: 'same
 const devB: DeviceRef = { providerId: 'prov-b', generation: 'g2', localId: 'same-serial' };
 
 function toSdkDirectory(dir: ReturnType<typeof directory>) {
+  const { definition, ...provider } = dir.provider;
   return {
-    provider: dir.provider,
+    provider: {
+      ...provider,
+      definition: {
+        apiVersion: definition.api_version,
+        platform: definition.platform,
+        discoverOperation: definition.discover_operation,
+        capabilities: definition.capabilities.map(({ execution_timeout_ms, ...capability }) => ({
+          ...capability, ...(execution_timeout_ms == null ? {} : { executionTimeoutMs: execution_timeout_ms }),
+        })),
+      },
+    },
     observedAt: dir.observed_at,
     discoveryJobId: dir.discovery_job_id,
     devices: dir.devices.map((d) => ({
@@ -97,8 +108,8 @@ function toSdkDirectory(dir: ReturnType<typeof directory>) {
         localId: d.reference.local_id,
       },
       state: d.state,
-      model: d.model,
-      capabilities: d.capabilities,
+      model: d.model ?? null,
+      capabilities: d.capabilities.map(cap => ({ ...cap, reason: cap.reason ?? null })),
     })),
   };
 }
@@ -112,18 +123,21 @@ function createMockDevices(onlineA = true, onlineB = false) {
   dirB.provider.definition.capabilities.push({ id: 'input', version: 1, access: 'write', scope: 'device', operation: 'op.input' });
   dirB.devices[0]!.state = onlineB ? 'online' : 'offline';
   dirB.devices[0]!.capabilities.push({ id: 'input', version: 1, available: onlineB, reason: null });
-  let snap = {
+  let snap: DeviceSnapshot = {
     providers: [dirA.provider, dirB.provider],
     directories: [dirA, dirB],
-    selection: devA as DeviceRef | null,
+    selection: devA,
     selected: dirA.devices[0] ?? null,
-    refreshing: false,
-    error: null,
   };
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(snapshot: DeviceSnapshot) => void>();
+  const unexpectedDeviceCall = async (): Promise<never> => { throw new Error('画布工具测试不应刷新目录或调用设备'); };
   const devices = {
+    refreshProviders: unexpectedDeviceCall,
+    refreshDirectories: unexpectedDeviceCall,
+    refreshProvider: unexpectedDeviceCall,
+    invoke: unexpectedDeviceCall,
     snapshot: () => snap,
-    subscribe: (listener: () => void) => {
+    subscribe: (listener: (snapshot: DeviceSnapshot) => void) => {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
@@ -149,11 +163,11 @@ function createMockDevices(onlineA = true, onlineB = false) {
             : dir,
         ),
       };
-      for (const listener of [...listeners]) listener();
+      for (const listener of [...listeners]) listener(snap);
     },
     select(ref: DeviceRef | null) {
       snap = { ...snap, selection: ref };
-      for (const listener of [...listeners]) listener();
+      for (const listener of [...listeners]) listener(snap);
     },
     listenerCount: () => listeners.size,
   };
@@ -171,7 +185,7 @@ function createHostEnv(options: { onlineA?: boolean; onlineB?: boolean; mount?: 
     apiVersion: 2,
     signal: rootController.signal,
     onDispose: track,
-    devices: devices as NonNullable<HostContext['devices']>,
+    devices,
     listOperations: async () => ({ data: [], logId: null }),
     subscribeOperations: () => () => {},
     submit: async () => { throw new Error('unused'); },
@@ -356,7 +370,7 @@ test('归属/代次校验、稳定连接、异常插件隔离与按 DeviceRef �
 
   // 全局 selection 切到 devB，但 canvas-a 绑定 devA，仍应解析 devA 在线与权限
   env.devices.select(devB);
-  const devSnap = env.devices.snapshot() as unknown as ReturnType<NonNullable<HostContext['devices']>['snapshot']>;
+  const devSnap = env.devices.snapshot();
   assert.equal(resolveCanvasOnline(devSnap, devA), true);
   assert.equal(resolveCanvasOnline(devSnap, devB), false);
   assert.equal(resolveCanvasCapabilities(devSnap, devA).some((c) => c.id === 'input' && c.available), true);

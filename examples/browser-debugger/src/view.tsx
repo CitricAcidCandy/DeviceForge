@@ -1,3 +1,5 @@
+import { pluginGroups, pluginKey, pluginName } from './plugin-groups.ts';
+import { StudioTab } from '../../../frontend/src/components/StudioControls/index.tsx';
 import * as React from 'react';
 import type { HostContext } from '../../../frontend/src/plugin-sdk/index.ts';
 import type { DebuggerController } from './controller.ts';
@@ -5,6 +7,7 @@ import { ballPosition, fit, initialRect, resizeByKey, snapPanel } from './geomet
 import type { Rect } from './geometry.ts';
 import { readBallObstacles, watchBallObstacles } from './ball-obstacles.ts';
 import { DEBUGGER_STYLE } from './style.ts';
+import { TimelineView } from './timeline-view.tsx';
 import { TreeView } from './tree-view.tsx';
 import { TargetsView } from './targets-view.tsx';
 import { InvokeView } from './invoke-view.tsx';
@@ -18,12 +21,13 @@ interface PositionStyle extends React.CSSProperties {
   '--df-x': string; '--df-y': string; '--df-width'?: string; '--df-height'?: string;
 }
 interface BallPlacement { readonly x: number; readonly y: number; readonly side: 'left' | 'right' }
-type Surface = 'process' | 'targets' | 'tree' | 'data' | 'invoke' | 'details' | 'report';
-const surfaceTitles: Record<Surface, string> = { process: '调试过程', targets: '选择调试插件', tree: '检查界面', data: '查看数据',
-  invoke: '调用公开能力', details: '技术详情', report: '保存调试报告' };
+type Surface = 'process' | 'targets' | 'tree' | 'data' | 'invoke' | 'details' | 'logs' | 'report';
+const surfaceTitles = { process: '调用记录', tree: '界面检查', data: '查看数据', invoke: '调用能力', logs: '事件与日志', details: '技术详情', report: '保存报告' };
 export function DebuggerApp({ controller, context }: { controller: DebuggerController; context: HostContext }) {
   const state = React.useSyncExternalStore(controller.subscribe, controller.snapshot, controller.snapshot);
   const [surface, setSurface] = React.useState<Surface>('process');
+  const [paused, setPaused] = React.useState(false);
+  const [logQuery, setLogQuery] = React.useState('');
   const [rect, setRect] = React.useState<Rect>({ x: 112, y: 48, width: 1200, height: 704 });
   const [ball, setBall] = React.useState<BallPlacement>({ x: 16, y: 16, side: 'right' });
   const [keyboardRect, setKeyboardRect] = React.useState<Rect | null>(null);
@@ -63,7 +67,7 @@ export function DebuggerApp({ controller, context }: { controller: DebuggerContr
     return () => cancelAnimationFrame(frame);
   }, [state.open]);
   React.useEffect(() => { if (state.requested) setSurface('targets'); }, [state.requested]);
-  React.useEffect(() => { if (state.sessionId) setSurface('process'); }, [state.sessionId]);
+  React.useEffect(() => { if (state.observers[0]) { setSurface('process'); setPaused(false); } }, [state.observers[0]?.sessionId]);
   React.useEffect(() => {
     if (!state.open) return;
     let checking = false, closed = false;
@@ -73,12 +77,12 @@ export function DebuggerApp({ controller, context }: { controller: DebuggerContr
       void (async () => {
         try {
           await controller.checkConnection();
-          if (!closed && state.sessionId && surface === 'process') await controller.refreshActivity();
+          if (!closed && !paused && state.sessionId && surface === 'process') await controller.refreshActivity();
         } finally { checking = false; }
       })();
     }, 5000);
     return () => { closed = true; clearInterval(timer); };
-  }, [state.open, state.sessionId, surface, controller]);
+  }, [state.open, state.sessionId, surface, paused, controller]);
   React.useEffect(() => {
     if (!state.busy?.startsWith('拾取')) return;
     const doc = ballRef.current?.ownerDocument;
@@ -120,12 +124,19 @@ export function DebuggerApp({ controller, context }: { controller: DebuggerContr
   const ballStyle: PositionStyle = { '--df-x': `${ball.x}px`, '--df-y': `${ball.y}px` };
   const disconnected = state.stale || (Boolean(state.instanceId) && !state.connected);
   const canOperate = Boolean(state.sessionId) && !state.stale && state.connected && !state.busy;
-  const selecting = surface === 'targets' || !state.target;
+  const selecting = surface === 'targets' || !state.target || !state.sessionId;
+  const groups = pluginGroups(state.observers.map(row => row.target), state.instanceId);
   const process = surface === 'process' && !selecting;
   const current = state.activity?.items.find(item => item.commandId === state.activitySelectedId)
     ?? (state.activityDetail?.commandId === state.activitySelectedId ? state.activityDetail : null);
-  const summary = selecting ? { title: '先选择要调试的插件', description: '选择插件 → 让 Agent 调用调试工具 → 在这里查看过程与结果。', warning: false }
-    : { title: surfaceTitles[surface], description: disconnected ? '最后观测内容已过期，仅供只读查看。' : '当前插件的公开能力；所有修改仍按实际回执确认。', warning: disconnected };
+  const narrow = rect.width < 880;
+  function logs(id: string) { setLogQuery(id); setSurface('logs'); void controller.logs(id, true); }
+  function navigate(next: Surface) {
+    setSurface(next);
+    if (next === 'data') data();
+    if (next === 'logs') setLogQuery('');
+    if (next === 'process' && !paused) void controller.refreshActivity();
+  }
   async function pick() {
     setSurface('tree');
     await controller.action('pick', null, '', false, false);
@@ -161,40 +172,48 @@ export function DebuggerApp({ controller, context }: { controller: DebuggerContr
         }
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (state.busy?.startsWith('拾取')) controller.cancel(); else collapse(); }
       }}>
-      <header className="flex min-h-[72px] shrink-0 touch-none flex-wrap items-center gap-3 border-b border-[var(--hairline)] px-6 py-3 select-none"
+      <header className="flex min-h-[60px] shrink-0 touch-none flex-wrap items-center gap-x-4 gap-y-1 bg-[var(--studio-black)] px-5 py-2 text-[color:var(--studio-white)] select-none"
         title="拖动标题栏移动面板，靠近窗口边缘时吸附"
-        onPointerDown={(event) => pointerStart('move', event)} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd}>
-        <div className="mr-auto min-w-0"><h1 id="deviceforge-debugger-title" className="truncate text-[18px] font-semibold">{selecting ? '选择调试插件' : surfaceTitles[surface]}</h1>
-          <p className="mt-1 truncate text-xs text-[color:var(--text-muted)]">{state.target ? `${disconnected ? '最后调试' : '正在调试'}：${state.target.pluginId} · ${state.target.kind === 'server' ? '服务器插件' : '浏览器插件'}` : '在这里选择插件，无需寻找插件页面'}</p></div>
-        <span className={`${disconnected ? 'bg-[var(--warning)]/10 text-[color:var(--warning)]' : state.connected ? 'bg-[var(--success)]/5 text-[color:var(--success)]' : 'bg-[var(--muted)] text-[color:var(--text-muted)]'} rounded-full px-4 py-1.5 text-xs`}>{disconnected ? '已断开' : state.connected ? '已连接' : '待连接'}</span>
-        {state.target && <Button soft onClick={() => setSurface('targets')}>更换插件</Button>}
-        <Button aria-label="收起调试器，保留会话" onClick={collapse}>收起</Button><button type="button" aria-label="关闭调试会话，保留悬浮入口" className="size-9 rounded-lg text-lg text-[color:var(--text-muted)] hover:bg-[var(--surface-hover)]" onClick={() => { void controller.close().then(() => ballRef.current?.focus()); }}>×</button>
+        onPointerDown={event => pointerStart('move', event)} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd}>
+        <h1 id="deviceforge-debugger-title" className="flex shrink-0 items-center gap-3 text-[17px] font-semibold">
+          <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-lg bg-[var(--studio-divider)]">⌘</span>插件调试器</h1>
+        <span className="mr-auto flex items-center gap-2 text-xs"><span className={`${!disconnected && state.connected ? 'bg-[var(--studio-lime)]' : 'bg-[var(--studio-muted)]'} size-2 rounded-full`} />{disconnected ? '已断开' : state.connected ? '已连接' : '待连接'}</span>
+        {!selecting && state.target && <label className={`${narrow ? 'order-last w-full' : 'max-w-[42%]'} flex min-w-0 items-center gap-2 text-xs text-[color:var(--studio-muted)]`}>
+          <span className="shrink-0">操作插件</span>
+          {groups.length < 2 ? <strong className="truncate text-sm text-[color:var(--studio-white)]">{pluginName(state.target)}</strong> :
+            <select aria-label="操作插件" className="h-9 min-w-0 flex-1 truncate rounded-md bg-[var(--studio-divider)] px-3 text-[13px] text-[color:var(--studio-white)]" value={pluginKey(state.target)}
+              disabled={Boolean(state.busy)} onChange={event => void controller.activatePlugin(event.currentTarget.value)}>
+              {groups.map(group => <option key={group.key} value={group.key}>{group.name}</option>)}
+            </select>}
+        </label>}
+        {state.sessionId && selecting ? <button type="button" className="text-[13px]" onClick={() => { controller.clearRequested(); setSurface('process'); }}>返回记录</button>
+          : !selecting && <button type="button" className="text-[13px]" onClick={() => setSurface('targets')}>更换插件 ({groups.length})</button>}
+        <button type="button" aria-label="收起调试器，保留会话" className="text-[13px]" onClick={collapse}>收起</button>
+        <button type="button" aria-label="关闭调试会话，保留悬浮入口" className="size-8 rounded-md text-xl hover:bg-[var(--studio-divider)]" onClick={() => { void controller.close().then(() => ballRef.current?.focus()); }}>×</button>
       </header>
-      {!process && <div className={`${summary.warning ? 'bg-[var(--warning)]/10' : 'bg-[var(--muted)]'} min-h-24 shrink-0 space-y-2 px-6 py-4`}>
-        <h2 className={`text-lg font-semibold ${summary.warning ? 'text-[color:var(--warning)]' : 'text-[color:var(--foreground)]'}`}>{summary.title}</h2>
-        <p className="text-[13px] leading-relaxed text-[color:var(--text-muted)]">{summary.description}</p>
-      </div>}
-      <div className={`${process ? 'flex flex-col overflow-hidden' : 'overflow-auto p-6'} min-h-0 flex-1`}>
-        {state.error && <div role="alert" className={`${process ? 'mx-6 my-3 shrink-0' : 'mb-3'} space-y-2 rounded-md bg-[var(--destructive)]/5 p-3 text-[13px] text-[color:var(--destructive)]`}><p>{state.error.message}</p><code className="block break-all text-xs">{state.error.code}</code><CopyId value={state.error.logId} /></div>}
+      {!selecting && <nav aria-label="调试工具" className={`${narrow ? 'flex-wrap gap-x-3 px-3' : 'gap-6 px-5'} flex min-h-12 shrink-0 items-stretch border-b-2 border-[var(--studio-black)] py-1.5`}>
+        {(Object.keys(surfaceTitles) as (keyof typeof surfaceTitles)[]).map(key => <StudioTab key={key} aria-pressed={key === surface}
+          className={key === 'report' ? 'ml-auto' : ''} onClick={() => navigate(key)}>{surfaceTitles[key]}</StudioTab>)}
+      </nav>}
+      <div className={`${process || selecting ? 'flex flex-col overflow-hidden' : 'overflow-auto p-6'} min-h-0 flex-1`}>
+        {state.error && <div role="alert" className={`${process || selecting ? 'mx-4 my-2 max-h-28 shrink-0 overflow-auto' : 'mb-3'} space-y-2 rounded-md bg-[var(--destructive)]/5 p-3 text-[13px] text-[color:var(--destructive)]`}><p>{state.error.message}</p><code className="block break-all text-xs">{state.error.code}</code><CopyId value={state.error.logId} /></div>}
         {disconnected && <div className={`${process ? 'shrink-0 border-b border-[var(--hairline)] bg-[var(--warning)]/10 px-6 py-3' : 'mb-4'} flex flex-wrap items-center gap-3 text-[13px] text-[color:var(--warning)]`}><span className="mr-auto">{state.target ? '最后观测已过期；' : '调试连接已断开；'}重新连接只恢复观察，不重放先前动作。</span><Button disabled={Boolean(state.busy)} onClick={() => void controller.reconnect(true)}>{state.target ? '重新连接并核对目标' : '重新连接调试器'}</Button></div>}
-        {selecting ? <TargetsView state={state} controller={controller} /> : <>
-          {surface === 'process' && <ActivityView state={state} controller={controller} narrow={rect.width < 1040} onData={data} onInspect={() => void pick()} onDetails={() => setSurface('details')} onTargets={() => setSurface('targets')} />}
-          {surface === 'tree' && <><p className="mb-4 text-sm text-[color:var(--text-muted)]">在页面上选择后查看简短结果；完整树和查询工具可按需展开。</p><ResultView value={state.result} /><details className="mt-4 rounded-xl border border-[var(--hairline)] p-4"><summary className="cursor-pointer text-sm font-medium">节点树、属性与界面检查工具</summary><div className="mt-4"><TreeView state={state} controller={controller} /></div></details></>}
+        {selecting ? <TargetsView state={state} controller={controller} narrow={narrow} /> : <>
+          {surface === 'process' && <ActivityView state={state} controller={controller} key={state.observers[0]?.sessionId} narrow={narrow} onLogs={logs} onData={data} onInspect={() => void pick()} onDetails={() => setSurface('details')} onTargets={() => setSurface('targets')} />}
+          {surface === 'logs' && <TimelineView state={state} controller={controller} initialQuery={logQuery} />}
+          {surface === 'tree' && <><div className="mb-4 flex flex-wrap items-center gap-3"><Button primary disabled={!canOperate || state.target?.kind !== 'browser'} onClick={() => void pick()}>在页面上选择</Button>
+            {state.target?.kind === 'server' && <span className="text-sm">该插件没有可检查的页面。</span>}</div><ResultView value={state.result} /><details open className="mt-4 rounded-xl border border-[var(--hairline)] p-4"><summary className="cursor-pointer text-sm font-medium">节点树、属性与界面检查工具</summary><div className="mt-4"><TreeView state={state} controller={controller} /></div></details></>}
           {surface === 'data' && <DataView state={state} controller={controller} narrow={rect.width < 1040} />}
-          {surface === 'invoke' && <><InvokeView state={state} controller={controller} /><div className="mt-4"><ResultView value={state.result} /></div></>}
+          {surface === 'invoke' && <><InvokeView key={state.sessionId} state={state} controller={controller} /><div className="mt-4"><ResultView value={state.result} /></div></>}
           {surface === 'details' && <DetailsView state={state} controller={controller} context={context} onInvoke={() => setSurface('invoke')} onResize={() => { setKeyboardRect(rect); sizeRef.current?.focus(); }} />}
-          {surface === 'report' && <ReportView state={state} controller={controller} context={context} />}
+          {surface === 'report' && <ReportView key={state.sessionId} state={state} controller={controller} context={context} />}
         </>}
       </div>
-      <footer className="relative flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-t border-[var(--hairline)] bg-[var(--surface-chrome)] px-6 py-2 pr-10">
-        {selecting ? <><p className="mr-auto text-[13px] text-[color:var(--text-muted)]">{state.target ? '选择后切换观察目标，不会停止业务插件。' : '尚未选择插件，调试器不会读取页面。'}</p>{state.target && <Button onClick={() => setSurface('process')}>返回调试过程</Button>}</> : <>
-          {surface !== 'process' && <Button soft onClick={() => setSurface('process')}>← 返回调试过程</Button>}
-          <details className="relative"><summary className="cursor-pointer rounded-lg bg-[var(--surface-card)] px-3 py-2 text-[13px] hover:bg-[var(--studio-selected)]">手动检查 ▾</summary><div className="absolute bottom-full left-0 z-10 mb-2 flex min-w-40 flex-col gap-1 rounded-xl border border-[var(--hairline)] bg-[var(--surface-raised)] p-2 shadow-lg">
-            <Button disabled={!canOperate || state.target?.kind !== 'browser'} onClick={() => void pick()}>在页面上选择</Button>
-            <Button disabled={!state.target} onClick={() => setSurface('tree')}>检查界面</Button><Button disabled={!state.target} onClick={data}>查看数据</Button><Button disabled={!state.target} onClick={() => setSurface('invoke')}>调用公开能力</Button>
-          </div></details><span className="mr-auto" />
-          <Button onClick={() => setSurface('details')}>技术详情 ›</Button>{current && <Button onClick={() => setSurface('report')}>保存报告</Button>}
-        </>}
+      <footer className="relative flex min-h-9 shrink-0 items-center gap-3 border-t border-[var(--hairline)] bg-[var(--surface-chrome)] pl-5 pr-10 text-xs text-[color:var(--text-muted)]">
+        <span className="mr-auto min-w-0 truncate" title={state.notice}>{state.busy || (selecting ? '选择插件' : process
+          ? `正在观察 ${groups.length} 个插件 · ${paused ? '自动刷新已暂停' : state.activityFollowing ? '跟随最新' : current ? '已固定第 ' + current.sequence + ' 条' : '已停止跟随'}`
+          : surface === 'report' ? `仅导出操作插件 · ${state.target && pluginName(state.target)}` : state.notice)}</span>
+        {process && <button type="button" className="shrink-0 text-[color:var(--foreground)]" onClick={() => { if (paused) void controller.refreshActivity(); setPaused(!paused); }}>{paused ? '继续刷新' : '暂停刷新'}</button>}
         {state.busy && <Button onClick={() => controller.cancel()}>停止等待</Button>}
         <span role="status" className="sr-only">{keyboardRect ? '方向键每次8像素，Shift32像素；Enter应用，Esc取消' : state.notice}</span>
         {keyboardRect && <button ref={sizeRef} type="button" className="text-[13px] font-medium text-[color:var(--studio-action-ink)]" onClick={() => setKeyboardRect(null)}>完成尺寸调整</button>}

@@ -241,6 +241,7 @@ test('市场成套候选打开并筛选，但不任意创建组件会话', async
   try {
     await controller.requestTargets([{ kind: 'browser', pluginId: 'example' }, { kind: 'server', pluginId: 'server' }], 'installation');
     assert.equal(controller.snapshot().open, true); assert.equal(controller.snapshot().requested?.candidates.length, 2);
+    assert.ok(controller.snapshot().targets.some(item => item.installationId === 'installation'));
     assert.equal(controller.snapshot().sessionId, null); assert.equal(requests.some((item) => item.input.action === 'open'), false);
   } finally { await controller.dispose(); }
 });

@@ -89,7 +89,7 @@ export function AppsPage({
   const [modules, setModules] = useDraft(services.drafts.apps.modules);
   const [installOpen, setInstallOpen] = useDraft(services.drafts.apps.installOpen);
   const [confirmation, setConfirmation] = useDraft(services.drafts.apps.confirmation);
-  const [rowMenu, setRowMenu] = useState<string | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ key: string; identifier: string } | null>(null);
   const reading = useAction();
   const action = useAction();
   const upload = useAction();
@@ -107,6 +107,7 @@ export function AppsPage({
   const currentReport = report?.key === key ? report : null;
   const summary = detailSummary(currentReport);
   const names = useMemo(() => new Map(currentList?.applications?.map((app) => [app.identifier, app.label])), [currentList]);
+  const icons = useMemo(() => new Map(currentList?.applications?.flatMap((app) => app.icon ? [[app.identifier, app.icon] as const] : [])), [currentList]);
   const query = filter.trim().toLowerCase();
   const filtered = currentList?.identifiers.filter((identifier) =>
     identifier.toLowerCase().includes(query) ||
@@ -115,14 +116,12 @@ export function AppsPage({
   ) ?? [];
   const rows = filtered.slice(0, visible);
   const rest = filtered.length - rows.length;
-  useEffect(() => {
-    if (rowMenu !== null && (!active || !rows.includes(rowMenu))) setRowMenu(null);
-  }, [active, rowMenu, rows]);
+  const openRow = active && rowMenu?.key === key && rows.includes(rowMenu.identifier) ? rowMenu.identifier : null;
+  useEffect(() => { if (rowMenu && !openRow) setRowMenu(null); }, [rowMenu, openRow]);
   const previousKey = useRef(key);
   useEffect(() => {
     if (previousKey.current === key) return;
     previousKey.current = key;
-    setRowMenu(null);
     reading.cancel();
     action.cancel();
     upload.cancel();
@@ -145,10 +144,11 @@ export function AppsPage({
       if (!selectedGate.capability)
         throw new ApiError('protocol', 'device_action_unavailable',
           selectedGate.reason || '当前设备不支持应用列表');
+      const rich = !!selectedGate.fields && 'launcher' in selectedGate.fields;
       const response = await executeDeviceTask(
         services,
         'packages',
-        deviceAction(target, selectedGate, {}),
+        deviceAction(target, selectedGate, rich ? { launcher: true } : {}),
         signal,
         decodeAppList,
       );
@@ -329,10 +329,11 @@ export function AppsPage({
                 const selected = currentReport?.capability === 'app.detail' && currentReport.identifier === identifier;
                 const metadata = selected ? summary : null;
                 const label = metadata?.label || names.get(identifier);
+                const icon = metadata?.icon || icons.get(identifier);
                 const split = identifier.lastIndexOf('.') + 1;
                 return <li key={identifier} data-selected={selected}
                   className="flex min-w-0 flex-wrap items-center gap-x-1 py-1.5 pl-1 hover:bg-studio-action-soft data-[selected=true]:bg-studio-selected @min-[480px]/apps:gap-x-3">
-                  {metadata?.icon && <img className="mr-1 size-8 shrink-0 rounded-lg" alt="" src={metadata.icon} />}
+                  {icon && <img className="mr-1 size-8 shrink-0 rounded-lg object-contain" alt="" src={icon} />}
                   <div className="min-w-0 flex-1 [overflow-wrap:anywhere] @min-[480px]/apps:flex @min-[480px]/apps:items-baseline @min-[480px]/apps:gap-3">
                     {label && label !== identifier && <strong className="text-sm font-semibold text-studio-black">{label}</strong>}
                     <div className="font-mono text-xs leading-5 text-studio-legend" title={identifier}>
@@ -347,8 +348,8 @@ export function AppsPage({
                       {selected ? '更新详情' : '详情'}
                     </button>
                   )}
-                  <DropdownMenu open={active && rowMenu === identifier}
-                    onOpenChange={(open) => setRowMenu(open ? identifier : null)}>
+                  <DropdownMenu open={openRow === identifier}
+                    onOpenChange={(open) => setRowMenu(open ? { key, identifier } : null)}>
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"
@@ -363,7 +364,7 @@ export function AppsPage({
                       <DropdownMenuLabel className="max-w-[260px] px-2 py-1 font-mono text-xs text-studio-legend [overflow-wrap:anywhere]">
                         {identifier}
                       </DropdownMenuLabel>
-                      {active && rowMenu === identifier && reference && (
+                      {openRow === identifier && reference && (
                         <AppEntryActions services={services} reference={reference} identifier={identifier} />
                       )}
                       <DropdownMenuSeparator />

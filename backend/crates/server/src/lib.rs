@@ -36,6 +36,7 @@ struct ApiState {
 }
 struct Gate {
     token: String,
+    cli_proxy: bool,
     window: Mutex<(Instant, u32)>,
     limit: u32,
     inflight: Arc<tokio::sync::Semaphore>,
@@ -409,6 +410,7 @@ fn build_router_with_dependencies(
         dependencies,
         gate: Arc::new(Gate {
             token,
+            cli_proxy: std::env::var("DEVICEFORGE_CLI_PROXY").as_deref() == Ok("1"),
             window: Mutex::new((Instant::now(), 0)),
             limit: requests_per_second,
             inflight: Arc::new(tokio::sync::Semaphore::new(128)),
@@ -574,6 +576,24 @@ fn build_router_with_dependencies(
         .with_state(state))
 }
 async fn guard(State(state): State<ApiState>, mut request: Request, next: Next) -> Response {
+    if state.gate.cli_proxy && request.uri().path() == "/mcp" {
+        use axum::extract::ConnectInfo;
+        use client_connection::ClientConnection;
+        let proxy = request
+            .extensions()
+            .get::<ConnectInfo<ClientConnection>>()
+            .is_some_and(|peer| peer.0.is_loopback());
+        let peer = request
+            .headers_mut()
+            .remove("x-deviceforge-peer")
+            .and_then(|v| v.to_str().ok()?.parse::<std::net::IpAddr>().ok());
+        let Some(ip) = peer.filter(|_| proxy) else {
+            return StatusCode::FORBIDDEN.into_response();
+        };
+        request.extensions_mut().insert(ConnectInfo(
+            ClientConnection::from_addresses((ip, 0).into(), None),
+        ));
+    }
     // 仅精确实时升级延后到命名空间认证；真实连接、来源和独立容量先核对。
     let realtime_upgrade = match realtime::prepare(&mut request, state.gate.realtime_runtime.clone()) {
         Ok(upgrade) => upgrade,

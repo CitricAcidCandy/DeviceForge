@@ -1,4 +1,14 @@
-import type { ActivityItem, ActivityPage } from './protocol.ts';
+import type { ActivityItem, ActivityPage, Target } from './protocol.ts';
+
+import { targetKey } from './protocol.ts';
+
+export interface Observer {
+  readonly target: Target;
+  readonly sessionId: string;
+  readonly eventCursor?: number;
+  readonly nextBefore: number | null;
+  readonly issue?: string | undefined;
+}
 
 const retainedLimit = 500;
 
@@ -30,4 +40,29 @@ export function latestActivitySequence(items: readonly ActivityItem[]): number {
 
 export function newActivityCount(items: readonly ActivityItem[], boundary: number): number {
   return items.filter(item => item.tool !== 'inspect' && item.sequence > boundary).length;
+}
+
+// 宿主序号跨插件递增。每个观察会话单独翻页，列表共用一个缓存上限。
+export function mergeSources(previous: ActivityPage | null, updates: readonly {
+  observer: Observer; page: ActivityPage | null;
+}[], pinned: string | null, earlier: boolean) {
+  const incoming: ActivityItem[] = [];
+  const observers = updates.map(({ observer, page }) => {
+    if (!page) return observer;
+    const key = targetKey(observer.target);
+    const old = previous && { ...previous, nextBefore: observer.nextBefore,
+      items: previous.items.filter(item => item.source && targetKey(item.source) === key) };
+    const { nextBefore } = mergeActivityPage(old, page, null, null, earlier);
+    incoming.push(...page.items.map(item => ({ ...item, source: observer.target })));
+    return { ...observer, nextBefore, issue: page.unavailable ?? undefined };
+  });
+  const cursor = Math.max(0, ...observers.map(source => source.nextBefore ?? 0));
+  const activity = mergeActivityPage(previous, {
+    target: observers.length === 1 ? observers[0]!.target : null,
+    items: incoming, nextBefore: cursor || null, retainedOnly: true,
+    gap: updates.some(update => update.page?.gap),
+    ...(observers.length === 1 && observers[0]?.issue ? { unavailable: observers[0].issue } : {}),
+  }, null, pinned, true);
+  const newest = incoming.sort((a, b) => b.sequence - a.sequence);
+  return { activity, observers, latest: newest.find(item => item.tool !== 'inspect') ?? newest[0] };
 }

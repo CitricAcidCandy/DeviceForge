@@ -20,7 +20,7 @@ test('文件插件激活定义两个独立扩展面，旧宿主仍可注册文�
   };
   await plugin.activate?.(host as unknown as HostContext);
   await plugin.activate?.({ ...host, extensions: { surfaces: {
-    features, define(definition: SurfaceDefinition) {
+    features: [...features, 'surface.presentation.floating@1', 'surface.presentation.content-fit@1'], define(definition: SurfaceDefinition) {
       definitions.push(definition);
       return { dispose() { removed.push(definition.id); } };
     },

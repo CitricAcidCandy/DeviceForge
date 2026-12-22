@@ -13,7 +13,7 @@ test('自动调试执行器与所属用例满足严格TS契约，只检查本功
   ];
   const program = ts.createProgram(roots, {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
-    strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true, noEmit: true,
+    jsx: ts.JsxEmit.ReactJSX, strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true, noEmit: true,
     skipLibCheck: true, allowImportingTsExtensions: true, esModuleInterop: true,
     lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'], types: ['node'],
   });

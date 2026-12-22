@@ -12,7 +12,7 @@ const PAGE_SIZE: usize = 10;
 const STALE: &str = "工具目录已变化，请重新搜索";
 const INVALID_CURSOR: &str = "游标无效，请保持查询条件或重新搜索";
 
-pub const INSTRUCTIONS: &str = "用 deviceforge.search 搜索工具或按 id 查参数。已知 id 可直接用 deviceforge.execute 执行，操作前确认影响范围。";
+pub const INSTRUCTIONS: &str = "用 deviceforge.search 查工具，已知 id 可直接用 deviceforge.execute。确认影响范围，任务需查终态。结果有 result_id 时按需调用 deviceforge.read_result 续读，勿重复提交。";
 
 pub fn tools() -> Vec<Tool> {
     let id = json!({"type":"string", "minLength":1});
@@ -58,7 +58,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::new(
             EXECUTE,
-            "按 id 与 arguments 执行工具。可选 result 控制返回字段/分页/预算。",
+            "按 id 和 arguments 执行。默认约 8000 字符，超出返回摘要。result 可选字段、分页和预算，detail=full 请求原文。",
             execute.as_object().unwrap().clone(),
         )
         .with_annotations(

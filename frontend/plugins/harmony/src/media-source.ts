@@ -57,7 +57,7 @@ export function mediaSourcePlayer(profile: string, sps: Uint8Array, pps: Uint8Ar
       if (ranges.length) {
         const end = ranges.end(ranges.length - 1);
         // 追上实时画面，兼顾静止屏幕很久才发一帧的场景。
-        if (!video.seeking && end - video.currentTime > (video.readyState <= 2 ? 0.04 : 0.25)) {
+        if (!video.seeking && end - video.currentTime > (video.readyState <= 2 ? 0.04 : 0.15)) {
           video.currentTime = end - 0.02;
         }
         if (video.currentTime - removed > 6) {

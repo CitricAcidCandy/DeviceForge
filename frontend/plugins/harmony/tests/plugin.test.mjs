@@ -28,7 +28,10 @@ const { capture, keys } = await import('../src/control.ts');
 const { packetReader, decoderMode, videoSink } = await import('../src/video.ts');
 const { initialization } = await import('../src/avc-mp4.ts');
 const { attachHarmonyDebug } = await import('../src/debug.ts');
-const { mirror } = await import('../src/mirror.ts');
+const { mirror, touchBytes } = await import('../src/mirror.ts');
+const { createHapInstaller } = await import('../src/hap-installer.ts');
+const { applyHapIcons, forgetHapIcon, readHapIcon, readHapIconFromBlob } = await import('../src/hap-icon.ts');
+const { zipSync, strToU8 } = await import('fflate');
 const { createDebugRegistry } = await import('../../../src/plugins/debugger/registry.ts');
 const { decodeAppList } = await import('@deviceforge/business-kit/device');
 const { LocalScreen } = await import('../../device-views/src/composition.tsx');
@@ -193,6 +196,107 @@ test('投屏首帧超时不撤销设备目录，不将 SDK 问题误报为未授
   } finally { await f.dispose(); }
 });
 
+test('直播手势只向已协商的会话发送一次，拒收时不再补发 HDC', async t => {
+  const { f, state, calls } = statusFixture(t);
+  state.result.touch_protocol = 1;
+  const request = f.context.transport.request;
+  const messages = [];
+  f.context.transport.request = async spec => {
+    if (!spec.path.endsWith('/input')) return request(spec);
+    messages.push(spec);
+    return { data: { id: spec.path.split('/')[4], accepted: messages.length === 1 } };
+  };
+  await activate(f);
+  const source = f.sources()[0].payload;
+  const controller = new AbortController();
+  const first = Promise.withResolvers();
+  const playing = source.stream(() => first.resolve(), controller.signal);
+  try {
+    await Promise.race([first.promise, playing]);
+    const point = { clientX: 257, clientY: 2, timeStamp: 0 };
+    const tap = source.gesture({ left: 0, top: 0, width: 720, height: 1280 }, { width: 720, height: 1280 }, point, point);
+    assert.equal(await tap(controller.signal, true), null);
+    assert.equal(calls.find(c => c.path === '/api/v2/sessions').body.input.touch, true);
+    assert.deepEqual(messages[0].body.bytes, [1,1,0,2,1,1,0,2,0,0]);
+    assert.deepEqual(touchBytes({kind:'swipe',x1:1,y1:2,x2:1,y2:602,velocity_pps:3000}), [0,1,0,2,0,1,2,90,0,200]);
+    await assert.rejects(tap(controller.signal, true), /未确认/);
+    f.directory.selected.capabilities[1].available = false;
+    await assert.rejects(tap(controller.signal, true), /权限/);
+    assert.equal(messages.length, 2);
+    assert.equal(f.calls.filter(x => x.capability === 'input').length, 0);
+  } finally { controller.abort(); await playing; await f.dispose(); }
+});
+
+test('安装 HAP 校验文件和设备身份，支持进度回调与分层图标解析', async () => {
+  const f = fixture();
+  const operation = 'plugin.harmony-device.app.install';
+  const capability = { id: 'app.install', version: 1, operation, scope: 'device', access: 'write' };
+  f.directory.providers[0].definition.capabilities.push(capability);
+  f.directory.selected.capabilities.push({ ...capability, available: true });
+  const schema = { type: 'object', properties: { artifact_id: { type: 'string' } }, required: ['artifact_id'] };
+  const id = 'd0da1b1b-919c-40a8-9c71-fbb56614e488';
+  const bundle = 'com.test.game';
+  const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const file = new File([zipSync({
+    'module.json': strToU8(JSON.stringify({ app: { bundleName: bundle, icon: '$media:app_icon' } })),
+    'resources/base/media/app_icon.png': pngBytes,
+  })], 'game.HAP');
+  const layered = new File([zipSync({
+    'module.json': strToU8(JSON.stringify({ app: { bundleName: 'com.test.layered', icon: '$media:layered_image' } })),
+    'resources/base/media/layered_image.json': strToU8(JSON.stringify({ layeredImage: { background: '$media:bg', foreground: '$media:fg' } })),
+    'resources/base/media/fg.png': pngBytes,
+  })], 'layered.hap');
+  const parsedLayered = await readHapIconFromBlob(layered);
+  assert.equal(parsedLayered?.id, 'com.test.layered');
+  assert.match(parsedLayered?.icon ?? '', /^data:image\/png;base64,/);
+
+  let uploads = 0;
+  const steps = [];
+  const artifacts = {
+    upload: async (name, value, _signal, onProgress) => {
+      uploads++;
+      assert.equal(name, file.name);
+      assert.equal(value, file);
+      onProgress?.(Math.floor(file.size / 2));
+      onProgress?.(file.size);
+      return { data: { id } };
+    },
+  };
+  const owner = new AbortController();
+  const context = {
+    ...f.context,
+    artifacts,
+    listOperations: async () => ({ data: [{ id: operation, input_schema: { properties: { input: schema } } }], logId: null }),
+    subscribeOperations: () => () => {},
+  };
+  const installer = createHapInstaller(context, owner.signal);
+  const install = value => installer.install(f.reference, value, owner.signal, (step, percent) => steps.push([step, percent]));
+  await assert.rejects(install(new File(['x'], 'test.apk')), /hap/);
+  await assert.rejects(install({ name: 'big.hap', size: 4 * 1024 * 1024 * 1024 + 1 }), /4 GiB/);
+  await install(file);
+  assert.equal(uploads, 1);
+  assert.ok(steps.some(([step, percent]) => step.includes('正在上传') && typeof percent === 'number' && percent >= 40 && percent <= 60));
+  assert.ok(steps.some(([step]) => step.includes('正在安装')));
+  assert.deepEqual(f.calls[0].input, { artifact_id: id });
+  const list = { identifiers: [bundle], output: bundle, unrecognized: [] };
+  const icon = ref => applyHapIcons(context, ref, list).applications[0].icon;
+  assert.match(icon(f.reference), /^data:image\/png;base64,/);
+  assert.equal(icon({ ...f.reference, generation: 'other' }), undefined);
+  forgetHapIcon(context, f.reference, bundle);
+  assert.equal(icon(f.reference), undefined);
+  // 通过 activate 暴露通用 installer 和 appIcons 能力
+  await createPlugin({ id: identity.id, version: identity.version, apiVersion: 2 }).activate(context);
+  const source = f.sources().find(entry => entry.provider.pluginId === identity.id)?.payload;
+  assert.equal(source?.installer?.formats, 'HAP');
+  assert.equal(source?.installer?.accept, '.hap');
+  assert.equal(typeof source?.appIcons?.enrich, 'function');
+  artifacts.upload = async () => { f.directory.selection = null; f.notify(); return { data: { id } }; };
+  await assert.rejects(install(file));
+  assert.equal(f.calls.length, 1);
+  owner.abort();
+  await f.dispose();
+});
+
 function statusFixture(t) {
   const { f, info, calls } = liveFixture(t);
   const capability = { id: 'mirror.status', version: 1, scope: 'provider', access: 'read', operation: info.operation + '.status' };
@@ -312,7 +416,13 @@ test('公共投屏画布显示缺失依赖，检查失败后仍能截图', async
     const button = [...f.slot.querySelectorAll('button'), ...target.querySelectorAll('button')]
       .find(item => item.textContent === label || item.getAttribute('aria-label') === label);
     assert.ok(button && !button.disabled, label);
-    await act(async () => { button.click(); await new Promise(browser.window.requestAnimationFrame); });
+    await act(async () => {
+      button.click();
+      for (let i = 0; i < 20; i++) {
+        await new Promise(browser.window.requestAnimationFrame);
+        if (!target.textContent.includes('停止等待')) break;
+      }
+    });
   };
   await activate(f);
   try {
@@ -354,7 +464,13 @@ test('同一主画布实时解码，按键不产生截图，停止和隐藏各�
     const button = [...f.slot.querySelectorAll('button'), ...target.querySelectorAll('button')]
       .find(item => item.textContent === label || item.getAttribute('aria-label') === label);
     assert.ok(button, label + f.slot.textContent);
-    await act(async () => { button.click(); await new Promise(browser.window.requestAnimationFrame); });
+    await act(async () => {
+      button.click();
+      for (let i = 0; i < 20; i++) {
+        await new Promise(browser.window.requestAnimationFrame);
+        if (!target.textContent.includes('停止等待')) break;
+      }
+    });
   };
   await activate(f);
   try {
@@ -375,6 +491,10 @@ test('同一主画布实时解码，按键不产生截图，停止和隐藏各�
     assert.deepEqual(f.calls.map(r => r.capability), ['input']);
     await click('截图');
     assert.deepEqual(f.calls.map(r => r.capability), ['input', 'screenshot']);
+    await act(async () => {
+      for (let i = 0; i < 20 && !f.slot.querySelector('[aria-label="查看最近 1 张截图"]'); i++)
+        await new Promise(browser.window.requestAnimationFrame);
+    });
     assert.ok(f.slot.querySelector('[aria-label="查看最近 1 张截图"]'));
     assert.equal(target.querySelector('canvas').hidden, false);
     await click('结束投屏');
@@ -395,7 +515,13 @@ test('实时键盘在中文选词后一次推送，不提交设备回车或截�
     const button = [...f.slot.querySelectorAll('button'), ...target.querySelectorAll('button')]
       .find(item => item.textContent === label || item.getAttribute('aria-label') === label);
     assert.ok(button && !button.disabled, label);
-    await act(async () => { button.click(); await new Promise(browser.window.requestAnimationFrame); });
+    await act(async () => {
+      button.click();
+      for (let i = 0; i < 20; i++) {
+        await new Promise(browser.window.requestAnimationFrame);
+        if (!target.textContent.includes('停止等待')) break;
+      }
+    });
   };
   await activate(f);
   try {
@@ -501,7 +627,13 @@ test('设备工作台挂载独立投屏插件，鸿蒙使用同一个画布、�
     assert.equal(f.calls.length, 0);
     const action = target.querySelector('[aria-label="当前设备"] [data-screen-slot] button');
     assert.equal(action?.textContent, '截图', target.textContent);
-    await act(async () => { action.click(); await new Promise(browser.window.requestAnimationFrame); });
+    await act(async () => {
+      action.click();
+      for (let i = 0; i < 20; i++) {
+        await new Promise(browser.window.requestAnimationFrame);
+        if (target.querySelector('[aria-label="设备画布"] img[alt="设备截图"]')) break;
+      }
+    });
     assert.ok(target.querySelector('[aria-label="设备画布"] img[alt="设备截图"]'));
     assert.equal(target.querySelectorAll('img[alt="设备截图"]').length, 1);
     assert.ok(target.querySelector('[data-device-view="screen"] [aria-label="设备导航"] [aria-label="返回"]'));
@@ -659,7 +791,13 @@ test('预览仅按需取图，原生按键后刷新，关闭后释放画面', as
     const button = [...f.slot.querySelectorAll('button'), ...target.querySelectorAll('button')]
       .find(item => item.textContent === name || item.getAttribute('aria-label') === name);
     assert.ok(button, name + ' ' + target.textContent);
-    await act(async () => { button.click(); await new Promise(browser.window.requestAnimationFrame); });
+    await act(async () => {
+      button.click();
+      for (let i = 0; i < 20; i++) {
+        await new Promise(browser.window.requestAnimationFrame);
+        if (!target.textContent.includes('停止等待')) break;
+      }
+    });
   };
   try {
     await activate(f);

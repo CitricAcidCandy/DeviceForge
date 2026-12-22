@@ -10,9 +10,11 @@ export default function createDeviceAppsPlugin(identity: Pick<WebPlugin, 'id' | 
     async activate(context) {
       const ui = context.ui;
       if (!ui) throw new Error('设备应用视图需要公开工作区能力');
+      const instances = createDeviceAppsInstances(context, identity.id);
       const surfaces = context.extensions?.surfaces;
       const actions = surfaces?.define?.({
-        ...appEntryActions(identity.id), title: '应用条目操作', features: [...surfaces.features],
+        ...appEntryActions(identity.id), title: '应用条目操作',
+        features: surfaces.features.filter(feature => !feature.startsWith('surface.presentation.')),
         accepts: [{ kind: 'action', dataSchema: true }],
         contextSchema: {
           type: 'object', additionalProperties: false, required: ['reference', 'identifier'],
@@ -20,7 +22,6 @@ export default function createDeviceAppsPlugin(identity: Pick<WebPlugin, 'id' | 
         },
       });
       if (actions) context.onDispose(actions.dispose);
-      const instances = createDeviceAppsInstances(context, identity.id);
       ui.register({
         views: [{
           id: `${identity.id}.main`, title: '设备应用', provides: ['device.apps'],

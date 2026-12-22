@@ -21,6 +21,13 @@ pub(super) struct Empty {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct Packages {
+    #[serde(default)]
+    pub launcher: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Artifact {
     pub artifact_id: String,
 }

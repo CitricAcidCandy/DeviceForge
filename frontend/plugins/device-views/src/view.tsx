@@ -9,10 +9,11 @@ import type {
 } from '@deviceforge/plugin-sdk';
 import { createScreenServices } from './services.ts';
 import { useState } from 'react';
+import { SharedFrames, frameSource } from './pages/devices/screen/FrameShare.tsx';
 import { parseMediaShare } from './pages/devices/screen/media-share.ts';
 import { DeviceScreen } from './pages/devices/screen/index.tsx';
 import { resolveSource } from './sources.ts';
-import { SHARED_SCREEN_SOURCES, type ScreenSource } from '@deviceforge/devices/model';
+import { SHARED_SCREEN_SOURCES, type ScreenSource, type SharedScreenSource, type StreamShareSource } from '@deviceforge/devices/model';
 import { SourceView, ScreenComposition } from './composition.tsx';
 import { defineCanvasSurfaces } from './canvas-surfaces.ts';
 
@@ -49,7 +50,7 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
       if (!devices) throw new Error('缺少设备目录');
       const requested = share?.source;
       let screenServices: ReturnType<typeof createScreenServices> | undefined;
-      let source: ScreenSource | undefined;
+      let source: ScreenSource | SharedScreenSource | undefined;
       let revision = 0;
       const pending = new Set<Promise<void>>();
       const releaseMedia = () => {
@@ -84,10 +85,13 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
           releaseMedia();
           revision++;
           source = match?.source;
-          if (source && 'kind' in source && match) screenServices = createScreenServices(context, source, signal, match.pluginId, share?.reference);
+          if (source && 'kind' in source && source.kind === 'media-session' && match)
+            screenServices = createScreenServices(context, source, signal, match.pluginId, share?.reference);
         }
         let body: ReactNode;
-        if (shared && screenServices) {
+        if (shared && share && source && 'kind' in source && source.kind === 'stream-viewer') {
+          body = visible ? source.render({ deviceId: share.deviceId, control: false }, signal) : null;
+        } else if (shared && screenServices) {
           body = <main aria-label="分享直播" className="relative h-dvh w-full overflow-hidden bg-studio-stage"><Player services={screenServices} /></main>;
         } else if (!shared && !reference) {
           body = <p role="status" className="px-6 py-12 text-center text-xs leading-6 text-muted-foreground">
@@ -167,7 +171,16 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
         ],
       });
       context.extensions?.points?.define({ ...SHARED_SCREEN_SOURCES, title: '直播画面来源', modes: ['append'] });
+      const viewer: StreamShareSource = {
+        kind: 'stream-viewer', version: 1, signal: context.signal,
+        render: ({ deviceId }) => <SharedFrames id={deviceId} />,
+      };
+      const shareEntry = context.extensions?.points?.contribute({
+        id: frameSource, point: SHARED_SCREEN_SOURCES,
+        data: { sourceId: frameSource }, payload: viewer,
+      });
       context.onDispose(async () => {
+        await shareEntry?.dispose();
         const tasks = [...mounts].map((release) => {
           try { return Promise.resolve(release()); } catch (error) { return Promise.reject(error); }
         });

@@ -14,7 +14,7 @@ pub(crate) const DEFAULT_MAX_TOTAL_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) const DEFAULT_MAX_ENTRY_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) const DEFAULT_TTL: Duration = Duration::from_secs(300);
 pub(crate) const FAST_PATH_BYTES: usize = 4 * 1024;
-pub(crate) const DEFAULT_MAX_CHARS: usize = 8 * 1024;
+pub(crate) const DEFAULT_MAX_CHARS: usize = 8000;
 const SUMMARY_STRING_LIMIT: usize = 200;
 const MAX_PROJECTION_DEPTH: usize = 8;
 
@@ -84,8 +84,35 @@ pub(crate) struct ResultReleaseInput {
     pub result_id: String,
 }
 
+// 宿主没有独立账号。按连接来源、入口以及客户端可选的独立命名空间隔离。
+// 不使用连接端口（重连会变化），也不向插件转发自定义命名空间或认证头。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ResultOwner {
+    peer: Option<std::net::IpAddr>,
+    index: bool,
+    scope: Option<[u8; 32]>,
+}
+impl ResultOwner {
+    pub fn from_request(parts: Option<&axum::http::request::Parts>) -> Self {
+        use crate::client_connection::ClientConnection;
+        use axum::extract::ConnectInfo;
+        use sha2::{Digest, Sha256};
+        let peer = parts
+            .and_then(|p| p.extensions.get::<ConnectInfo<ClientConnection>>())
+            .map(|client| client.0.peer_ip);
+        let index = parts
+            .and_then(|p| p.uri.query())
+            .is_some_and(|q| q.split('&').any(|s| s == "mode=index"));
+        let scope = parts
+            .and_then(|p| p.headers.get("x-deviceforge-result-scope"))
+            .map(|h| Sha256::digest(h.as_bytes()).into());
+        Self { peer, index, scope }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct ResultContext {
+    pub owner: ResultOwner,
     pub instance_id: String,
     pub origin_tool: String,
     pub catalog_revision: u64,
@@ -94,6 +121,7 @@ pub(crate) struct ResultContext {
 
 #[derive(Debug, Clone)]
 pub(crate) struct ResultMeta {
+    pub owner: ResultOwner,
     pub id: String,
     pub instance_id: String,
     pub origin_tool: String,
@@ -192,6 +220,7 @@ impl ResultStore {
         let now = Instant::now();
         let id = format!("res_{}", uuid::Uuid::new_v4().simple());
         let meta = ResultMeta {
+            owner: ctx.owner.clone(),
             id: id.clone(),
             instance_id: ctx.instance_id.clone(),
             origin_tool: ctx.origin_tool.clone(),
@@ -292,8 +321,13 @@ impl ResultStore {
     ) -> Result<Value, String> {
         let (meta, arc_data) = self
             .get(&query.result_id)
-            .ok_or_else(|| "结果引用不存在、已过期或已释放，请重新执行原查询".to_owned())?;
-        let target = match query.path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+            .ok_or_else(|| "快照已失效，请核对原任务状态，勿重复提交写操作".to_owned())?;
+        let target = match query
+            .path
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
             Some(path) => resolve_path(&arc_data, path)
                 .ok_or_else(|| format!("路径 {path} 在结果快照中不存在"))?,
             None => arc_data.as_ref(),
@@ -303,22 +337,22 @@ impl ResultStore {
             detail: query.detail,
             limit: query.limit,
             offset: query.offset,
-            max_chars: query.max_chars.or(Some(DEFAULT_MAX_CHARS)),
+            max_chars: query.max_chars,
         };
         let (projected, truncated, has_more) = apply_control(target, &control);
-        let max_chars = control.max_chars.unwrap_or(DEFAULT_MAX_CHARS);
-        let serialized_chars = json_char_len(&projected);
-        let (data, final_truncated, final_has_more) = if serialized_chars > max_chars {
-            (summarize_value(&projected, 0, control.limit), true, true)
-        } else {
-            (projected, truncated, has_more)
+        let over_budget = control
+            .budget()
+            .filter(|&max| json_char_len(&projected) > max);
+        let data = match over_budget {
+            Some(max) => budget_summary(&projected, max),
+            None => projected,
         };
         let age_seconds = meta.created_at.elapsed().as_secs();
         let ttl_remaining_seconds = meta
             .expires_at
             .saturating_duration_since(Instant::now())
             .as_secs();
-        Ok(json!({
+        let mut response = json!({
             "result_id": meta.id,
             "data_kind": "snapshot",
             "origin_tool": meta.origin_tool,
@@ -327,10 +361,21 @@ impl ResultStore {
             "catalog_changed": current_catalog_revision != meta.origin_catalog_revision,
             "age_seconds": age_seconds,
             "ttl_remaining_seconds": ttl_remaining_seconds,
-            "truncated": final_truncated,
-            "has_more": final_has_more,
+            "truncated": truncated || over_budget.is_some(),
+            "has_more": has_more || over_budget.is_some(),
             "data": data,
-        }))
+        });
+        if over_budget.is_none()
+            && has_more
+            && let Some(mut args) = control.next_page()
+        {
+            args["result_id"] = json!(meta.id);
+            if let Some(path) = &query.path {
+                args["path"] = json!(path);
+            }
+            response["next"] = json!({"id":"deviceforge.read_result","arguments":args});
+        }
+        Ok(response)
     }
 }
 
@@ -371,6 +416,11 @@ pub(crate) fn approx_json_bytes(value: &Value, cap: usize) -> usize {
     let mut acc = 0;
     walk(value, &mut acc, cap);
     acc
+}
+
+// JSON 转义可能使原始字符串膨胀。以最坏的六倍估算通过小对象快速路径。
+fn definitely_fits(value: &Value, limit: usize) -> bool {
+    approx_json_bytes(value, limit / 6 + 1) <= limit / 6
 }
 
 fn json_char_len(value: &Value) -> usize {
@@ -419,7 +469,11 @@ fn insert_nested(target: &mut Map<String, Value>, path: &[&str], value: Value) {
     }
 }
 
-fn project_object_fields(map: &Map<String, Value>, fields: &[String], preserve_safety: bool) -> (Value, bool) {
+fn project_object_fields(
+    map: &Map<String, Value>,
+    fields: &[String],
+    preserve_safety: bool,
+) -> (Value, bool) {
     let mut out = Map::new();
     if preserve_safety {
         for &key in PROTECTED_TOP_KEYS {
@@ -435,6 +489,9 @@ fn project_object_fields(map: &Map<String, Value>, fields: &[String], preserve_s
             continue;
         }
         if let Some((head, tail)) = field.split_once('.') {
+            if preserve_safety && PROTECTED_TOP_KEYS.contains(&head) {
+                continue;
+            }
             if let Some(target) = map.get(head) {
                 match target {
                     Value::Array(_) => {
@@ -461,27 +518,43 @@ fn project_object_fields(map: &Map<String, Value>, fields: &[String], preserve_s
             let projected_items: Vec<Value> = items
                 .iter()
                 .map(|item| match item {
-                    Value::Object(item_map) => {
-                        project_object_fields(item_map, &subfields, false).0
-                    }
+                    Value::Object(item_map) => project_object_fields(item_map, &subfields, false).0,
                     other => other.clone(),
                 })
                 .collect();
             out.insert(arr_key, Value::Array(projected_items));
         }
     }
-    let omitted = out.len() < map.len();
+    let omitted = &out != map;
     (Value::Object(out), omitted)
 }
 
-fn slice_array(items: &[Value], offset: usize, limit: Option<usize>) -> (Value, bool, bool) {
+fn slice_array(
+    items: &[Value],
+    offset: usize,
+    limit: Option<usize>,
+    fields: Option<&[String]>,
+) -> (Value, bool, bool) {
     let total = items.len();
     let start = offset.min(total);
     let end = match limit {
         Some(lim) => start.saturating_add(lim).min(total),
         None => total,
     };
-    let slice = items[start..end].to_vec();
+    // 先分页再筛字段，续读一页时无需复制或投影整个数组。
+    let mut omitted = false;
+    let slice: Vec<_> = items[start..end]
+        .iter()
+        .map(|item| {
+            if let (Some(fields), Value::Object(map)) = (fields, item) {
+                let (selected, changed) = project_object_fields(map, fields, false);
+                omitted |= changed;
+                selected
+            } else {
+                item.clone()
+            }
+        })
+        .collect();
     let truncated = start > 0 || end < total;
     let has_more = end < total;
     if truncated {
@@ -497,7 +570,7 @@ fn slice_array(items: &[Value], offset: usize, limit: Option<usize>) -> (Value, 
             has_more,
         )
     } else {
-        (Value::Array(slice), false, false)
+        (Value::Array(slice), omitted, false)
     }
 }
 
@@ -547,7 +620,10 @@ fn summarize_value(value: &Value, depth: usize, array_sample: Option<usize>) -> 
                         out.insert(k.clone(), v.clone());
                     }
                     Value::String(s) => {
-                        out.insert(k.clone(), Value::String(truncate_str(s, SUMMARY_STRING_LIMIT).0));
+                        out.insert(
+                            k.clone(),
+                            Value::String(truncate_str(s, SUMMARY_STRING_LIMIT).0),
+                        );
                     }
                     Value::Array(items) => {
                         out.insert(format!("{k}_count"), json!(items.len()));
@@ -566,82 +642,86 @@ fn summarize_value(value: &Value, depth: usize, array_sample: Option<usize>) -> 
     }
 }
 
-fn apply_control(value: &Value, control: &ResultControl) -> (Value, bool, bool) {
-    let mut current = value.clone();
-    let mut truncated = false;
-    let mut has_more = false;
-
-    if let Some(fields) = &control.fields {
-        match &current {
-            Value::Object(map) => {
-                let (projected, omitted) = project_object_fields(map, fields, true);
-                current = projected;
-                truncated |= omitted;
-            }
-            Value::Array(items) => {
-                let projected: Vec<Value> = items
-                    .iter()
-                    .map(|item| match item {
-                        Value::Object(map) => project_object_fields(map, fields, false).0,
-                        other => other.clone(),
-                    })
-                    .collect();
-                current = Value::Array(projected);
-                truncated = true;
-            }
-            _ => {}
-        }
+fn budget_summary(value: &Value, max_chars: usize) -> Value {
+    let summary = summarize_value(value, 0, Some(0));
+    if json_char_len(&summary) <= max_chars {
+        return summary;
     }
-
-    if control.offset.is_some() || control.limit.is_some() {
-        let offset = control.offset.unwrap_or(0);
-        match current {
-            Value::Array(items) => {
-                let (sliced, t, m) = slice_array(&items, offset, control.limit);
-                current = sliced;
-                truncated |= t;
-                has_more |= m;
+    // 扁平对象的字段数量可能很大。保留回执和警告，仅列出少量可续读字段。
+    let mut out = Map::new();
+    if let Some(map) = value.as_object() {
+        for &key in PROTECTED_TOP_KEYS {
+            if let Some(v) = map.get(key) {
+                out.insert(key.to_owned(), v.clone());
             }
-            Value::Object(mut map) => {
-                for (k, v) in map.iter_mut() {
+        }
+        out.insert("field_count".into(), json!(map.len()));
+        let keys: Vec<_> = map.keys().filter(|k| k.len() <= 100).take(8).collect();
+        let names = json!(keys);
+        if json_char_len(&names) < max_chars / 2 {
+            out.insert("sample_fields".into(), names);
+        }
+    } else if let Some(s) = value.as_str() {
+        out.insert(
+            "preview".into(),
+            json!(s.chars().take(max_chars.min(200)).collect::<String>()),
+        );
+        out.insert("total_chars".into(), json!(s.chars().count()));
+    } else if let Some(items) = value.as_array() {
+        out.insert("count".into(), json!(items.len()));
+    }
+    Value::Object(out)
+}
+
+fn apply_control(value: &Value, control: &ResultControl) -> (Value, bool, bool) {
+    let offset = control.offset.unwrap_or(0);
+    let paging = control.offset.is_some() || control.limit.is_some();
+    let (mut current, mut truncated, mut has_more) = match value {
+        Value::Array(items) => slice_array(items, offset, control.limit, control.fields.as_deref()),
+        Value::Object(map) => {
+            let (mut selected, mut truncated) = match &control.fields {
+                Some(fields) => project_object_fields(map, fields, true),
+                None => (value.clone(), false),
+            };
+            let mut more = false;
+            if paging && let Value::Object(map) = &mut selected {
+                for (key, v) in map {
+                    if PROTECTED_TOP_KEYS.contains(&key.as_str()) {
+                        continue;
+                    }
                     if let Value::Array(items) = v
-                        && (offset > 0 || control.limit.is_some_and(|lim| items.len() > lim))
+                        && (offset > 0 || control.limit.is_some_and(|limit| items.len() > limit))
                     {
-                        let (sliced, t, m) = slice_array(items, offset, control.limit);
-                        *v = sliced;
-                        truncated |= t;
-                        has_more |= m;
-                        let _ = k;
+                        let (page, changed, remaining) =
+                            slice_array(items, offset, control.limit, None);
+                        *v = page;
+                        truncated |= changed;
+                        more |= remaining;
                     }
                 }
-                current = Value::Object(map);
             }
-            Value::String(s) => {
-                let total = s.chars().count();
-                let start = offset.min(total);
-                let end = match control.limit {
-                    Some(lim) => start.saturating_add(lim).min(total),
-                    None => total,
-                };
-                let slice: String = s.chars().skip(start).take(end - start).collect();
-                let t = start > 0 || end < total;
-                truncated |= t;
-                has_more |= end < total;
-                current = if t {
-                    json!({
-                        "text": slice,
-                        "total_chars": total,
-                        "offset": start,
-                        "returned_chars": end - start,
-                        "has_more": end < total,
-                    })
-                } else {
-                    Value::String(slice)
-                };
-            }
-            other => current = other,
+            (selected, truncated, more)
         }
-    }
+        Value::String(s) if paging => {
+            let total = s.chars().count();
+            let start = offset.min(total);
+            let end = start
+                .saturating_add(control.limit.unwrap_or(total))
+                .min(total);
+            if start > 0 || end < total {
+                let slice: String = s.chars().skip(start).take(end - start).collect();
+                (
+                    json!({"text":slice, "total_chars":total, "offset":start,
+                    "returned_chars":end-start, "has_more":end<total}),
+                    true,
+                    end < total,
+                )
+            } else {
+                (value.clone(), false, false)
+            }
+        }
+        _ => (value.clone(), false, false),
+    };
 
     if control.detail == Some(ResultDetail::Summary) {
         current = summarize_value(&current, 0, control.limit);
@@ -652,53 +732,63 @@ fn apply_control(value: &Value, control: &ResultControl) -> (Value, bool, bool) 
     (current, truncated, has_more)
 }
 
-/// 通用投影入口：未指定控制且体积低于 Fast Path 阈值时零遍历原样返回。
+impl ResultControl {
+    // 只有实际返回了这一页的内容，才推进偏移。纯摘要仍需从原页读取。
+    fn next_page(&self) -> Option<Value> {
+        let limit = self.limit.filter(|&n| n > 0)?;
+        if self.detail == Some(ResultDetail::Summary) {
+            return None;
+        }
+        let mut page = self.clone();
+        page.offset = Some(self.offset.unwrap_or(0).saturating_add(limit));
+        serde_json::to_value(page).ok()
+    }
+
+    fn budget(&self) -> Option<usize> {
+        self.max_chars
+            .or_else(|| (self.detail != Some(ResultDetail::Full)).then_some(DEFAULT_MAX_CHARS))
+    }
+}
+
+/// 执行和续读共用预算规则。只有明确请求 full 且未给定预算时跳过自动摘要。
 pub(crate) fn project_value(
     value: Value,
     control: Option<&ResultControl>,
     store: &ResultStore,
     ctx: &ResultContext,
 ) -> Value {
-    let has_explicit = control.is_some_and(|c| {
-        c.fields.is_some()
-            || c.detail.is_some()
-            || c.limit.is_some()
-            || c.offset.is_some()
-            || c.max_chars.is_some()
-    });
-    if !has_explicit && approx_json_bytes(&value, FAST_PATH_BYTES + 1) <= FAST_PATH_BYTES {
-        return value;
-    }
     let effective = control.cloned().unwrap_or_default();
-    let max_chars = effective.max_chars.unwrap_or(DEFAULT_MAX_CHARS);
-    // full 模式未显式传 max_chars 时尊重调用方完整读取意图
-    let enforce_budget = effective.max_chars.is_some() || effective.detail != Some(ResultDetail::Full);
-
-    let (projected, truncated, has_more) = if has_explicit {
-        apply_control(&value, &effective)
-    } else {
-        (value.clone(), false, false)
-    };
-
-    let exceeds_budget = enforce_budget && json_char_len(&projected) > max_chars;
-    if !truncated && !exceeds_budget {
-        return projected;
-    }
-
-    let result_id = store.put(value.clone(), ctx);
-    let summary = if exceeds_budget {
-        match &projected {
-            Value::String(s) => {
-                let (head, _) = truncate_str(s, max_chars.min(SUMMARY_STRING_LIMIT * 4));
-                json!({
-                    "preview": head,
-                    "total_chars": s.chars().count(),
-                })
-            }
-            other => summarize_value(other, 0, Some(0)),
+    let budget = effective.budget();
+    let projection = effective.fields.is_some()
+        || effective.limit.is_some()
+        || effective.offset.is_some()
+        || effective.detail == Some(ResultDetail::Summary);
+    // 默认 Index 请求只携带预算，小结果直接移交，不克隆整棵 JSON 树。
+    let (summary, has_more, next_page) = if !projection {
+        let Some(max_chars) = budget else {
+            return value;
+        };
+        if (max_chars >= FAST_PATH_BYTES && definitely_fits(&value, FAST_PATH_BYTES))
+            || json_char_len(&value) <= max_chars
+        {
+            return value;
         }
+        (budget_summary(&value, max_chars), true, None)
     } else {
-        projected
+        let (projected, truncated, more) = apply_control(&value, &effective);
+        if let Some(max_chars) = budget
+            && json_char_len(&projected) > max_chars
+        {
+            (budget_summary(&projected, max_chars), true, None)
+        } else if truncated {
+            (
+                projected,
+                more,
+                if more { effective.next_page() } else { None },
+            )
+        } else {
+            return projected;
+        }
     };
 
     let mut wrapper = match summary {
@@ -719,27 +809,41 @@ pub(crate) fn project_value(
             }
         }
     }
+    // 业务数据自带的同名字段仍可在原始快照中读取，不把业务 ID 当成宿主引用。
+    if let Some(id) = wrapper.remove("result_id") {
+        wrapper.insert("origin_result_id".into(), id);
+    }
+    wrapper.remove("next");
     wrapper.insert("truncated".into(), json!(true));
-    wrapper.insert("has_more".into(), json!(has_more || exceeds_budget));
-    wrapper.insert("data_kind".into(), json!("snapshot"));
-    if let Some(id) = result_id {
+    let browser_catalog =
+        ctx.origin_tool == "deviceforge.debug_targets" && value["server_plugins"].is_array();
+    if let Some(id) = store.put(value, ctx) {
+        wrapper.insert("data_kind".into(), json!("snapshot"));
+        wrapper.insert("has_more".into(), json!(has_more));
         wrapper.insert("result_id".into(), json!(id));
-        let next_args = if ctx.origin_tool == "deviceforge.debug_targets" {
-            json!({"id": "deviceforge.read_result", "arguments": {"result_id": id, "path": "server_plugins", "fields": ["id", "version", "status"], "offset": 0, "limit": 10}})
-        } else {
-            json!({"id": "deviceforge.read_result", "arguments": {"result_id": id, "offset": 0, "limit": 10}})
-        };
-        wrapper.insert("next".into(), next_args);
-        if ctx.origin_tool == "deviceforge.debug_targets" {
+        if !has_more && effective.offset.is_some_and(|offset| offset > 0) {
+            return Value::Object(wrapper);
+        }
+        let mut args = next_page.unwrap_or_else(|| json!({"offset":0,"limit":10}));
+        args["result_id"] = json!(id);
+        if browser_catalog && args["offset"] == 0 {
+            args["path"] = json!("server_plugins");
+            args["fields"] = json!(["id", "version", "status"]);
             wrapper.insert(
                 "hint".into(),
-                json!("若只需浏览器目标，请调用 deviceforge.debug_targets 并传 {\"scope\":\"browser\"}，避免生成服务端插件清单。"),
+                json!("仅查询浏览器时用 debug_targets 的 scope=browser。"),
             );
         }
-    } else if !wrapper.contains_key("hint") {
+        wrapper.insert(
+            "next".into(),
+            json!({"id":"deviceforge.read_result","arguments":args}),
+        );
+    } else {
+        wrapper.insert("data_kind".into(), json!("summary"));
+        wrapper.insert("has_more".into(), json!(false));
         wrapper.insert(
             "hint".into(),
-            json!("结果超过单条缓存上限未保存快照；请使用更小的范围、fields 或 limit 参数重新查询。"),
+            json!("超出缓存上限，未保存快照。请核对原任务或产物，勿重复提交写操作。"),
         );
     }
     Value::Object(wrapper)
@@ -753,9 +857,118 @@ mod tests {
         ResultContext {
             instance_id: "forge-test".into(),
             origin_tool: tool.into(),
+            owner: ResultOwner::from_request(None),
             catalog_revision: 5,
             requires_local_debugger: false,
         }
+    }
+
+    #[test]
+    fn owner_is_stable_across_reconnects_and_distinguishes_sources() {
+        use crate::client_connection::ClientConnection;
+        use axum::{extract::ConnectInfo, http::Request};
+        let owner = |peer: &str, scope: &str, uri: &str| {
+            let conn = ClientConnection::from_addresses(peer.parse().unwrap(), None);
+            let (parts, _) = Request::builder()
+                .uri(uri)
+                .header("x-deviceforge-result-scope", scope)
+                .extension(ConnectInfo(conn))
+                .body(())
+                .unwrap()
+                .into_parts();
+            ResultOwner::from_request(Some(&parts))
+        };
+        let uri = "/mcp?mode=index";
+        let one = owner("127.0.0.1:5678", "alpha", uri);
+        assert_eq!(one, owner("[::ffff:127.0.0.1]:4567", "alpha", uri));
+        assert_ne!(one, owner("127.0.0.2:5678", "alpha", uri));
+        assert_ne!(one, owner("127.0.0.1:5678", "beta", uri));
+        assert_ne!(one, owner("127.0.0.1:5678", "alpha", "/mcp"));
+    }
+
+    #[test]
+    fn next_advances_only_when_the_requested_page_was_delivered() {
+        let store = ResultStore::default();
+        let data = json!([{"a":1,"b":0},{"a":2},{"a":3}]);
+        let view = ResultControl {
+            limit: Some(1),
+            fields: Some(vec!["a".into()]),
+            ..Default::default()
+        };
+        let first = project_value(data.clone(), Some(&view), &store, &ctx("list"));
+        assert_eq!(first["next"]["arguments"]["offset"], 1);
+        assert_eq!(first["next"]["arguments"]["fields"], json!(["a"]));
+        let next = |v: &Value| {
+            store
+                .read(
+                    &serde_json::from_value(v["next"]["arguments"].clone()).unwrap(),
+                    5,
+                )
+                .unwrap()
+        };
+        let second = next(&first);
+        assert_eq!(second["data"]["items"][0]["a"], 2);
+        let last = next(&second);
+        assert_eq!(last["data"]["items"][0]["a"], 3);
+        assert!(last.get("next").is_none());
+        let tiny = ResultControl {
+            max_chars: Some(15),
+            ..view
+        };
+        let summary = project_value(data, Some(&tiny), &store, &ctx("list"));
+        assert_eq!(summary["next"]["arguments"]["offset"], 0);
+    }
+
+    #[test]
+    fn full_read_requires_explicit_opt_out_and_respects_explicit_budget() {
+        let store = ResultStore::default();
+        let data = json!({"payload":"大".repeat(DEFAULT_MAX_CHARS+1)});
+        let saved = project_value(data.clone(), None, &store, &ctx("list"));
+        let mut query: ResultReadQuery =
+            serde_json::from_value(json!({"result_id":saved["result_id"]})).unwrap();
+        assert_eq!(store.read(&query, 5).unwrap()["truncated"], true);
+        query.detail = Some(ResultDetail::Full);
+        assert_eq!(store.read(&query, 5).unwrap()["data"], data);
+        query.max_chars = Some(90);
+        assert_eq!(store.read(&query, 5).unwrap()["truncated"], true);
+    }
+
+    #[test]
+    fn uncached_summary_has_no_host_reference_or_replay_instruction() {
+        let store = ResultStore::new(ResultStoreConfig {
+            max_entry_bytes: 64,
+            ..Default::default()
+        });
+        let mut data = json!({"result_id":"business", "next":"submit", "job_id":"task"});
+        for n in 0..500 {
+            data[format!("field{n}")] = json!(n);
+        }
+        let view = ResultControl {
+            max_chars: Some(200),
+            ..Default::default()
+        };
+        let out = project_value(data, Some(&view), &store, &ctx("write"));
+        assert_eq!(out["data_kind"], "summary");
+        assert_eq!(out["job_id"], "task");
+        assert_eq!(out["origin_result_id"], "business");
+        assert_eq!(out["has_more"], false);
+        assert!(out.get("result_id").is_none() && out.get("next").is_none());
+        assert_eq!(out["field_count"], 503);
+        assert_eq!(store.len(), 0);
+    }
+
+    #[test]
+    fn nested_projection_marks_omissions_and_preserves_all_warnings() {
+        let data = json!({"a":{"x":1,"y":2}, "warnings":[{"id":1,"text":"one"},{"id":2}]});
+        let view = ResultControl {
+            fields: Some(vec!["a.x".into(), "warnings.id".into()]),
+            limit: Some(1),
+            ..Default::default()
+        };
+        let (out, truncated, _) = apply_control(&data, &view);
+        assert!(truncated);
+        assert_eq!(out["a"], json!({"x":1}));
+        assert_eq!(out["warnings"], data["warnings"]);
     }
 
     #[test]
@@ -837,6 +1050,8 @@ mod tests {
         assert_eq!(page["data"]["total"], 50);
         assert_eq!(page["data"]["returned"], 5);
         assert_eq!(page["data"]["items"][0]["id"], "plugin-10");
+        assert_eq!(page["next"]["arguments"]["offset"], 15);
+        assert_eq!(page["next"]["arguments"]["path"], "server_plugins");
         assert!(store.release(&id));
         assert!(store.get(&id).is_none());
     }

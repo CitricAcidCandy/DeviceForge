@@ -26,7 +26,9 @@ async function sources(directory: string): Promise<string[]> {
 export async function buildDebuggerPlugin() {
   const files = await sources(join(plugin, 'src'));
   if (files.length === 0) throw new Error('官方 Debugger 插件源码尚未准备好');
-  const texts = await Promise.all(files.map(path => readFile(path, 'utf8')));
+  // 独立插件内联所用控件的样式，运行时不要求宿主加载组件库。
+  const controls = join(frontend, 'src/components/StudioControls/index.tsx');
+  const texts = await Promise.all([...files, controls].map(path => readFile(path, 'utf8')));
   const theme = await readFile(require.resolve('tailwindcss/theme.css'), 'utf8');
   const compiler = await compile(`${theme.replace('@theme default', '@theme inline')}\n@scope ([data-deviceforge-debugger]) { @tailwind utilities; }`);
   const candidates = [...new Set(texts.join('\n').split(/[\s"'`<>]+/u).filter(value => value.length > 0 && value.length <= 256))];

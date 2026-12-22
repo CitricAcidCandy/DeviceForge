@@ -59,7 +59,9 @@ export function registerAutomationExtensions(context: HostContext, pluginId: str
   const features = [...surfaces.features];
   const define = (name: string, title: string, contextSchema: JsonValue, viewsOnly = false): SurfaceRef => {
     const ref = { id: pluginId + '.' + name, version: '1' };
-    const handle = surfaces.define?.({ ...ref, title, contextSchema, features,
+    const handle = surfaces.define?.({ ...ref, title, contextSchema,
+      features: viewsOnly && features.includes('surface.layouts@1')
+        ? features.filter(feature => !feature.startsWith('surface.presentation.')) : features,
       accepts: viewsOnly ? [{ kind: 'view', dataSchema: true }]
         : [{ kind: 'action', dataSchema: true }, { kind: 'view', dataSchema: true }],
     });

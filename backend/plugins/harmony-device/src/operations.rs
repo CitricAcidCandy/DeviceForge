@@ -13,6 +13,7 @@ pub(crate) enum Input {
     },
     Packages {
         device_id: String,
+        launcher: bool,
     },
     Install {
         device_id: String,
@@ -93,8 +94,11 @@ pub(crate) fn parse(operation: &str, input: &Value) -> Result<Input> {
             Ok(Input::Screenshot { device_id })
         }
         "packages" => {
-            decode::<models::Empty>(&envelope.input)?;
-            Ok(Input::Packages { device_id })
+            let options: models::Packages = decode(&envelope.input)?;
+            Ok(Input::Packages {
+                device_id,
+                launcher: options.launcher,
+            })
         }
         "app.install" => {
             let value: models::Artifact = decode(&envelope.input)?;
@@ -129,8 +133,11 @@ pub(crate) async fn execute(control: &Control, input: Input) -> Result<Value> {
             control.check()?;
             serde_json::to_value(devices).map_err(|_| Error::Dependency("发现结果无法序列化"))
         }
-        Input::Packages { device_id } => {
-            let args = vec![
+        Input::Packages {
+            device_id,
+            launcher,
+        } => {
+            let mut args = vec![
                 "-t".into(),
                 device_id,
                 "shell".into(),
@@ -138,8 +145,15 @@ pub(crate) async fn execute(control: &Control, input: Input) -> Result<Value> {
                 "dump".into(),
                 "-a".into(),
             ];
+            if launcher {
+                args.push("-l".into());
+            }
             let captured = control.capture(&args).await?;
-            let result = rules::packages(&captured.stdout, &captured.stderr)?;
+            let result = if launcher {
+                rules::launcher(&captured.stdout, &captured.stderr)?
+            } else {
+                rules::packages(&captured.stdout, &captured.stderr)?
+            };
             control.check()?;
             Ok(result)
         }

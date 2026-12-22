@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { FrameShare, useFrameRecording } from './FrameShare.tsx';
 import { Keyboard, SendHorizontal } from 'lucide-react';
 import type { DeviceScreenSource, FrameRequest, ScreenPoint } from '@deviceforge/devices/model';
 import { cn, EmptyState, useBlobUrl } from '../../../ui.tsx';
@@ -31,7 +32,7 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
   context: HostContext; screenInstanceId: string;
   source: DeviceScreenSource; studio: Pick<StudioControls, 'actionTarget' | 'pages'>; signal: AbortSignal; device: string;
 }) {
-  const applications = useFrameApplications(context, device, screenInstanceId);
+  const applications = useFrameApplications(context, device, screenInstanceId, source);
   const captureId = useRef(0);
   const moreRef = useRef<HTMLButtonElement>(null);
   const { stage, stageClass, toggleFullscreen, zoom, zoomTo } = useMediaStage();
@@ -43,6 +44,9 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
   const [error, setError] = useState('');
   const [live, setLive] = useState<'off' | 'starting' | 'playing' | 'stopping'>('off');
   const canvas = useRef<HTMLCanvasElement>(null);
+  const allowShare = !!source.stream && source.shareable !== false;
+  const allowRecord = !!source.stream && source.recordable !== false;
+  const recording = useFrameRecording(canvas, allowRecord && live === 'playing', setError);
   const keyboard = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
   const [draft, setDraft] = useState('');
@@ -175,6 +179,7 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
         <div data-source-actions="" className="absolute inset-x-4 top-2 z-10 flex flex-wrap items-center gap-3 text-xs text-studio-legend">
           {error && <span role="alert" className="text-danger">{error}</span>}
           {resolution}
+          {allowShare && live === 'playing' && stream.current && <FrameShare canvas={canvas} signal={stream.current.signal} />}
           {reference && <SourceCanvasTools context={context} canvasId={screenInstanceId} reference={reference}
             stage={stage} signal={lifetime} interactive={interactive && !!size} streaming={live === 'playing'}
             mode={live !== 'off' ? 'session' : url ? 'idle' : 'sample'} />}
@@ -204,7 +209,7 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
           {reference && size && (live === 'playing' || (live === 'off' && url)) &&
             <CanvasOverlay context={context} canvasId={screenInstanceId} size={size} streaming={live === 'playing'} signal={lifetime} />}
         </MediaFrame>
-        <StudioDock {...applications} active studio={studio} silver moreRef={moreRef} fullscreen={toggleFullscreen} resolution={resolution}
+        <StudioDock {...applications} {...(allowRecord ? recording : {})} active studio={studio} silver moreRef={moreRef} fullscreen={toggleFullscreen} resolution={resolution}
           {...(Object.keys(keys).length ? { keys } : {})} keyBlocked={keyBlocked} capture={capture} captureBlocked={canCapture ? null : '当前无法截图'} />
       </div>
     </section>

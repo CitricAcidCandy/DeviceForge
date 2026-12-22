@@ -27,9 +27,11 @@ export async function mountSharedScreen(services: ProductPlatformServices, targe
       throw new Error('设备投屏与直播插件未启用或加载失败');
   } else throw new Error('请在市场中安装设备投屏与直播插件');
   signal.throwIfAborted();
-  // 分享页只加载已启用的画面适配器。链接不能启用插件或指定任意组件。
+  // 分享页只加载已启用的画面适配器。链接指定 share_source 时按精确组件 ID 匹配，兼容旧链接的 deviceforge_screen_* 前缀。
   const source = new URLSearchParams(window.location.hash.split('?')[1]).get('share_source');
-  const matches = (id: string) => id.startsWith('deviceforge_screen_') && (!source || id === source);
+  const matches = (id: string) => id !== pluginId && (source
+    ? id === source
+    : id.startsWith('deviceforge_screen_'));
   const adapters = data.filter(item => item.enabled && item.components.some(c => c.kind === 'browser' && matches(c.id)));
   await Promise.allSettled(adapters.map(item => pluginInstallations.retryBrowser(item.id, item.revision, signal)));
   signal.throwIfAborted();

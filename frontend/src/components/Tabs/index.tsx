@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
+import { StudioCount, studioSegmentClass } from '../StudioControls/index.tsx';
 import { cn } from '../../utils/classnames.ts';
 import { Tabs as TabsPrimitive } from 'radix-ui';
 
@@ -61,6 +62,14 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
       {...props}
     />
   );
+}
+
+export function StudioTabsTrigger({ count, children, className, ...props }: React.ComponentProps<typeof TabsTrigger> & {
+  count?: number; 'data-current'?: boolean;
+}) {
+  return <TabsTrigger {...props} className={cn(studioSegmentClass, '@max-[640px]:min-h-8 @max-[640px]:flex-none', className)}>
+    {children}{count !== undefined && <StudioCount active={Boolean(props['data-current'])}>{count}</StudioCount>}
+  </TabsTrigger>;
 }
 
 function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Content>) {

@@ -4,6 +4,7 @@ use tokio::net::TcpListener;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ClientConnection {
+    pub(crate) peer_ip: IpAddr,
     is_local: bool,
     is_loopback: bool,
 }
@@ -12,6 +13,7 @@ impl ClientConnection {
     pub fn from_addresses(peer: SocketAddr, local: Option<SocketAddr>) -> Self {
         let peer_ip = normalize(peer.ip());
         Self {
+            peer_ip,
             is_loopback: peer_ip.is_loopback(),
             is_local: peer_ip.is_loopback()
                 || local.is_some_and(|address| normalize(address.ip()) == peer_ip),

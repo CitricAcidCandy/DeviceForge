@@ -9,7 +9,7 @@ export function supportsCanvasLayouts(surfaces: SurfaceAccess): boolean {
 
 export function defineCanvasSurfaces(context: Pick<HostContext, 'extensions'>): void {
   const surfaces = context.extensions?.surfaces;
-  if (!surfaces?.define) return;
+  if (!surfaces?.define || !supportsCanvasLayouts(surfaces)) return;
   surfaces.define({
     ...CANVAS_TOOLS_SURFACE, title: '设备画布工具', features: [...surfaces.features],
     accepts: [{ kind: 'action', dataSchema: true }, { kind: 'view', dataSchema: true }],
@@ -26,9 +26,9 @@ export function defineCanvasSurfaces(context: Pick<HostContext, 'extensions'>): 
       },
     },
   });
-  if (!supportsCanvasLayouts(surfaces)) return;
   surfaces.define({
-    ...CANVAS_OVERLAY_SURFACE, title: '设备画面标注', features: [...surfaces.features],
+    ...CANVAS_OVERLAY_SURFACE, title: '设备画面标注',
+    features: surfaces.features.filter(feature => !feature.startsWith('surface.presentation.')),
     accepts: [{ kind: 'view', dataSchema: true }],
     contextSchema: {
       type: 'object', additionalProperties: false, required: ['canvasId', 'width', 'height', 'streaming'],

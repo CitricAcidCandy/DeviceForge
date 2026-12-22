@@ -1,6 +1,6 @@
 use crate::support::{
     Fixture, INSTALL_SUCCESS, SERIAL,
-    artifacts::{self, ARTIFACT_ID, DISPLAY_NAME, FILE_LIMIT},
+    artifacts::{self, ARTIFACT_ID, DISPLAY_NAME, FILE_LIMIT, LARGE_HAP_SAMPLE},
     device, failure, success,
 };
 use serde_json::json;
@@ -50,10 +50,10 @@ fn installation_uses_private_input_hap_exact_bytes_and_masks_path_before_cleanup
 }
 
 #[test]
-fn installation_uppercase_hash_and_exact_64_mib_are_accepted() {
+fn installation_uppercase_hash_and_above_64_mib_are_accepted() {
     let mut fixture = Fixture::new("install-size-boundary");
     let scratch = artifacts::configure_scratch(&mut fixture);
-    let bytes = vec![0x5a; FILE_LIMIT];
+    let bytes = vec![0x5a; LARGE_HAP_SAMPLE];
     let mut request = artifacts::installation(&fixture, &bytes);
     let uppercase = request["artifacts"]["inputs"][0]["sha256"]
         .as_str()
@@ -68,7 +68,7 @@ fn installation_uppercase_hash_and_exact_64_mib_are_accepted() {
         fs::metadata(fixture.root.join("call-01/install-input.bin"))
             .unwrap()
             .len(),
-        FILE_LIMIT as u64
+        LARGE_HAP_SAMPLE as u64
     );
     artifacts::empty(&scratch);
 }

@@ -421,7 +421,7 @@ export function DirectoryPage({
                     </span>
                   )}
                 </div>
-                {entryActions}
+                {selectedProvider && sameDevice(snapshot.selection, selected.reference) && entryActions}
                 <Button className="h-10 w-full text-sm" onClick={onClose}>
                   进入工作台
                 </Button>

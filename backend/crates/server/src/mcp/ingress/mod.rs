@@ -1,6 +1,9 @@
 //! 迁移期保留内置服务。只有管理员指定本地绑定文件时才加载外部实现。
 mod process;
-use super::{McpAdapter, StreamableHttpServerConfig};
+use super::{
+    McpAdapter, StreamableHttpServerConfig,
+    result_store::{ResultControl, ResultDetail},
+};
 use crate::{ApiError, correlation::Correlation};
 use axum::{
     Json,
@@ -368,24 +371,28 @@ impl Gateway {
                         "工具目录已变化，请重新检索",
                     ));
                 }
-                if name == "deviceforge.read_result"
-                    && let Some(result_id) = expected.arguments["result_id"].as_str()
+                if matches!(
+                    name,
+                    "deviceforge.read_result" | "deviceforge.release_result"
+                ) && let Some(result_id) = expected.arguments["result_id"].as_str()
                     && let Some(meta) = self.adapter.results.get_meta(result_id)
                     && !binding.allows(&meta.origin_tool)
                 {
                     return Err(denied());
                 }
-                let result_control: Option<super::result_store::ResultControl> =
-                    match args.get("result") {
-                        None | Some(Value::Null) => None,
-                        Some(raw) => Some(serde_json::from_value(raw.clone()).map_err(|_| {
-                            ApiError::new(
-                                StatusCode::BAD_REQUEST,
-                                "invalid_result_control",
-                                "result 视图控制参数无效",
-                            )
-                        })?),
-                    };
+                let result_control: Option<ResultControl> = match args.get("result") {
+                    None | Some(Value::Null) => None,
+                    Some(raw) => Some(serde_json::from_value(raw.clone()).map_err(|_| {
+                        ApiError::new(
+                            StatusCode::BAD_REQUEST,
+                            "invalid_result_control",
+                            "result 视图控制参数无效",
+                        )
+                    })?),
+                };
+                if !expected.matches_control(result_control.as_ref()) {
+                    return Err(denied());
+                }
                 tracing::info!(target_id=name,adapter=%binding.executable,revision,"接入插件调用宿主能力");
                 self.adapter
                     .dispatch_http_with_result(
@@ -406,8 +413,24 @@ struct Grant {
     name: String,
     arguments: Value,
     revision: Option<u64>,
+    result: Option<ResultControl>,
 }
 impl Grant {
+    // 允许接入插件补充自己的默认预算，但不能改写客户端明确指定的结果视图。
+    fn matches_control(&self, actual: Option<&ResultControl>) -> bool {
+        let Some(requested) = &self.result else {
+            return true;
+        };
+        let Some(actual) = actual else {
+            return false;
+        };
+        let mut allowed = requested.clone();
+        if allowed.max_chars.is_none() && allowed.detail != Some(ResultDetail::Full) {
+            allowed.max_chars = actual.max_chars;
+        }
+        &allowed == actual
+    }
+
     fn consume(grant: &mut Option<Self>, name: &str, arguments: &Value) -> Option<Self> {
         grant
             .take()
@@ -431,7 +454,16 @@ impl Grant {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let (name, arguments, revision) = match (mode(parts.uri.query()).ok()?, name) {
+        let profile = mode(parts.uri.query()).ok()?;
+        let result = if profile == "index" {
+            args.get("result")
+                .map(|v| serde_json::from_value(v.clone()))
+                .transpose()
+                .ok()?
+        } else {
+            None
+        };
+        let (name, arguments, revision) = match (profile, name) {
             ("index", "deviceforge.execute") => (
                 args["id"].as_str()?,
                 args.get("arguments")?.clone(),
@@ -453,6 +485,7 @@ impl Grant {
             name: name.into(),
             arguments,
             revision,
+            result,
         })
     }
 }
@@ -608,6 +641,14 @@ mod tests {
             assert!(Grant::consume(&mut grant, name, &input).is_none());
             assert!(grant.is_none());
         }
+        body["params"]["arguments"]["result"] = json!({"fields":["id"],"limit":2});
+        let grant = Grant::from_body(&body.to_string(), &parts).unwrap();
+        let mut view = grant.result.clone().unwrap();
+        view.max_chars = Some(8000);
+        assert!(grant.matches_control(Some(&view)));
+        assert!(!grant.matches_control(None));
+        view.fields = None;
+        assert!(!grant.matches_control(Some(&view)));
         body["params"]["name"] = json!("deviceforge.search");
         assert!(Grant::from_body(&body.to_string(), &parts).is_none());
         body["params"]["name"] = json!("deviceforge.execute");

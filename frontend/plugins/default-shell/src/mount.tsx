@@ -1,11 +1,11 @@
 import { hostUi } from '@deviceforge/plugin-sdk';
-import type { Dispose, HostContext, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
+import type { Dispose, HostContext, SurfaceRef, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
 import { createMountPool } from './mount-pool.ts';
 import { createShellController, normalizeRoute } from './controller.ts';
 import { Shell } from './shell.tsx';
 import { ShellRenderBoundary } from './render-boundary.tsx';
 
-export async function mountShell(target: HTMLElement, context: HostContext, instance?: WorkspaceViewContext): Promise<Dispose> {
+export async function mountShell(target: HTMLElement, context: HostContext, instance?: WorkspaceViewContext, panels?: SurfaceRef): Promise<Dispose> {
   const ui = context.ui;
   if (!ui?.mount) throw new Error('当前平台未提供公开工作区渲染能力');
   const cancellation = new AbortController();
@@ -63,7 +63,7 @@ export async function mountShell(target: HTMLElement, context: HostContext, inst
   };
   try {
     releaseRender = hostUi().mountReact(content, <ShellRenderBoundary onFailure={report}>
-      <Shell context={context} controller={controller} pool={pool} />
+      <Shell panels={panels} context={context} controller={controller} pool={pool} />
     </ShellRenderBoundary>);
     if (renderError) throw renderError;
     releaseAddress = controller.subscribe(alignHomeAddress);

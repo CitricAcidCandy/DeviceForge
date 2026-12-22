@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { frameShares } from '../cli/src/frame-share.mjs';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,16 @@ const workspaceModules = workspaceModuleResolution(workspaceAliases);
 export default defineConfig({
   plugins: [
     ...workspaceModules.plugins,
+    {
+      name: 'deviceforge-frame-share',
+      configureServer(server) {
+        const live = frameShares();
+        server.httpServer?.once('close', live.close);
+        server.middlewares.use((req, res, next) => {
+          if (!live.handle(req, res, req.url?.split('?')[0] ?? '')) next();
+        });
+      },
+    },
     workspacePackageUpdates(frontendRoot, workspaceAliases),
     {
       name: 'deviceforge-public-ui',

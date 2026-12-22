@@ -4,14 +4,16 @@
 
 | 目录 | 演示 | 运行边界 |
 | --- | --- | --- |
-| `ui` | 页面、工作区、两个并发公开视图实例和宿主设备画布动作 | 纯浏览器，不提交任务 |
+| `ui` | 页面、工作区、并发视图、画面工具、文件预览、任务结果、当前页面的附加面板 | 纯浏览器，不提交任务 |
 | `device` | 声明平台 `demo`、发现模拟终端并调用 `echo@1` 写能力 | 模拟设备进程，不是真机 |
 | `automation` | 提交多步流程、查询终态、显式取消 | 公开任务；不提供调度器或无代码 DSL |
 | `recursive-owner` | 定义扩展面 `extension_owner_demo.board@1`，在页面调用宿主 `present` | 需要 `surface.owner@1` |
 | `recursive-middle` | 向所有者贡献视图，并在该视图中定义/呈现 `extension_middle_demo.controls@1` | 可先于所有者安装，贡献保持等待 |
 | `recursive-leaf` | 向中间层贡献动作与视图 | 只认识中间层公开引用，不引用所有者或宿主实现 |
 
-在仓库根目录的干净副本中安装固定 SDK 开发依赖并做严格类型检查（`checkJs`）：
+`ui` 在 `surface.layouts@1` 可用时提前贡献视图，先装示例再启用文件插件也可接入。选择文件后，在预览标签中查看文件名及媒体类型。任务结果和工作区使用同一视图，各实例订阅各自的目标。可在插件市场的「界面扩展」查看契约和实际状态。
+
+独立开发时只需复制需要的示例目录并将 `@deviceforge/plugin-sdk` 指向交付的 `deviceforge-plugin-sdk-0.3.0.tgz`，浏览器 API 仍为 v2。在仓库根目录的干净副本中安装固定 SDK 开发依赖并做严格类型检查（`checkJs`）：
 
 ```powershell
 cd examples/extensions

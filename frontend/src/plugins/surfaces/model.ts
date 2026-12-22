@@ -198,7 +198,7 @@ export function normalizeContribution(input: SurfaceContribution, pluginId: stri
   if (typeof input.id !== 'string' || !ID.test(input.id) || !input.id.startsWith(`${pluginId}.`)) {
     throw new Error('贡献标识必须位于所属插件命名空间内');
   }
-  const surface = checkSurfaceRef(input.surface);
+  checkSurfaceRef(input.surface);
   if (!text(input.title, 1, 60)) throw new Error('工具标题无效');
   if (input.description !== undefined && !text(input.description, 1, 500)) throw new Error('工具说明无效');
   if (input.icon !== undefined && (typeof input.icon !== 'string' || !ICON.test(input.icon))) throw new Error('工具图标标识无效');

@@ -35,6 +35,8 @@ pub(crate) struct McpAdapter {
     notifications: Arc<crate::mcp_notifications::CatalogNotifications>,
     guides: Arc<apk_application::plugin_guides::GuideService>,
     instance_id: String,
+    web_url: Option<String>,
+    mcp_url: Option<String>,
     pub(crate) results: Arc<result_store::ResultStore>,
 }
 #[derive(Deserialize)]
@@ -79,6 +81,12 @@ impl McpAdapter {
             )),
             guides,
             instance_id: format!("forge-{}", &short_id[..6]),
+            web_url: std::env::var("DEVICEFORGE_WEB_URL")
+                .ok()
+                .and_then(|s| Self::endpoint(&s, "/")),
+            mcp_url: std::env::var("DEVICEFORGE_MCP_URL")
+                .ok()
+                .and_then(|s| Self::endpoint(&s, "/mcp")),
             results: Arc::new(result_store::ResultStore::default()),
         }
     }
@@ -156,22 +164,6 @@ impl McpAdapter {
             "deviceforge.job_events" => {
                 let input: EventInput = decode(input)?;
                 encode(self.app.events_async(input.id, input.after).await?)
-            }
-            "deviceforge.instance_info" => {
-                if input != json!({}) {
-                    return Err(Error::Invalid("此工具不接收参数".into()));
-                }
-                Ok(self.instance_info(None))
-            }
-            "deviceforge.read_result" => {
-                let query: result_store::ResultReadQuery = decode(input)?;
-                self.read_result(query, None)
-                    .map_err(|e| Error::Invalid(e.1.message))
-            }
-            "deviceforge.release_result" => {
-                let input: result_store::ResultReleaseInput = decode(input)?;
-                let released = self.results.release(&input.result_id);
-                Ok(json!({"result_id": input.result_id, "released": released}))
             }
             "deviceforge.list_plugins" => {
                 if input != json!({}) {
@@ -364,33 +356,30 @@ impl McpAdapter {
             .await
     }
 
-    fn loopback_host_url(parts: Option<&axum::http::request::Parts>) -> Option<String> {
-        let host = parts?
-            .headers
-            .get(axum::http::header::HOST)?
-            .to_str()
-            .ok()?
-            .trim();
-        let host_only = host
-            .rsplit_once(':')
-            .filter(|(h, port)| !h.contains(']') && port.chars().all(|c| c.is_ascii_digit()))
-            .map_or(host, |(h, _)| h)
-            .trim_start_matches('[')
-            .trim_end_matches(']');
-        let is_loopback = host_only.eq_ignore_ascii_case("localhost")
-            || host_only
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback());
-        is_loopback.then(|| format!("http://{host}"))
+    fn endpoint(raw: &str, path: &str) -> Option<String> {
+        let uri = raw.parse::<axum::http::Uri>().ok()?;
+        let authority = uri.authority()?;
+        let scheme = uri.scheme_str()?;
+        if !matches!(scheme, "http" | "https")
+            || authority.as_str().contains('@')
+            || raw.contains('#')
+            || uri.query().is_some()
+            || uri.path() != path
+        {
+            return None;
+        }
+        Some(format!(
+            "{scheme}://{authority}{}",
+            path.trim_end_matches('/')
+        ))
     }
 
     fn instance_info(&self, parts: Option<&axum::http::request::Parts>) -> Value {
         let catalog_revision = *self.app.subscribe_contributions().borrow();
         let plugin_count = self.plugins.as_ref().map(|p| p.list().len()).unwrap_or(0);
         let local_request = parts.is_some_and(|p| crate::debugger::check(p).is_ok());
-        let web_url = local_request
-            .then(|| Self::loopback_host_url(parts))
-            .flatten();
+        let web_url = self.web_url.as_deref().filter(|_| local_request);
+        let mcp_url = self.mcp_url.as_deref().filter(|_| local_request);
         let debugger = if local_request {
             let instance_count = self.debugger.instances().map(|v| v.len()).unwrap_or(0);
             let target_count = self.debugger.targets().map(|v| v.len()).unwrap_or(0);
@@ -420,24 +409,29 @@ impl McpAdapter {
             "instance_id": self.instance_id,
             "version": env!("CARGO_PKG_VERSION"),
             "web_url": web_url,
+            "mcp_url": mcp_url,
             "catalog_revision": catalog_revision,
             "plugin_count": plugin_count,
             "debugger": debugger,
         })
     }
 
-    fn read_result(
+    fn check_snapshot(
         &self,
-        query: result_store::ResultReadQuery,
+        id: &str,
         parts: Option<&axum::http::request::Parts>,
-    ) -> std::result::Result<Value, crate::ApiError> {
-        let meta = self.results.get_meta(&query.result_id).ok_or_else(|| {
+    ) -> std::result::Result<(), crate::ApiError> {
+        let missing = || {
             crate::ApiError::new(
                 axum::http::StatusCode::NOT_FOUND,
                 "result_not_found",
-                "结果引用不存在、已过期或已释放，请重新执行原查询",
+                "快照不可用、已过期或已释放。可查原任务状态，请勿重复提交写操作",
             )
-        })?;
+        };
+        let meta = self.results.get_meta(id).ok_or_else(missing)?;
+        if meta.owner != result_store::ResultOwner::from_request(parts) {
+            return Err(missing());
+        }
         if meta.instance_id != self.instance_id {
             return Err(crate::ApiError::new(
                 axum::http::StatusCode::FORBIDDEN,
@@ -457,14 +451,26 @@ impl McpAdapter {
                 }
             }
         }
-        if self.get_tool(&meta.origin_tool).is_none() {
-            let _ = self.results.release(&query.result_id);
+        let revision = *self.app.subscribe_contributions().borrow();
+        if (meta.origin_tool.starts_with("plugin.") && revision != meta.origin_catalog_revision)
+            || self.get_tool(&meta.origin_tool).is_none()
+        {
+            let _ = self.results.release(id);
             return Err(crate::ApiError::new(
                 axum::http::StatusCode::GONE,
                 "result_origin_unavailable",
-                "原工具已卸载或不可用，关联结果快照已失效",
+                "原工具不可用或插件目录已变更，快照已失效",
             ));
         }
+        Ok(())
+    }
+
+    fn read_result(
+        &self,
+        query: result_store::ResultReadQuery,
+        parts: Option<&axum::http::request::Parts>,
+    ) -> std::result::Result<Value, crate::ApiError> {
+        self.check_snapshot(&query.result_id, parts)?;
         let revision = *self.app.subscribe_contributions().borrow();
         self.results.read(&query, revision).map_err(|msg| {
             crate::ApiError::new(
@@ -506,13 +512,18 @@ impl McpAdapter {
         }
         if name == "deviceforge.release_result" {
             let req: result_store::ResultReleaseInput = decode(input)?;
-            let released = self.results.release(&req.result_id);
+            let released = match self.check_snapshot(&req.result_id, parts) {
+                Ok(()) => self.results.release(&req.result_id),
+                Err(err) if err.0 == axum::http::StatusCode::NOT_FOUND => false,
+                Err(err) => return Err(err),
+            };
             return Ok(json!({"result_id": req.result_id, "released": released}));
         }
         let diagnostics = self
             .logging
             .as_ref()
             .map(|logging| crate::debugger::PersistentDiagnostics(logging.clone()));
+        let catalog_revision = *self.app.subscribe_contributions().borrow();
         let requires_local_debugger = crate::debugger::manages(name);
         let value = if requires_local_debugger {
             match parts {
@@ -546,8 +557,8 @@ impl McpAdapter {
                 .map_err(crate::ApiError::from)
         }?;
         if result_control.is_some() {
-            let catalog_revision = *self.app.subscribe_contributions().borrow();
             let ctx = result_store::ResultContext {
+                owner: result_store::ResultOwner::from_request(parts),
                 instance_id: self.instance_id.clone(),
                 origin_tool: name.to_owned(),
                 catalog_revision,

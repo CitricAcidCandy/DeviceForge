@@ -17,6 +17,14 @@ interface Protocol { call(method: string, params?: RecordValue, timeout?: number
 interface ProtocolModule { themeProtocol(url: string, evidence: RecordValue): Promise<Protocol> }
 const isObj = (v: unknown): v is RecordValue => v !== null && typeof v === 'object' && !Array.isArray(v);
 const rec = (v: unknown): RecordValue => { assert.ok(isObj(v)); return v; };
+const rectFields = ['x', 'y', 'width', 'height', 'right', 'bottom'] as const;
+type Rect = Record<typeof rectFields[number], number>;
+function assertRect(value: unknown): asserts value is Rect {
+  assert.ok(isObj(value), '浏览器未返回矩形');
+  for (const key of rectFields) {
+    assert.ok(Number.isFinite(value[key]), `矩形 ${key} 必须是有限数值`);
+  }
+}
 const frontend = fileURLToPath(new URL('../', import.meta.url));
 const project = resolve(frontend, '..');
 const runId = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8);
@@ -60,12 +68,14 @@ async function viewport(width: number, height: number) {
 }
 async function box(selector: string) {
   const value = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom} : null; })()`);
-  return value === null || value === undefined ? null : rec(value);
+  if (value === null || value === undefined) return null;
+  assertRect(value);
+  return value;
 }
 async function mouseClick(selector: string, label: string) {
   const rect = await box(selector);
   assert.ok(rect, `${label} 不存在：${selector}`);
-  const x = Number(rect.x) + Number(rect.width) / 2, y = Number(rect.y) + Number(rect.height) / 2;
+  const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
   await page!.call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
   await page!.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
   await delay(160);
@@ -80,10 +90,9 @@ async function dragFromTo(startX: number, startY: number, endX: number, endY: nu
   await page!.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: endX, y: endY, button: 'left', clickCount: 1 });
   await delay(180);
 }
-function overlap(left: RecordValue, right: RecordValue) {
-  return Math.max(0, Math.min(Number(left.x) + Number(left.width), Number(right.x) + Number(right.width)) -
-    Math.max(Number(left.x), Number(right.x))) * Math.max(0, Math.min(Number(left.y) + Number(left.height),
-    Number(right.y) + Number(right.height)) - Math.max(Number(left.y), Number(right.y)));
+function overlap(left: Rect, right: Rect) {
+  return Math.max(0, Math.min(left.x + left.width, right.x + right.width) - Math.max(left.x, right.x)) *
+    Math.max(0, Math.min(left.y + left.height, right.y + right.height) - Math.max(left.y, right.y));
 }
 async function phoneAndWindow() {
   return {
@@ -106,7 +115,7 @@ async function registerHarnessPlugin() {
   }
 }
 async function layoutSnapshot() {
-  return rec(await evaluate(`(() => {
+  const snapshot = rec(await evaluate(`(() => {
     const w = document.querySelector('[data-host-surface-window]'); const r = w?.getBoundingClientRect();
     return { selector: Boolean(w), x:r?.x ?? 0, y:r?.y ?? 0, width:r?.width ?? 0, height:r?.height ?? 0,
       right:r?.right ?? 0, bottom:r?.bottom ?? 0, hidden:w?.hidden ?? false,
@@ -114,6 +123,10 @@ async function layoutSnapshot() {
       preferenceKeys:Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter(k => k.includes('deviceforge:surfaces')),
       error:window.__errors ?? [] };
   })()`));
+  const { preferenceKeys } = snapshot;
+  assert.ok(Array.isArray(preferenceKeys) && preferenceKeys.every(key => typeof key === 'string'), '偏好键必须是字符串数组');
+  assertRect(snapshot);
+  return { ...snapshot, preferenceKeys };
 }
 
 try {
@@ -175,8 +188,8 @@ try {
     throw error;
   }
   await delay(200);
-  let phoneBefore: RecordValue | null = null;
-  let savedAfterResize: RecordValue | null = null;
+  let phoneBefore: Rect | null = null;
+  let savedAfterResize: Rect | null = null;
 
   await check('无贡献时保留旧工具组且不出现自建面板', async () => {
     const state = rec(await evaluate(`({ toolbar:Boolean(document.querySelector('[data-surface-toolbar]')),
@@ -210,16 +223,18 @@ try {
     };
   });
   await check('打开视图得到宿主非模态浮窗且不遮住或移动手机', async () => {
-    const before = rec(await phoneAndWindow());
-    phoneBefore = before.phone; assert.ok(before.phone); assert.equal(before.window, null);
+    const before = await phoneAndWindow();
+    assert.ok(before.phone); assert.equal(before.window, null);
+    phoneBefore = before.phone;
     // 用真实节点标识点击，不依赖示例或插件 ID。
     const id = await evaluate(`[...document.querySelectorAll('[data-surface-contribution]')].find(b => b.getAttribute('aria-label') === '检查工具')?.getAttribute('data-surface-contribution')`);
     assert.equal(typeof id, 'string');
     await evaluate(`document.querySelector('[data-surface-contribution="${String(id)}"]').click()`);
     await wait('Boolean(document.querySelector("[data-host-surface-window]"))', '宿主浮窗');
     await delay(220);
-    const after = rec(await phoneAndWindow());
+    const after = await phoneAndWindow();
     assert.ok(after.window);
+    assert.ok(after.phone);
     assert.equal(overlap(after.window, after.phone), 0, '浮窗不得与手机相交');
     assert.deepEqual(after.phone, phoneBefore);
     assert.equal(await evaluate(`document.querySelector('[data-host-surface-window]').getAttribute('aria-modal')`), 'false');
@@ -231,11 +246,12 @@ try {
     const title = await box('[data-surface-titlebar]');
     assert.ok(title);
     await dragFromTo(Number(title.x) + 60, Number(title.y) + 20, Number(title.x) + 30, Number(title.y) + 40);
-    let moved = await layoutSnapshot();
+    const moved = await layoutSnapshot();
     assert.ok(moved.x !== start.x || moved.y !== start.y, '拖动应改变窗口位置');
     const phoneNow = await box('[data-harness-canvas="canvas-a"] .media-frame');
+    assert.ok(phoneNow);
     assert.deepEqual(phoneNow, phoneBefore);
-    assert.equal(overlap(moved as unknown as RecordValue, phoneNow), 0);
+    assert.equal(overlap(moved, phoneNow), 0);
     const west = await box('[data-surface-resize="w"]'); assert.ok(west);
     const rightBefore = moved.right;
     await dragFromTo(Number(west.x) + 2, Number(west.y) + 30, Number(west.x) - 36, Number(west.y) + 30, 8);
@@ -255,7 +271,7 @@ try {
     assert.ok(both.width >= southResized.width && both.height >= southResized.height);
     assert.ok(Math.abs(both.right - rightBeforeSW) <= 1); assert.ok(Math.abs(both.y - topBeforeSW) <= 1);
     assert.deepEqual(await box('[data-harness-canvas="canvas-a"] .media-frame'), phoneBefore);
-    assert.equal(overlap(both as unknown as RecordValue, phoneNow), 0);
+    assert.equal(overlap(both, phoneNow), 0);
     assert.equal(both.preferenceKeys.length, 1, '只在完成拖动/缩放后写一条偏好');
     savedAfterResize = both;
     return { before: start, moved, widened, southResized, both };
@@ -297,6 +313,7 @@ try {
     return { savedValue, restored };
   });
   await check('空间不足收至工具组并提示，恢复空间后按原偏好展开', async () => {
+    assert.ok(savedAfterResize);
     const saved = await evaluate(`(() => { const k=Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).find(k => k.includes('deviceforge:surfaces')); return k ? localStorage.getItem(k) : null; })()`);
     await viewport(520, 600);
     await wait(`(() => { const w=document.querySelector('[data-host-surface-window]'); return !!w && w.hidden === true && w.getAttribute('data-surface-collapsed') === 'true'; })()`, '空间不足时自动收起');
@@ -336,10 +353,41 @@ try {
     assert.equal(await evaluate(`(() => { const k=Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).find(k => k.includes('deviceforge:surfaces')); return k ? localStorage.getItem(k) : null; })()`), baseline);
     return { x: cancelled.x, y: cancelled.y, savedUnchanged: true };
   });
+  await check('标签切换释放旧视图，内嵌并列且标注层不抢输入', async () => {
+    await evaluate('window.__h.registerLayoutProbe()');
+    await wait(`document.querySelectorAll('#layout-probe [data-surface-embedded] button').length === 5`, '五个可见视图');
+    await mouseClick('[data-probe=tabs] [role=tab]:last-child', '第二个标签');
+    await wait(`document.querySelector('[data-probe=tabs] [data-surface-embedded]')?.dataset.surfaceEmbedded === 'acme.layouts.tabs.beta'`, '切换标签');
+    const result = await evaluate(`(() => {
+      const button = document.querySelector('[data-probe=overlay] button');
+      const rect = button.getBoundingClientRect();
+      button.focus();
+      return { tabs: document.querySelectorAll('[data-probe=tabs] [data-surface-embedded]').length,
+        inline: document.querySelectorAll('[data-probe=inline] button').length,
+        focus: document.activeElement === button,
+        hit: !!document.elementFromPoint(rect.left + 3, rect.top + 3)?.closest('[data-surface-layout=overlay]') };
+    })()`);
+    assert.deepEqual(result, { tabs: 1, inline: 2, focus: false, hit: false });
+    return result;
+  });
+  await check('同键选择后菜单向上展开并穿过裁剪区，点击只执行所选动作', async () => {
+    await evaluate(`(() => { const select = document.querySelector('[data-probe=menu] select');
+      select.value = 'acme.layouts.menu.beta'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const trigger = '[data-probe=menu] [data-surface-more]';
+    await mouseClick(trigger, '菜单触发器');
+    const item = '[data-probe=menu] [role=menuitem][aria-label=beta]';
+    const menu = await box(item), button = await box(trigger);
+    assert.ok(menu && button && menu.bottom <= button.y && menu.y >= 0, '菜单应当向上展开');
+    await mouseClick(item, '用户选择的菜单项');
+    assert.equal(await evaluate(`document.querySelector('#layout-probe').dataset.action`), 'beta');
+    assert.equal(await box(item), null);
+    return { menu, button };
+  });
   await check('收起/输入法及快捷输入不触发设备输入，浏览器无脚本错误', async () => {
     const stats = rec(await evaluate('window.__h.stats()'));
     assert.equal(stats.deviceInputs, 0);
-    assert.deepEqual(stats.commands?.length, 0, '刷新后的拖动、缩放、 Esc 不得误发命令或设备输入');
+    assert.ok(Array.isArray(stats.commands), '命令记录必须是数组');
+    assert.deepEqual(stats.commands.length, 0, '刷新后的拖动、缩放、 Esc 不得误发命令或设备输入');
     const errors = await evaluate('window.__errors');
     assert.deepEqual(errors, []);
     return { deviceInputs: stats.deviceInputs, commands: stats.commands, errors };

@@ -10,7 +10,7 @@ use deviceforge_plugin_runtime::{
 use serde_json::{Value, json};
 use std::{io::Cursor, time::Duration};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, BufReader},
+    io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
     time,
 };
 
@@ -58,12 +58,14 @@ pub async fn serve<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
 #[serde(deny_unknown_fields)]
 struct Mirror {
     device_id: String,
+    #[serde(default)]
+    touch: bool,
 }
 
 async fn open_bridge(
     open: SessionOpen,
     context: &InvocationContext,
-) -> Result<bridge::Bridge, String> {
+) -> Result<(bridge::Bridge, bool), String> {
     if open.operation != "mirror"
         || open
             .artifacts
@@ -72,22 +74,60 @@ async fn open_bridge(
     {
         return Err("HOScrcpy 会话操作或产物输入无效".into());
     }
-    let params: Mirror = serde_json::from_value(open.input).map_err(|_| "投屏只接受设备标识")?;
+    let params: Mirror =
+        serde_json::from_value(open.input).map_err(|_| "投屏只接受设备标识与可选的触控开关")?;
     crate::rules::serial(&params.device_id).map_err(|e| e.to_string())?;
-    bridge::start(context, &params.device_id).await
+    Ok((
+        bridge::start(context, &params.device_id).await?,
+        params.touch,
+    ))
+}
+
+// 每个会话输入块恰好是一次完整手势，禁止把客户端提供的任意字节转交给 Java。
+fn valid_touch(bytes: &[u8]) -> bool {
+    if bytes.len() != 10 {
+        return false;
+    }
+    let field = |i| u16::from_be_bytes([bytes[i], bytes[i + 1]]);
+    let duration = field(8);
+    [0, 2, 4, 6]
+        .into_iter()
+        .all(|i| (1..=32767).contains(&field(i)))
+        && if bytes[..4] == bytes[4..8] {
+            duration == 0
+        } else {
+            (16..=750).contains(&duration)
+        }
+}
+
+async fn forward_touch(
+    mut input: SessionInput,
+    pipe: Option<&mut tokio::process::ChildStdin>,
+    enabled: bool,
+) -> Result<(), String> {
+    let pipe = pipe.ok_or("投屏触控管道不可用")?;
+    while let Some(bytes) = input.recv().await.map_err(|_| "读取投屏触控数据失败")? {
+        if !enabled || !valid_touch(&bytes) {
+            return Err("当前会话未开启触控或手势无效".into());
+        }
+        pipe.write_all(&bytes)
+            .await
+            .map_err(|_| "投屏触控连接已关闭")?;
+    }
+    Ok(())
 }
 
 async fn execute(
     open: SessionOpen,
     context: InvocationContext,
-    mut input: SessionInput,
+    input: SessionInput,
     output: SessionOutput,
 ) -> Execution {
     if open.operation == "performance.stream" {
         return crate::performance::execute(open, context, input, output).await;
     }
     let cancel = context.cancellation();
-    let mut bridge = tokio::select! {
+    let (mut bridge, touch) = tokio::select! {
         biased;
         _ = cancel.cancelled() => return Execution::complete(Err("投屏已取消".into())),
         _ = time::sleep_until(context.deadline().into()) => return Execution::complete(Err("投屏超时".into())),
@@ -99,10 +139,8 @@ async fn execute(
         biased;
         _ = cancel.cancelled() => Err("投屏已取消".into()),
         _ = time::sleep_until(context.deadline().into()) => Err("投屏超时".into()),
-        message = input.recv() => match message {
-            Ok(None) => Ok(json!({"stopped":true}).into()),
-            _ => Err("投屏通道仅接受关闭请求".into()),
-        },
+        result = forward_touch(input, bridge.child.stdin.as_mut(), touch) =>
+            result.map(|_| json!({"stopped":true}).into()),
         error = relay(&mut bridge.video, &output) => Err(error),
     };
     let hdc = bridge.hdc.clone();
@@ -173,6 +211,15 @@ async fn relay<R: AsyncRead + Unpin>(reader: &mut R, output: &SessionOutput) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn touch_packets_require_a_complete_bounded_gesture() {
+        assert!(valid_touch(&[0, 1, 0, 2, 0, 1, 0, 2, 0, 0]));
+        assert!(valid_touch(&[0, 1, 0, 2, 0, 3, 0, 4, 0, 50]));
+        assert!(!valid_touch(&[0, 1, 0, 2, 0, 3, 0, 4, 0, 0]));
+        assert!(!valid_touch(&[0, 1, 0, 2, 0, 3, 0, 4, 3, 0]));
+        assert!(!valid_touch(&[0; 10]));
+        assert!(!valid_touch(&[0; 9]));
+    }
     #[tokio::test]
     async fn rejects_truncated_and_oversize_frames_and_preserves_boundaries() {
         let data = [0, 0, 0, 4, 0, 0, 1, 7, 0, 0, 0, 4, 0, 0, 1, 8];

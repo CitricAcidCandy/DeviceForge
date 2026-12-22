@@ -81,4 +81,4 @@ SDK 成功结果为 `{ data, logId }`，错误保留 `kind/code/status/logId/ret
 
 接入的最小版本是 `deviceforge_devices 0.1.7`、`deviceforge_device_views 0.1.3` 和浏览器 SDK v2。宿主仍负责工具栏按钮、关闭控件、容器、焦点、溢出和布局重排，贡献者不声明业务按钮、Lua 逻辑或具体插件 ID。
 
-新版宿主在不改变 `deviceforge_devices.canvas-tools@1` 严格数据和调用语义的前提下，把该扩展点接入通用 `host.device-canvas@1` 宿主扩展面。此后工具窗由宿主浮层管理，不再通过压缩手机舞台腾位置；插件可选使用 `extensions.surfaces` 获得发现、条件替代、宿主外框与独立布局恢复，旧宿主无此入口时继续走原工具组和面板。扩展面允许插件定义自己的位置并由其他插件继续扩展，完整区别、功能探测和示例查询 `sdk` 与 `examples` 主题。
+画面插件定义 `deviceforge_device_views.canvas-tools@1` 和只读标注层 `deviceforge_device_views.canvas-overlay@1`。宿主提供通用布局和浮窗，兼容 `host.device-canvas@1` 旧引用与原画布工具数据扩展点。设备、应用、文件、任务、自动化和默认工作区各自声明位置。使用 `extensions.surfaces` 发现定义、条件和实际挂载状态，先探测 `surface.layouts@1`。完整契约表和接入示例见 `sdk` 与 `examples` 主题。

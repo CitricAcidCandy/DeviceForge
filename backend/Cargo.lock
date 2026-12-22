@@ -831,7 +831,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-android-packages-plugin"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-android-package-core",
@@ -952,7 +952,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-harmony-device-plugin"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-data-codec",

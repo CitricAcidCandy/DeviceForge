@@ -70,7 +70,7 @@ test('画面插件定义工具与只读标注，旧版仅保留默认工具栏',
     ['deviceforge_device_views.canvas-tools', '1', ['action', 'view']],
     ['deviceforge_device_views.canvas-overlay', '1', ['view']],
   ]);
-  assert.deepEqual(fixture(false).definitions.map(d => d.id), [CANVAS_TOOLS_SURFACE.id]);
+  assert.deepEqual(fixture(false).definitions, []);
 });
 
 test('标注不抢输入，仅传画布尺寸和播放状态，旋转复用挂载，取消只释放一次', async () => {

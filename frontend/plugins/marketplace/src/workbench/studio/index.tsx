@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import { AlertCircle, ArrowLeft, ArrowRight, CloudUpload, FolderInput, PackageCheck, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import type { MarketplaceKind, MarketplaceQuery } from '../../model/index.ts';
@@ -8,7 +8,7 @@ import { categoryLabels, mcpLabels, restartLabels } from '../presentation.ts';
 import { isReleaseEntry } from '../installations.ts';
 import { StudioEntrance } from './opening.tsx';
 import { Directory, type DirectoryActions } from './directory.tsx';
-import { studioSegment, studioTheme } from './theme.ts';
+import { studioTheme } from './theme.ts';
 import { StudioCoverTransition } from './cover-transition.tsx';
 import { studioContentWidth, studioScrollContent, studioScrollViewport } from './scroll.ts';
 import {
@@ -152,20 +152,21 @@ export function MarketplaceStudio({ market, visible = true, tab, onTabChange, on
     { label: '缺少必要依赖', active: !discover && dependencies, amount: dependencyCount, set: setDependencies },
   ];
   const placeholder = kind === 'plugin' ? '搜索插件名称、ID 或关键词' : kind ? `搜索${kinds.find(item => item.value === kind)?.label}…` : '搜索市场名称、ID 或关键词';
-  const tabClass = [
-    'group/scope h-8 flex-none gap-2 rounded-none border-0 p-0 text-[13px] font-semibold text-studio-black transition-colors @max-[640px]:min-h-8 @max-[640px]:flex-none',
-    'bg-studio-action-soft hover:bg-studio-selected data-[state=active]:bg-studio-black data-[state=active]:text-studio-white',
-    'first:w-[74px] first:pr-2 last:min-w-[101px] last:pr-3 last:pl-[18px]', studioSegment,
-  ].join(' ');
+  // 旧版宿主仍可用原生导航和 SDK 的 TabsTrigger。
+  const ui: ReturnType<typeof hostUi> & {
+    StudioTab?: ComponentType<ComponentProps<'button'>>;
+    StudioTabsTrigger?: ComponentType<ComponentProps<typeof TabsTrigger> & { count?: number }>;
+  } = hostUi();
+  const KindTab = ui.StudioTab ?? 'button';
+  const ScopeTab = ui.StudioTabsTrigger ?? TabsTrigger;
   useLayoutEffect(() => { if (viewport.current) viewport.current.scrollTop = 0; }, [discover, criteria, installedPage, market.catalog.offset]);
   return <StudioCoverTransition active={visible} inspecting={Boolean(inspection)}><div className={`${studioTheme} @container/studio flex min-h-0 min-w-0 flex-1 flex-col`} data-marketplace-studio>
     <Tabs value={tab} onValueChange={value => value === 'installed' ? openInstalled() : onTabChange('discover')} data-marketplace-directory hidden={Boolean(inspection)} aria-hidden={Boolean(inspection)} inert={Boolean(inspection)} className={`${inspection ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-1 flex-col gap-0 pt-4 pb-3`}>
       <div data-marketplace-controls className={`${studioContentWidth} max-h-[52%] shrink-0 overflow-y-auto`}>
         <div className="flex min-w-0 flex-wrap items-center gap-2 border-b-2 border-studio-black pb-2">
           <nav aria-label="市场导航" className="flex flex-wrap items-center gap-2 pr-2 @max-[400px]/studio:gap-1">
-            {kinds.map(item => <button type="button" key={item.label} aria-label={item.label} aria-pressed={kind === item.value} data-current={kind === item.value}
-              className="relative isolate h-9 w-[2.65em] text-base font-medium text-studio-legend last:w-[3.9em] hover:text-studio-black aria-pressed:font-bold aria-pressed:text-studio-black aria-pressed:before:absolute aria-pressed:before:inset-x-0 aria-pressed:before:bottom-1.5 aria-pressed:before:-z-10 aria-pressed:before:h-2 aria-pressed:before:bg-studio-lime"
-              onClick={() => selectKind(item.value)}><span className={kind === item.value ? 'text-xl leading-9' : 'text-[15px] leading-9'}>{item.value ? item.label : '全部'}</span></button>)}
+            {kinds.map(item => <KindTab type="button" key={item.label} aria-label={item.label} aria-pressed={kind === item.value} data-current={kind === item.value}
+              className="w-[2.65em] last:w-[3.9em]" onClick={() => selectKind(item.value)}>{item.value ? item.label : '全部'}</KindTab>)}
           </nav>
           <div className="relative ml-auto min-w-40 flex-1 @max-[920px]/studio:order-3 @max-[920px]/studio:basis-full"><Search aria-hidden="true" className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
             <Input aria-label="搜索市场" value={search} onChange={(event) => onPatch({ q: event.target.value })} placeholder={placeholder} className="h-9 rounded-md border-transparent bg-studio-action-soft pr-9 pl-9 shadow-none" />
@@ -179,8 +180,10 @@ export function MarketplaceStudio({ market, visible = true, tab, onTabChange, on
         <div className="flex min-w-0 flex-wrap items-center gap-2 py-2.5">
           {pluginScope && <nav aria-label="市场工作区" className="flex">
             <TabsList className="mb-0 h-8 flex-nowrap gap-0 border-0 @max-[640px]:min-h-8 @max-[640px]:gap-0">
-              <TabsTrigger value="discover" aria-label="发现资源" data-current={discover} className={tabClass}>发现</TabsTrigger>
-              <TabsTrigger value="installed" data-current={!discover} className={tabClass}>已安装 <span className="min-w-6 rounded-[2px] bg-studio-white px-1 font-mono text-xs leading-[18px] font-medium tabular-nums group-data-[state=active]/scope:bg-white/15">{market.installedEntries.length}</span></TabsTrigger>
+              <ScopeTab value="discover" aria-label="发现资源" data-current={discover} className="w-[74px]">发现</ScopeTab>
+              <ScopeTab value="installed" data-current={!discover} className="min-w-[101px]" {...(ui.StudioTabsTrigger ? { count: market.installedEntries.length } : {})}>
+                已安装{!ui.StudioTabsTrigger && ' ' + market.installedEntries.length}
+              </ScopeTab>
             </TabsList>
           </nav>}
           {discover ? categories.length > 0 && <CatalogueSelect label="用途分类" value={market.query.category ?? ''} allLabel="全部分类" options={categories.map(value => [value, categoryLabels[value] ?? value])} onChange={value => value ? onPatch({ category: value }) : onClear('category')} />

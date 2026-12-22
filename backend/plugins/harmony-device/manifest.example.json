@@ -1,6 +1,6 @@
 {
   "id": "harmony-device",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "protocol_version": 4,
   "args": [],
   "artifacts": {"input_fields": [], "input_pointers": ["/input/artifact_id"], "outputs": true},

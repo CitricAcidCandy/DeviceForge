@@ -281,6 +281,21 @@ fn index_only_exposes_search_and_execute_and_uses_snapshot_revision() {
     );
     p.reply(3, seq, json!({"ok":true}));
     assert_eq!(p.result(3)["structuredContent"]["ok"], true);
+    for (id, view, expected) in [
+        (6, json!({"detail":"full"}), json!({"detail":"full"})),
+        (7, json!({"limit":3}), json!({"limit":3, "max_chars":8000})),
+    ] {
+        let mut paged = input.clone();
+        paged["result"] = view;
+        p.call(id, 42, false, "deviceforge.execute", paged);
+        let seq = p.rpc(
+            id,
+            "invoke",
+            json!({"name":name,"arguments":input["arguments"],"revision":42,"result":expected}),
+        );
+        p.reply(id, seq, json!({"ok":true}));
+        assert_eq!(p.result(id)["structuredContent"]["ok"], true);
+    }
     p.call(4, 43, false, "deviceforge.execute", input);
     let seq = p.rpc(4, "catalog", json!({"summary":true}));
     p.reply(4, seq, json!({"revision":43,"tools":[tool(0)]}));

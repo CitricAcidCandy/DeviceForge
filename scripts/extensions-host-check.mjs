@@ -52,14 +52,14 @@ await check('安装后的公开 MCP 工具目录包含三个扩展示例入口',
   assert.match(guide?.description ?? '', /features/);
   return { extensionTools: names.filter((name) => name.startsWith('plugin.extension_')).sort() };
 });
-await check('MCP 指南 v7 正文与实际 SDK 快照一致', async () => {
+await check('MCP 指南正文与实际 SDK 快照一致', async () => {
   const snapshot = JSON.parse(await readFile(join(root, 'backend/vendor/deviceforge-plugin-guide/plugin-guide.json'), 'utf8'));
   const guides = [];
   for (const target of ['frontend', 'backend', 'fullstack']) {
     for (const topic of ['overview', 'sdk', 'examples', 'validation']) {
       const result = await valueOf(await call('deviceforge.get_plugin_development_guide', { target, topic }));
-      assert.equal(result.guide_version, 7);
-      assert.equal(result.guide_compatibility_version, 7);
+      assert.equal(result.guide_version, snapshot.guide_version);
+      assert.equal(result.guide_compatibility_version, snapshot.compatibility_version);
       for (const document of result.documents) {
         const expected = snapshot.documents.find((entry) => entry.target === document.target && entry.topic === document.topic);
         assert.ok(expected, `快照缺少 ${document.target}/${document.topic}`);

@@ -140,19 +140,52 @@ async fn hot_switch_standalone_ingress() {
     let detail = call(&router, INDEX, EXECUTE, get.clone()).await;
     assert_eq!(detail["structuredContent"]["id"], id);
 
+    // 跨进程验证超预算续读。先检查完整入口无法读取或释放索引入口的快照。
+    let large =
+        json!({"id":"deviceforge.list_operations", "arguments":{}, "result":{"max_chars":128}});
+    let saved = call(&router, INDEX, EXECUTE, large.clone()).await;
+    let reference = &saved["structuredContent"]["result_id"];
+    assert!(reference.is_string(), "{saved}");
+    let handle = json!({"result_id":reference});
+    assert_eq!(
+        call(&router, FULL, "deviceforge.read_result", handle.clone()).await["isError"],
+        true
+    );
+    assert_eq!(
+        call(&router, FULL, "deviceforge.release_result", handle.clone()).await["structuredContent"]
+            ["released"],
+        false
+    );
+    let read = json!({"id":"deviceforge.read_result","arguments":{"result_id":reference,"limit":2,"offset":1}});
+    let page = call(&router, INDEX, EXECUTE, read.clone()).await;
+    assert_eq!(page["structuredContent"]["data"]["returned"], 2, "{page}");
+    let release = json!({"id":"deviceforge.release_result","arguments":handle});
+    assert_eq!(
+        call(&router, INDEX, EXECUTE, release).await["structuredContent"]["released"],
+        true
+    );
+    assert_eq!(call(&router, INDEX, EXECUTE, read).await["isError"], true);
+    let limited_snapshot = call(&router, INDEX, EXECUTE, large).await;
+    let ref_id = &limited_snapshot["structuredContent"]["result_id"];
+    assert!(ref_id.is_string());
+
     // 错误候选不能导致现有入口掉线，也不能改变另一个入口的绑定。
     fs::write(&path, bad.to_string()).unwrap();
     sleep(Duration::from_millis(900)).await;
     assert_eq!(list(&router, INDEX).await["tools"], catalog["tools"]);
     assert!(list(&router, FULL).await["nextCursor"].is_string());
     let mut limited = both.clone();
-    limited["index"]["allow"] = json!(["deviceforge.get_job"]);
+    limited["index"]["allow"] = json!([
+        "deviceforge.get_job",
+        "deviceforge.read_result",
+        "deviceforge.release_result"
+    ]);
     fs::write(&path, limited.to_string()).unwrap();
     timeout(Duration::from_secs(13), async {
         loop {
             let found = call(&router, INDEX, SEARCH, json!({})).await;
             let hits = found["structuredContent"]["tools"].as_array().unwrap();
-            if hits.len() == 1 && hits[0]["id"] == "deviceforge.get_job" {
+            if hits.len() == 3 && hits.iter().any(|t| t["id"] == "deviceforge.get_job") {
                 break;
             }
             sleep(Duration::from_millis(100)).await;
@@ -160,6 +193,16 @@ async fn hot_switch_standalone_ingress() {
     })
     .await
     .expect("索引授权变更未生效");
+    for action in ["deviceforge.read_result", "deviceforge.release_result"] {
+        let result = call(
+            &router,
+            INDEX,
+            EXECUTE,
+            json!({"id":action,"arguments":{"result_id":ref_id}}),
+        )
+        .await;
+        assert_eq!(result["isError"], true, "{result}");
+    }
     let denied = call(
         &router,
         INDEX,

@@ -86,6 +86,8 @@ export async function start(
   const marketplaceSources = options.marketplaceSources ?? readMarketplaceConfig();
   const resources = runtime || (await loadRuntime());
   const network = networkConfig(options.ip, options.port, options.mcpPort);
+  const local = network.urls.find(({ web }) => new URL(web).hostname === '127.0.0.1')
+    ?? network.urls.find(({ web }) => new URL(web).hostname === '[::1]') ?? network.urls[0];
   await mkdir(options.dataDirectory, { recursive: true });
   const configurationPath = await initializeRootConfiguration(options.dataDirectory);
   // 相对部署路径始终按启动器工作目录解析，不能随 Rust 的数据目录工作目录改变。
@@ -149,6 +151,9 @@ export async function start(
           : process.execPath,
         APK_MCP_HOSTS: `127.0.0.1:${backendPort}`,
         APK_MCP_ORIGINS: network.origins.join(','),
+        DEVICEFORGE_WEB_URL: local.web,
+        DEVICEFORGE_MCP_URL: local.mcp,
+        DEVICEFORGE_CLI_PROXY: '1',
         DEVICEFORGE_LOG_DIR: logDirectory,
         DEVICEFORGE_MARKETPLACE_SOURCES: JSON.stringify(marketplaceSources),
         ...(options.marketplaceConfigPath

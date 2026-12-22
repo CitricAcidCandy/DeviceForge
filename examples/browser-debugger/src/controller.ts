@@ -5,7 +5,10 @@ import type { ActivityItem, ActivityPage, DataSnapshot, DataSourceInfo, Debugger
   Target, UiNode, UiTree } from './protocol.ts';
 import { nextReportPage } from './report-pages.ts';
 import { createDataActions } from './controller-data.ts';
-import { latestActivitySequence, mergeActivityPage, newActivityCount } from './activity-history.ts';
+import { latestActivitySequence, mergeActivityPage, mergeSources, newActivityCount } from './activity-history.ts';
+
+import { describeTargets, pluginKey } from './plugin-groups.ts';
+import type { Observer } from './activity-history.ts';
 
 export interface EventRow {
   readonly key: string;
@@ -46,6 +49,7 @@ export interface DebuggerState {
   readonly overview: JsonValue;
   readonly installation: JsonValue;
   readonly logs: JsonValue;
+  readonly observers: readonly Observer[];
   readonly activity: ActivityPage | null;
   readonly activityDetail: ActivityItem | null;
   readonly activitySelectedId: string | null;
@@ -63,7 +67,7 @@ export interface DebuggerState {
   readonly logId: string | null;
 }
 
-export function createDebuggerController(context: Pick<HostContext, 'extensions' | 'signal' | 'debug'>) {
+export function createDebuggerController(context: Pick<HostContext, 'extensions' | 'signal' | 'debug' | 'services'>) {
   const gateway = createGateway(context);
   const lifetime = new AbortController();
   const listeners = new Set<() => void>();
@@ -78,7 +82,7 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
     capabilities: null, inspection: null,
     roots: [], rootId: '', tree: null, trees: [], selectedNodeId: '', queries: null, entries: [], events: [],
     cursor: 0, eventGap: false, droppedEvents: 0, result: null, report: null, overview: null,
-    installation: null, logs: null, activity: null, activityDetail: null, activitySelectedId: null,
+    installation: null, logs: null, observers: [], activity: null, activityDetail: null, activitySelectedId: null,
     activityFollowing: true, activityNewCount: 0, activityDetailState: 'idle', dataSources: [], dataSnapshot: null,
     dataConflict: false, dataNotice: null, requested: null, error: null,
     notice: '首次只显示调试入口；打开后连接，明确选择目标后才采集。', logId: null };
@@ -88,9 +92,9 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
     state = { ...state, ...change };
     for (const listener of listeners) listener();
   }
-  function diagnostic(label: string, data: JsonValue, level: string, logId: string | null) {
+  function diagnostic(label: string, data: JsonValue, level: string, logId: string | null, owner?: Observer) {
     const row: EventRow = { key: `local-${++diagnosticSequence}`, sequence: diagnosticSequence,
-      target: state.target, sessionId: state.sessionId ?? '', level, label, logId, raw: data };
+      target: owner?.target ?? state.target, sessionId: owner?.sessionId ?? state.sessionId ?? '', level, label, logId, raw: data };
     patch({ events: [...state.events, row].slice(-500) });
   }
   function scope() {
@@ -116,8 +120,7 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
         patch({ stale: true, connected: false, sessionState: 'disconnected' });
     } finally { if (!disposed && admitted === revision) patch({ busy: null }); }
   }
-  async function tool(name: string, parameters: JsonObject, signal: AbortSignal) {
-    const sessionId = state.sessionId;
+  async function tool(name: string, parameters: JsonObject, signal: AbortSignal, sessionId = state.sessionId) {
     if (!sessionId || !state.target) throw new Error('请先明确选择调试目标并打开会话');
     if (state.stale || !state.connected) throw new Error('当前为过期只读快照，请重新连接并核对目标代次');
     const result = await gateway.call(name, { session_id: sessionId, parameters }, signal, name === 'reload' ? reloadBudget() : 15000);
@@ -125,9 +128,7 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
     patch({ logId: result.logId ?? state.logId });
     return result.data;
   }
-  async function activityTool(parameters: JsonObject, signal: AbortSignal) {
-    const sessionId = state.sessionId;
-    const target = state.target;
+  async function activityTool({ sessionId, target }: Observer, parameters: JsonObject, signal: AbortSignal) {
     if (!sessionId || !target) throw new Error('请先明确选择调试目标并打开会话');
     try {
       const result = await gateway.call('activity', { session_id: sessionId, ...parameters }, signal);
@@ -143,13 +144,35 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
       throw error;
     }
   }
+  async function readDetail(commandId: string, signal: AbortSignal) {
+    const source = state.activity?.items.find(item => item.commandId === commandId)?.source;
+    const observer = source ? state.observers.find(row => targetKey(row.target) === targetKey(source))
+      : state.observers.length === 1 ? state.observers[0] : null;
+    if (!observer) throw new Error('无法确认此记录所属的插件，请刷新记录');
+    const page = decodeActivity(await activityTool(observer, { command_id: commandId }, signal), observer.target);
+    signal.throwIfAborted();
+    const item = page.items.find(entry => entry.commandId === commandId);
+    if (!item) throw new Error('找不到当前目标的调试调用记录');
+    return { ...item, source: observer.target };
+  }
   async function readActivity(before: number | undefined, signal: AbortSignal) {
-    const page = decodeActivity(await activityTool({ limit: 20,
-      ...(before === undefined ? {} : { before }) }, signal), state.target);
-    const activity = mergeActivityPage(state.activity, page, state.activityDetail, activitySelection, before !== undefined);
-    const current = activitySelection ?? (page.items.find(item => item.tool !== 'inspect') ?? page.items[0])?.commandId;
+    const earlier = before !== undefined;
+    const updates = await Promise.all(state.observers.map(async observer => {
+      const cursor = state.observers.length === 1 ? before : observer.nextBefore;
+      if (earlier && cursor == null) return { observer, page: null };
+      try {
+        const raw = await activityTool(observer, { limit: 20, ...(earlier && cursor != null ? { before: cursor } : {}) }, signal);
+        return { observer, page: decodeActivity(raw, observer.target) };
+      } catch (error) {
+        if (signal.aborted || state.observers.length === 1) throw error;
+        return { observer: { ...observer, issue: failure(error).message }, page: null };
+      }
+    }));
+    signal.throwIfAborted();
+    const { activity, observers, latest } = mergeSources(state.activity, updates, activitySelection, earlier);
+    const current = activitySelection ?? latest?.commandId;
     // 先公布列表；详情读取失败也不能隐藏已经确认存在的新动作。
-    patch({ activity,
+    patch({ activity, observers,
       activityNewCount: activitySelection ? newActivityCount(activity.items, activityFollowSequence) : 0,
       ...(before === undefined ? {
       activitySelectedId: current ?? null, activityFollowing: activitySelection === null,
@@ -158,16 +181,15 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
     } : {}) });
     if (before === undefined && current) {
       try {
-        const detailPage = decodeActivity(await activityTool({ command_id: current }, signal), state.target);
-        const detail = detailPage.items.find(item => item.commandId === current);
-        if (!detail) throw new Error('找不到当前目标的调试调用记录');
+        const detail = await readDetail(current, signal);
+        signal.throwIfAborted();
         patch({ activityDetail: detail, activityDetailState: 'ready' });
       } catch (error) {
         if (!signal.aborted) patch({ activityDetailState: 'failed' });
         throw error;
       }
     }
-    patch({ notice: page.gap ? '调试调用历史存在淘汰缺口；仅展示当前仍保留的公开记录。' : '调试调用记录已更新。' });
+    patch({ notice: activity.gap ? '调试调用历史存在淘汰缺口；仅展示当前仍保留的公开记录。' : '调试调用记录已更新。' });
   }
   function applyTree(value: unknown, append = false) {
     const response = object(value), tree = decodeTree(response.tree);
@@ -192,11 +214,25 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
     if (found) patch({ tree: { ...current, nodes: [...new Map([...current.nodes, ...found.nodes].map((node) => [node.id, node])).values()] } });
   }
   async function inspect(signal: AbortSignal, collectTree: boolean) {
+    const target = state.target;
+    if (!target) throw new Error('请先选择插件');
+    const owners = state.observers.filter(row => pluginKey(row.target) === pluginKey(target));
     const data = await tool('inspect', {}, signal);
+    const entries: Invocation[] = [];
+    for (const owner of owners) {
+      try {
+        const catalog = owner.sessionId === state.sessionId ? data : await tool('inspect', {}, signal, owner.sessionId);
+        for (const entry of invocations(catalog)) entries.push({ ...entry, ownerSession: owner.sessionId,
+          ...(owners.length > 1 && { ownerKind: owner.target.kind, key: JSON.stringify([owner.sessionId, entry.key]) }) });
+      } catch (error) {
+        signal.throwIfAborted();
+        diagnostic('读取公开目录失败', json(failure(error).message), 'error', failure(error).logId, owner);
+      }
+    }
     const inspection = object(data);
     const roots = array(inspection.roots).map((raw) => ({ id: text(object(raw).root_id),
       label: text(object(raw).contribution_id) })).filter((root) => root.id);
-    patch({ inspection: data, entries: invocations(data), roots,
+    patch({ inspection: data, entries, roots,
       rootId: roots.some((root) => root.id === state.rootId) ? state.rootId : roots.length === 1 ? roots[0]?.id ?? '' : '',
       notice: roots.length > 1 ? '此目标有多个挂载根，请明确选择一个后读取 UI 树。' : '已检查公开目录与代次。' });
     if (collectTree && state.target?.kind === 'browser' && roots.length === 1)
@@ -204,7 +240,29 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
   }
   async function directory(signal: AbortSignal) {
     const response = await gateway.call('targets', {}, signal);
-    signal.throwIfAborted(); patch({ targets: decodeDirectory(response.data), logId: response.logId ?? state.logId });
+    // 市场与调试器共用安装目录。旧版宿主缺少该服务时保留可独立调试的运行目标。
+    let market: Record<string, unknown> = {};
+    if (context.services) {
+      try {
+        const result = await context.services.call({ id: 'host.browser-plugins', version: '1' }, { action: 'snapshot' }, signal);
+        market = object(result.data);
+      } catch { signal.throwIfAborted(); }
+    }
+    const cached = object(market.installations);
+    let releases = cached.known === true ? array(cached.entries) : [];
+    if (object(state.capabilities).installation_directory === true && (cached.known !== true || state.busy === '刷新目标目录' || state.requested?.installationId)) {
+      try { releases = array(object((await gateway.service('installation', {}, signal)).data).installations); }
+      catch { signal.throwIfAborted(); }
+    }
+    signal.throwIfAborted();
+    const requested = state.requested;
+    if (requested?.installationId && !releases.some(value => object(value).id === requested.installationId)) {
+      // 市场可在安装目录缓存刷新前打开调试器。仅采用明确提供的包与组件关系。
+      releases = [...releases, { id: requested.installationId,
+        components: requested.candidates.map(item => ({ id: item.pluginId, kind: item.kind })) }];
+    }
+    const targets = describeTargets(decodeDirectory(response.data), releases, array(market.bundled));
+    patch({ targets, logId: response.logId ?? state.logId });
   }
   async function closeSession(id: string, signal: AbortSignal) {
     await gateway.call('session', { action: 'close', session_id: id }, signal);
@@ -212,30 +270,73 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
     const release = sessionReleases.get(id); sessionReleases.delete(id);
     await release?.();
   }
-  async function select(target: Target) {
-    await run('切换目标', async (signal) => {
-      const previous = state.sessionId;
+  function resetTools(target: Target) {
+    patch({ target, tree: null, trees: [], inspection: null, roots: [], rootId: '', entries: [], selectedNodeId: '',
+      queries: null, overview: null, cursor: 0, eventGap: false, droppedEvents: 0, result: null, report: null, logId: null,
+      dataSources: [], dataSnapshot: null, dataConflict: false, dataNotice: null, stale: false });
+  }
+  async function openObserver(target: Target, signal: AbortSignal): Promise<Observer> {
+    const response = await gateway.call('session', { action: 'open', target: targetInput(target) }, signal);
+    const session = object(response.data), id = text(session.session_id);
+    if (id) sessions.add(id);
+    if (id && context.debug?.registerSession) sessionReleases.set(id, context.debug.registerSession(id));
+    signal.throwIfAborted();
+    if (!id || session.state !== 'active') throw new Error('宿主没有返回有效活动会话');
+    const actual = decodeTarget(session.target);
+    if (!actual || targetKey(actual) !== targetKey(target)) throw new Error('会话身份与明确选定目标不一致');
+    return { target, sessionId: id, nextBefore: null };
+  }
+  async function closeObservers(signal: AbortSignal) {
+    const results = await Promise.allSettled([...sessions].map(id => closeSession(id, signal)));
+    signal.throwIfAborted();
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
+  async function selectMany(targets: readonly Target[]) {
+    const unique = [...new Map(targets.map(target => [targetKey(target), target])).values()];
+    const first = unique[0];
+    if (!first) return;
+    await run('切换目标', async signal => {
       activitySelection = null;
       activityFollowSequence = 0;
-      patch({ target, sessionId: null, sessionState: 'opening', tree: null, trees: [], inspection: null,
-        roots: [], rootId: '', entries: [], selectedNodeId: '', queries: null, cursor: 0, result: null,
-        report: null, activity: null, activityDetail: null, activitySelectedId: null,
-        activityFollowing: true, activityNewCount: 0, activityDetailState: 'idle', dataSources: [], dataSnapshot: null,
-        dataConflict: false, dataNotice: null, stale: false, notice: '正在打开明确选定目标的调试会话' });
-      if (previous) await closeSession(previous, signal);
-      const response = await gateway.call('session', { action: 'open', target: targetInput(target) }, signal);
-      const session = object(response.data), id = text(session.session_id);
-      if (id) sessions.add(id);
-      if (id && context.debug?.registerSession) sessionReleases.set(id, context.debug.registerSession(id));
-      signal.throwIfAborted();
-      if (!id || session.state !== 'active') throw new Error('宿主没有返回有效活动会话');
-      const actual = decodeTarget(session.target);
-      if (!actual || targetKey(actual) !== targetKey(target)) throw new Error('会话身份与明确选定目标不一致');
-      patch({ sessionId: id, sessionState: 'active', connected: true, logId: response.logId });
-      // 首次选择只读取公开目录和调试活动，不自动读取完整 UI 树。
-      await inspect(signal, false);
+      resetTools(first);
+      patch({ sessionId: null, sessionState: 'opening', observers: [], activity: null, activityDetail: null,
+        activitySelectedId: null, activityFollowing: true, activityNewCount: 0, activityDetailState: 'idle',
+        notice: '正在连接所选插件' });
+      await closeObservers(signal);
+      const observers: Observer[] = [];
+      try {
+        for (const target of unique) observers.push(await openObserver(target, signal));
+        signal.throwIfAborted();
+      } catch (error) {
+        if (!signal.aborted) await closeObservers(signal);
+        throw error;
+      }
+      patch({ observers, sessionId: observers[0]!.sessionId, sessionState: 'active', connected: true, requested: null });
+      try { await inspect(signal, false); }
+      catch (error) {
+        signal.throwIfAborted();
+        if (observers.length === 1) throw error;
+        patch({ error: failure(error) });
+      }
       await readActivity(undefined, signal);
     }, true);
+  }
+  function activatePlugin(key: string) {
+    return run('切换操作插件', async signal => {
+      const members = state.observers.filter(row => pluginKey(row.target) === key);
+      const observer = members.find(row => row.target.kind === 'browser') ?? members[0];
+      if (!observer) throw new Error('请重新选择插件');
+      const sessionId = observer.sessionId;
+      const response = await gateway.call('session', { action: 'get', session_id: sessionId }, signal);
+      signal.throwIfAborted();
+      const session = object(response.data), actual = decodeTarget(session.target);
+      if (session.state !== 'active' || !actual || targetKey(actual) !== targetKey(observer.target))
+        throw new Error('该插件的会话已过期，请重新选择插件');
+      resetTools(observer.target);
+      patch({ sessionId, sessionState: 'active', connected: true });
+      await inspect(signal, false);
+    });
   }
   async function checkConnection() {
     if (disposed || state.busy || !state.open) return;
@@ -290,7 +391,7 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
       signal.throwIfAborted();
       const instanceId = text(object(start.data).instance_id);
       if (!instanceId) throw new Error('调试桥未返回当前实例标识');
-      patch({ instanceId, connected: true, notice: '已连接当前浏览器实例，请明确选择浏览器插件或服务器插件。' });
+      patch({ instanceId, connected: true, notice: '已连接当前浏览器实例，请选择要调试的插件。' });
       await directory(signal);
     });
   }
@@ -316,7 +417,8 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
     cancel() { scope(); patch({ busy: null,
       activityDetailState: state.activityDetail ? 'ready' : state.activitySelectedId ? 'failed' : 'idle',
       notice: '已取消当前等待；已派发副作用结果未确认，不会自动重放。' }); },
-    select,
+    select: (target: Target) => selectMany([target]),
+    selectMany, activatePlugin,
     checkConnection,
     refreshTargets: () => run('刷新目标目录', directory),
     refreshActivity: (before?: number) => {
@@ -330,14 +432,13 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
       patch({ activitySelectedId: commandId, activityFollowing: false, activityNewCount: 0,
         activityDetailState: 'loading', activityDetail: state.activityDetail?.commandId === commandId ? state.activityDetail : null });
       try {
-        const page = decodeActivity(await activityTool({ command_id: commandId }, signal), state.target);
-        const item = page.items.find((entry) => entry.commandId === commandId);
-        if (!item) throw new Error('找不到当前目标的调试调用记录');
+        const item = await readDetail(commandId, signal);
+        signal.throwIfAborted();
         activitySelection = commandId;
         activityFollowSequence = boundary;
         const activity = state.activity;
         patch({ activityDetail: item, activityDetailState: 'ready', ...(activity
-          ? { activity: mergeActivityPage(activity, { ...page, nextBefore: activity.nextBefore }, item, commandId, true) } : {}),
+          ? { activity: mergeActivityPage(activity, { ...activity, items: [{ ...item, response: null }] }, item, commandId, true) } : {}),
           notice: item.response === null ? '该调用尚无可展示的最终回执。' : '已读取原调试调用回执；不会重新派发动作。' });
       } catch (error) {
         if (!signal.aborted) patch({ activityDetailState: 'failed', activityFollowing: following });
@@ -356,7 +457,7 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
       patch({ requested: { candidates, installationId }, open: true });
       if (!state.instanceId) await open();
       else await run('带入市场目标', directory, true);
-      patch({ notice: `市场已带入 ${candidates.length} 个候选组件，请核对实例、组件和代次后明确选择。` });
+      patch({ notice: '已显示市场选中的插件，请确认后开始调试。' });
     },
     clearRequested() { patch({ requested: null }); },
     reconnect: (confirmed: boolean) => run('显式重新连接', async (signal) => {
@@ -382,8 +483,8 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
     refreshInspection: () => run('检查目标', (signal) => inspect(signal, false)),
     async close() {
       await run('关闭调试会话', async (signal) => {
-        if (state.sessionId) await closeSession(state.sessionId, signal);
-        patch({ open: false, sessionId: null, sessionState: 'closed', stale: Boolean(state.target),
+        await closeObservers(signal);
+        patch({ open: false, observers: [], sessionId: null, sessionState: 'closed', stale: Boolean(state.target),
           notice: '调试会话已关闭；业务插件与任务继续由原入口管理。' });
       }, true);
     },
@@ -456,15 +557,16 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
       }),
     invoke: (entry: Invocation, input: JsonValue, confirmed: boolean, allowUnknown: boolean, includeResult = false) =>
       run('试调用公开入口', async (signal) => {
-        if (!state.entries.some((item) => item.key === entry.key) || !entry.available) throw new Error('调用入口不在当前目标目录中');
+        const owner = state.observers.find(row => row.sessionId === entry.ownerSession);
+        if (!state.entries.includes(entry) || !entry.available || !owner || !state.target || pluginKey(owner.target) !== pluginKey(state.target)) throw new Error('调用入口不在当前目标目录中');
         if (!confirmed || !allowUnknown) throw new Error('试调用需要分别确认本次调用和未知副作用');
         const parameters: JsonObject = { kind: entry.kind, id: entry.id, input, confirmed,
           allow_unknown_side_effects: allowUnknown };
-        if (state.target?.kind === 'browser') parameters.include_result = includeResult;
+        if (owner.target.kind === 'browser') parameters.include_result = includeResult;
         if (entry.version) parameters.version = entry.version;
-        const data = await tool('invoke', parameters, signal);
+        const data = await tool('invoke', parameters, signal, owner.sessionId);
         patch({ result: data, notice: '已收到调用回执；已接受或已派发不代表原业务完成，请核对原任务。' });
-        diagnostic(`试调用 ${entry.id}`, data, 'info', state.logId);
+        diagnostic(`试调用 ${entry.id}`, data, 'info', state.logId, owner);
       }),
     reload: (confirmed: boolean) => run('重载选定插件', async (signal) => {
       const target = state.target;
@@ -479,22 +581,27 @@ export function createDebuggerController(context: Pick<HostContext, 'extensions'
           : '尚未核到不同的新代；请刷新目标目录检查结果，不自动重载或重放。' });
     }, false, reloadBudget()),
     events: () => run('读取下一页事件', async (signal) => {
-      const sessionId = state.sessionId;
-      if (!sessionId) throw new Error('请先选择调试会话；断线时可查看已缓存历史');
-      const response = await gateway.call('events', { session_id: sessionId, after: state.cursor, limit: 100 }, signal);
+      if (!state.sessionId) throw new Error('请先选择调试会话；断线时可查看已缓存历史');
+      const pages = await Promise.all(state.observers.map(async observer => {
+        const { target, sessionId, eventCursor = 0 } = observer;
+        const response = await gateway.call('events', { session_id: sessionId, after: eventCursor, limit: 100 }, signal);
+        const page = object(response.data);
+        const rows: EventRow[] = array(page.events).map(raw => {
+          const event = object(raw), status = text(event.command_state) || text(event.session_state);
+          return { key: `${sessionId}:${number(event.sequence)}`, sequence: number(event.sequence),
+            target, sessionId, level: /failed|unconfirmed|disconnected/.test(status) ? 'error' : 'info',
+            label: `${text(event.kind)} ${status}`.trim(), logId: text(event.log_id) || response.logId, raw: json(raw) };
+        });
+        return { observer: { ...observer, eventCursor: number(page.next_after, eventCursor) }, rows, page, logId: response.logId };
+      }));
       signal.throwIfAborted();
-      const page = object(response.data);
-      const rows: EventRow[] = array(page.events).map((raw) => {
-        const event = object(raw), status = text(event.command_state) || text(event.session_state);
-        return { key: `${sessionId}:${number(event.sequence)}`, sequence: number(event.sequence),
-          target: state.target, sessionId, level: /failed|unconfirmed|disconnected/.test(status) ? 'error' : 'info',
-          label: `${text(event.kind)} ${status}`.trim(), logId: text(event.log_id) || response.logId,
-          raw: json(raw) };
-      });
-      const events = [...new Map([...state.events, ...rows].map((row) => [row.key, row])).values()].slice(-500);
-      patch({ events, cursor: number(page.next_after, state.cursor), eventGap: page.gap === true,
-        droppedEvents: number(page.dropped_events), logId: response.logId,
-        notice: page.gap === true ? '事件游标存在缺口；请保留截断提示，不据此推断没有发生事件。' : '事件分页已更新。' });
+      const rows = pages.flatMap(item => item.rows).sort((a, b) => a.sequence - b.sequence);
+      const events = [...new Map([...state.events, ...rows].map(row => [row.key, row])).values()].slice(-500);
+      const eventGap = pages.some(item => item.page.gap === true);
+      const current = pages.find(item => item.observer.sessionId === state.sessionId);
+      patch({ events, observers: pages.map(item => item.observer), cursor: current?.observer.eventCursor ?? 0, eventGap,
+        droppedEvents: pages.reduce((count, item) => count + number(item.page.dropped_events), 0), logId: current?.logId ?? null,
+        notice: eventGap ? '事件游标存在缺口；请保留截断提示，不据此推断没有发生事件。' : '事件分页已更新。' });
     }),
     report: (persist = false, format: 'json' | 'markdown' = 'json') => run('汇总调试报告', async (signal) => {
       const data = await tool('report', { export: persist ? format : 'none' }, signal);

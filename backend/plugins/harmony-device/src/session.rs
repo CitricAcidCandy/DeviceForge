@@ -11,7 +11,7 @@ use deviceforge_plugin_runtime::{Execution, Output};
 use serde_json::json;
 use std::sync::{Arc, atomic::Ordering};
 
-pub(crate) const FILE_LIMIT: u64 = 64 * 1024 * 1024;
+pub(crate) const FILE_LIMIT: u64 = 4 * 1024 * 1024 * 1024;
 
 pub(crate) struct Session {
     control: Control,

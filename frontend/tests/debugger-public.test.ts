@@ -75,6 +75,7 @@ test('同版本新安装修订识别旧页面，旧独立包缺摘要时明确�
     installationId: 'example_release', revision: old }]);
   const result = await query(signal());
   const text = JSON.stringify(result.data);
+  assert.match(text, /"name":"示例"/);
   assert.match(text, /refresh_required/);
   assert.match(text, new RegExp(old));
   assert.match(text, /not_provided_by_legacy_package_catalog/);
