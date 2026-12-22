@@ -2,14 +2,14 @@
   "format_version": 2,
   "host_api_version": 2,
   "id": "harmony-device",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "name": "Harmony 设备",
-  "description": "通过本机发现、共享复用或随包资源自动准备并绑定 HDC，提供鸿蒙设备发现与连接、应用管理、截图及输入。配合性能插件可采集应用 CPU 和 PSS 内存，需设备支持 HiDumper 并授权调试。",
+  "description": "自动绑定 HDC 和 HOScrcpy，优先复用本机 JDK 11 或更高版本，缺少时联网下载 JDK 17。支持鸿蒙设备发现、连接、应用管理、实时投屏、截图及输入。配合性能插件可采集应用 CPU 和 PSS 内存，需设备支持 HiDumper 并授权调试。",
   "components": [
     {
       "id": "harmony-device",
       "kind": "server",
-      "version": "0.1.7",
+      "version": "0.1.8",
       "variants": []
     }
   ],
@@ -75,6 +75,117 @@
             "component_id": "harmony-device",
             "config_pointer": "/tools/hdc",
             "entry": "hdc"
+          }
+        ]
+      },
+      {
+        "id": "jdk",
+        "entries": [
+          "java",
+          "javac"
+        ],
+        "discovery": [
+          {
+            "kind": "environment",
+            "value": "JAVA_PATH",
+            "entries": {
+              "java": ".",
+              "javac": "javac.exe"
+            }
+          },
+          {
+            "kind": "environment",
+            "value": "JAVA_HOME",
+            "entries": {
+              "java": "bin/java.exe",
+              "javac": "bin/javac.exe"
+            }
+          },
+          {
+            "kind": "path",
+            "value": "java.exe",
+            "entries": {
+              "java": ".",
+              "javac": "javac.exe"
+            }
+          },
+          {
+            "kind": "user_directory",
+            "value": "tools/java",
+            "entries": {
+              "java": "java.exe",
+              "javac": "javac.exe"
+            }
+          }
+        ],
+        "name": "Java 开发工具包（鸿蒙投屏）",
+        "probe": {
+          "entry": "java",
+          "args": [
+            "-version"
+          ],
+          "pattern": "version \"([0-9]+\\.[0-9]+\\.[0-9]+)",
+          "timeout_ms": 3000
+        },
+        "version_requirement": ">=11.0.0",
+        "required": true,
+        "requires": [],
+        "sources": [
+          {
+            "kind": "official",
+            "url": "https://corretto.aws/downloads/resources/17.0.21.1.2/amazon-corretto-17.0.21.1.2-windows-x64-jdk.zip",
+            "platform": "win32-x64",
+            "version": "17.0.21",
+            "format": "zip",
+            "sha256": "2c8f079d861a42574718085186dccd0a15376dd6922f6abd395b4be436d780c2",
+            "size": 188398640,
+            "entries": {
+              "java": "jdk17.0.21_1/bin/java.exe",
+              "javac": "jdk17.0.21_1/bin/javac.exe"
+            }
+          }
+        ],
+        "bindings": [
+          {
+            "component_id": "harmony-device",
+            "config_pointer": "/tools/java",
+            "entry": "java"
+          }
+        ]
+      },
+      {
+        "id": "hoscrcpy",
+        "entries": [
+          "jar"
+        ],
+        "discovery": [
+          {
+            "kind": "environment",
+            "value": "HOSCRCPY_JAR",
+            "entries": {
+              "jar": "."
+            }
+          },
+          {
+            "kind": "user_directory",
+            "value": "tools/hoscrcpy",
+            "entries": {
+              "jar": "hosScrcpy-1.0.18-beta.jar"
+            }
+          }
+        ],
+        "name": "HOScrcpy 实时投屏 SDK",
+        "requires": [
+          "jdk"
+        ],
+        "version_requirement": "=1.0.18-beta",
+        "required": true,
+        "sources": [],
+        "bindings": [
+          {
+            "component_id": "harmony-device",
+            "config_pointer": "/tools/hoscrcpy_jar",
+            "entry": "jar"
           }
         ]
       }

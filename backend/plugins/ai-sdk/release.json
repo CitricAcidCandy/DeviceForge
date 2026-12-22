@@ -2,14 +2,14 @@
   "format_version": 2,
   "host_api_version": 2,
   "id": "ai-sdk",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "name": "AI SDK 桥接",
   "description": "提供 SDK 单次请求、线程恢复、实时会话和助手编排。组件提供 worker，通过本机发现、共享复用或声明的官方来源自动准备与绑定 Node、Codex SDK 和 CLI；用户配置授权项目、认证目录和线程存储等业务输入。",
   "components": [
     {
       "id": "ai-sdk",
       "kind": "server",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "variants": []
     }
   ],

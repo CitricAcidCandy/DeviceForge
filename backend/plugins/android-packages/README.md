@@ -26,7 +26,9 @@ module 为1至80字符 ASCII 标识，显式 null 拒绝；entry 限500 UTF-8字
 
 ## 部署配置
 
-有效 Start 后读取入口程序旁的 `android-packages.config.json`。唯一覆盖方式是清单 args 中的 `--config` 与一个不含越界的绝对文件路径；业务 JSON 不能覆盖配置。不自动下载/寻找 Android 工具，不继承宿主 `APK_*` 配置。
+使用宿主安装时，从依赖页补装需要的可选工具。补装 APK Analyzer 会同时准备 Java 和 Android Build Tools 的 AAPT2。宿主将可用入口绑定到运行配置。分析器在任务私有目录中组合临时 SDK，复用命令行工具的类库和经核验的 AAPT2、`source.properties`，不改写共享工具目录。
+
+独立部署时读取入口程序旁的 `android-packages.config.json`，也可以在清单 args 中通过 `--config` 指定不含越界的绝对文件路径。业务 JSON 不能覆盖配置。插件自身不下载工具，也不继承宿主 `APK_*` 配置。
 
 缺少配置文件采用空配置。不依赖外部工具的 extract_apk/scan_sdks 仍可执行；实际依赖缺失时明确失败。最小配置如下：
 

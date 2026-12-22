@@ -31,7 +31,8 @@ final class HosBridge implements ScreenCapCallback {
         config.setHdcPath(args[1]);
         config.setScale(1);
         config.setFrameRate(30);
-        config.setBitRate(2500000);
+        // SDK 1.0.18-beta 的 getParams 会将整数左移 20 位，不能直接传 bit/s。
+        config.setBitRate(3);
         config.setIFrameInterval(2000);
         HosRemoteDevice device = new HosRemoteDevice(config);
         if (!device.isOnline()) return 3;

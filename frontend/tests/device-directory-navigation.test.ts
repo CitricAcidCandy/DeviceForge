@@ -12,6 +12,7 @@ import {
 } from '../plugins/devices/src/contracts.ts';
 import { registerCompositionStartupImports } from './composition-startup-imports.ts';
 import { createWorkbenchControls } from '../plugins/devices/src/workbench-controls.ts';
+import { deferred } from './fixtures.ts';
 
 const reference: DeviceRef = { providerId: 'directory_provider', generation: 'provider-1', localId: 'device-1' };
 const provider: DeviceProviderInfo = { id: reference.providerId, generation: reference.generation, version: '1.0.0',
@@ -101,8 +102,9 @@ async function fixture(withSwitcher = false, initial = false, refreshProviders?:
         if (target) assert.deepEqual(target, other.reference);
         snapshot = { ...snapshot, selection: target, selected: target ? other : null };
         for (const notify of deviceListeners) notify(snapshot);
-      }, refreshProviders: refreshProviders ?? unavailable, refreshDirectories: unavailable,
-      refreshProvider: unavailable, invoke: unavailable },
+      }, refreshProviders: refreshProviders ?? (initial ? async () => ({ data: snapshot.providers, logId: null }) : unavailable),
+      refreshDirectories: unavailable,
+      refreshProvider: initial ? async () => ({ data: snapshot.directories[0]!, logId: null }) : unavailable, invoke: unavailable },
     services: { catalog: () => [], diagnostics: () => [], whenAvailable: () => () => {}, callTyped: unavailable,
       async call(ref, data) {
         assert.deepEqual(ref, { id: 'host.message', version: '1' });
@@ -314,6 +316,31 @@ test('Studio 首选候选掉线及离开工作台时撤销，目录换代后确�
   } finally { await sample.dispose(); }
 });
 
+test('选机页与后挂载的顶栏共用自动发现，切回页面不重复请求，取消后可重试', async () => {
+  const waiting = deferred<never>();
+  let calls = 0;
+  const sample = await fixture(true, true, () => { calls++; return waiting.promise; });
+  try {
+    assert.equal(sample.button('正在发现设备…').disabled, true);
+    const refresh = sample.button('正在发现设备', sample.header);
+    assert.equal(refresh.disabled, true);
+    assert.equal(sample.button('取消等待设备发现', sample.header).textContent, '取消');
+    refresh.click();
+    assert.match(sample.element.textContent ?? '', /正在读取设备插件列表/);
+    assert.equal(calls, 1, '转动中的刷新图标不能取消或重新提交本次扫描');
+    await sample.setVisible(false);
+    await sample.setVisible(true);
+    assert.equal(calls, 1);
+    await sample.click('取消等待设备发现', sample.header);
+    assert.equal(sample.button('重新发现').disabled, false);
+    assert.match(sample.element.textContent ?? '', /已取消等待，可重新发现设备/);
+    assert.deepEqual(sample.messages, []);
+    await sample.click('重新发现');
+    assert.equal(calls, 2);
+    await sample.click('取消等待设备发现', sample.header);
+  } finally { await sample.dispose(); }
+});
+
 test('Studio 顶栏重新发现失败只反馈一次，加号仅打开连接表单', async () => {
   let discoveries = 0;
   const sample = await fixture(true, false, async () => { discoveries++; throw new Error('提供者暂不可用'); });
@@ -442,10 +469,12 @@ for (const initial of [true, false]) {
     try {
       const { element, header, click } = sample;
       const trigger = initial ? '选择设备' : '切换设备';
+      assert.equal(discoveries, initial ? 1 : 0, '只在初选页自动发现');
+      assert.deepEqual(sample.messages, [], '自动发现不弹出通知');
       assert.doesNotMatch(element.textContent ?? '', /设备目录/);
       await click(trigger, header);
       await click('重新发现');
-      assert.equal(discoveries, 1);
+      assert.equal(discoveries, initial ? 2 : 1);
       assert.equal(element.querySelectorAll('section[aria-hidden="false"] input[type="search"]').length, 1);
       assert.equal(element.querySelector('[aria-label*="设备目录"], section[aria-label="选择设备"]'), null);
       assert.equal(header.querySelector('[aria-label="选择当前设备"]'), null);

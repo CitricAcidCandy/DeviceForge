@@ -5,6 +5,8 @@ import { basename, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readApiToken } from './options.mjs';
 
+export const DEFAULT_INSTALL_TIMEOUT_MS = 10 * 60_000;
+
 const fail = (condition, message) => {
   if (!condition) throw new Error(message);
 };
@@ -199,7 +201,7 @@ export async function waitInstallationJob(
     onProgress,
     onStage,
     expectedOperation,
-    timeoutMs = 600000,
+    timeoutMs = DEFAULT_INSTALL_TIMEOUT_MS,
     eventTimeoutMs = 2000,
   } = {},
 ) {
@@ -304,7 +306,7 @@ async function performInstallation(
     onBeforeSubmit,
     onSubmitted,
     pollIntervalMs = 500,
-    timeoutMs = 600000,
+    timeoutMs = DEFAULT_INSTALL_TIMEOUT_MS,
   } = {},
 ) {
   fail(

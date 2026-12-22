@@ -1,9 +1,9 @@
 # Harmony 离散输入
 
-本模块使用固定OpenHarmony `uitest 5.0.1.1` 档案；官方不可变源码、私有模式和当前验收边界见 [实施裁定](../../../../docs/implementation/Harmony输入插件实施裁定.md#10-官方取证后的私有实现合同)。它不依赖Android插件、宿主内部模块、HTTP DTO或设备端常驻辅助程序。
+本模块在发现和执行前检查 `uitest --version` 的四段数字响应，随后通过 `uitest help` 核对四种命令的参数和滑动速度范围。兼容 5.0.1.1 的单行帮助和 7.0.0.1 的可选 `[displayId]` 与换行说明。发往默认屏幕的命令不附加屏幕编号。原始命令依据见[实施裁定](../../../../docs/implementation/Harmony输入插件实施裁定.md#10-官方取证后的私有实现合同)。本模块不依赖 Android 插件或设备端常驻辅助程序。
 
 - `models/rules`严格解析 `{action}`，坐标为1至32767，滑动采用200至40000像素每秒的 `velocity_pps`，不接受Android `duration_ms` 或按键长按标志。
-- 文本必须提供 `x/y`，支持最多1024个UTF-8字节，拒绝控制符；设备工具先点击定位，随后逐键输入或通过剪贴板粘贴，剪贴板可能改变。可选enter发送Harmony原生码2054。
+- `text` 要求 `x/y`，会点击指定坐标。`focused_text` 仅在设备帮助明确支持 `text <text>` 时执行，不点击屏幕。两者支持最多 1024 个 UTF-8 字节，拒绝控制符，可能改变剪贴板。可选 `enter` 发送 Harmony 原生码 2054。
 - `scripts`只生成固定前台命令，以独立HDC argv及设备端单引号引用保留文本字面量。关联标识用于本次帧匹配，不是权限或安全秘密。
 - `receipt`区分工具版本、帮助、完整终端帧和动作 `No Error` 诊断；不能只用HDC退出码或公共错误子串扫描判定成功。
 - `execution`复用原InvocationContext和Control。远端帧缺失、取消或Future丢弃保留粘性未确认，不以客户端退出证明设备端结束，不重试或撤销已输入事件。

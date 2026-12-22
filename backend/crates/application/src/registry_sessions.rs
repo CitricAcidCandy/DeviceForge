@@ -57,6 +57,25 @@ pub(crate) fn prepare(
 }
 
 impl crate::registry::Registry {
+    pub(crate) fn contribution_titles(&self) -> (u64, Vec<(String, String)>) {
+        let snapshot = self
+            .0
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let titles = snapshot
+            .entries
+            .values()
+            .map(|e| (e.operation.id.clone(), e.operation.title.clone()))
+            .chain(
+                snapshot
+                    .sessions
+                    .values()
+                    .map(|e| (e.definition.id.clone(), e.definition.title.clone())),
+            )
+            .collect();
+        (snapshot.revision, titles)
+    }
+
     pub(crate) fn contributions_snapshot(&self) -> (u64, Vec<Operation>, Vec<SessionDefinition>) {
         let snapshot = self
             .0

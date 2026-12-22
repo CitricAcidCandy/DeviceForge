@@ -2,7 +2,7 @@ import type { HostContext, WebPlugin, WorkspaceMount } from '@deviceforge/plugin
 import {
   DEFAULT_DEVICE_LAYOUT, DEVICE_DIRECTORY_VIEW_ID, DEVICE_TARGET_EVENT, DEVICE_TARGET_SERVICE,
   DEVICE_TOOLS_POINT, DEVICE_WORKBENCH_VIEW_ID, DEVICES_PLUGIN_ID, DEVICES_WORKSPACE_ID,
-  DEVICE_SCREEN_ACTIONS, DEVICE_SCREEN_SOURCES, deviceIdentity, deviceTarget,
+  DEVICE_SCREEN_ACTIONS, DEVICE_SCREEN_SOURCES, DEVICE_CANVAS_TOOLS_POINT, canvasToolSchema, deviceIdentity, deviceTarget,
 } from './contracts.ts';
 import { migrateDeviceAppProvider, restoreDeviceInstances, synchronizeDeviceTargets } from './model.ts';
 import { clearRetainedDeviceTools, synchronizeDeviceTools } from './tools.ts';
@@ -76,6 +76,9 @@ export default function createDevicesPlugin(
       context.onDispose(registerDevicePage(context));
       context.extensions?.points?.define({ ...DEVICE_SCREEN_ACTIONS, title: '设备画面操作位置', modes: ['append'] });
       context.extensions?.points?.define({ ...DEVICE_SCREEN_SOURCES, title: '设备画面来源', modes: ['append'] });
+      context.extensions?.points?.define({
+        ...DEVICE_CANVAS_TOOLS_POINT, title: '设备画布工具', modes: ['append'], inputSchema: canvasToolSchema,
+      });
       context.extensions?.points?.define({
         ...DEVICE_TOOLS_POINT, title: '设备工作区工具', modes: ['append'],
         inputSchema: {

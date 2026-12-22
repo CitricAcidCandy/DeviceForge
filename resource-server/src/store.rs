@@ -319,14 +319,19 @@ impl Store {
         {
             let search = fts_search_query(text);
             let mut statement = connection.prepare(
-                "SELECT market_entries.payload
-                 FROM market_entries
-                 JOIN market_entries_fts ON market_entries_fts.id = market_entries.id
-                    AND market_entries_fts.version = market_entries.version
-                 WHERE market_entries_fts MATCH ?1
-                 ORDER BY bm25(market_entries_fts)",
+                // 旧库的 id 未建全文索引，中文名称也可能是一个完整词元。
+                // 按行号补齐子串命中，保证同一版本只进入一次后续分类与可见性判断。
+                "WITH hits AS (
+                     SELECT rowid, rank FROM market_entries_fts WHERE market_entries_fts MATCH ?1
+                 )
+                 SELECT m.payload FROM market_entries_fts AS f
+                 JOIN market_entries AS m ON f.id = m.id AND f.version = m.version
+                 LEFT JOIN hits ON hits.rowid = f.rowid
+                 WHERE hits.rowid IS NOT NULL OR instr(lower(f.id), ?2) > 0
+                    OR instr(lower(f.name), ?2) > 0 OR instr(lower(f.keywords), ?2) > 0
+                 ORDER BY hits.rank IS NULL, hits.rank, f.rowid",
             )?;
-            let rows = statement.query_map([search], |row| row.get::<_, String>(0))?;
+            let rows = statement.query_map([search, text.to_lowercase()], |row| row.get::<_, String>(0))?;
             rows.collect::<Result<Vec<_>, _>>()?
         } else {
             let mut statement =
@@ -448,6 +453,7 @@ fn matches_query(entry: &MarketEntry, query: &CatalogQuery) -> bool {
     {
         let needle = text.to_lowercase();
         let haystack = [
+            entry.id.to_lowercase(),
             entry.name.to_lowercase(),
             entry.summary.to_lowercase(),
             entry.description.to_lowercase(),
@@ -473,10 +479,10 @@ fn fts_search_query(text: &str) -> String {
 fn search_score(entry: &MarketEntry, query: &str) -> u8 {
     let needle = query.trim().to_lowercase();
     let name = entry.name.to_lowercase();
-    if name == needle {
+    if name == needle || entry.id.eq_ignore_ascii_case(&needle) {
         return 5;
     }
-    if name.starts_with(&needle) {
+    if name.starts_with(&needle) || entry.id.to_lowercase().starts_with(&needle) {
         return 4;
     }
     if entry
@@ -550,6 +556,15 @@ mod tests {
             .expect("全文检索");
         assert_eq!(result.total, 1);
         assert_eq!(result.entries[0].id, "device-analyzer");
+
+        for (term, expected) in [("DEVICE-analyzer", 1), ("analy", 1), ("分析器", 1), ("internal-only", 0)] {
+            let result = store.catalog(&CatalogQuery {
+                q: Some(term.into()),
+                category: Some("function".into()),
+                ..CatalogQuery::default()
+            }).expect("标识和中文名称子串检索");
+            assert_eq!(result.total, expected, "{term}");
+        }
 
         assert!(
             store

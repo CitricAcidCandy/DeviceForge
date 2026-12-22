@@ -2,13 +2,19 @@
 
 模式为 architecture-first，验证采用 Hybrid。发布层组合已构建的便携插件包和已核验工具，不编译、执行插件或读取用户实际配置。运行时安装统一交给服务器公开 API。
 
+## Windows 设备插件
+
+运行 `node scripts/pack-local.mjs plugins ios-device harmony-device` 生成两个独立的 `plugin.zip`。单独构建、全量构建和本地缓存使用同一份依赖清单。Harmony 自动携带 HDC 和 HOScrcpy，iOS 自动携带 sib。构建机从 `artifacts/dependency-stock/` 下读取 `tool-inventory.mjs` 中对应的固定相对路径，核对大小、SHA-256 和入口。指定 `--tool-inventory` 时，显式库存优先。构建缺少固定归档会报错，安装用户无需提供这些路径。
+
+安装优先复用兼容工具。投屏需要含 javac 的 JDK 11 或以上版本。默认 ZIP 仅记录官方 Corretto 17 的下载地址和校验信息，没有本地 JDK 时首次安装需要联网。离线发布可通过显式库存提供 JDK。发布计划将包内依赖映射到市场资源，与组件一起先上传，再写入目录。依赖页可重试安装缺失项。iOS 仍需 Apple USB 服务和设备信任。
+
 ## 冻结格式
 
 权威契约为公开 `backend/crates/plugin-dependencies/src/manifest.rs` 及领域 `plugin_installations` 类型。完整发布支持 `format_version:1/2`，宿主接口均为 `host_api_version:2`；第一版保留原工具闭包，不把旧候选自动升级为第二版。
 
 ### 第二版通用依赖与一键安装
 
-第二版增加 `dependencies:DependencyManifest` 对象，即 `{"format_version":1,"dependencies":[]}`。依赖声明稳定 ID、名称、兼容范围、稳定入口、前置依赖、发现、版本探测、固定来源及配置绑定。独立服务器或浏览器组件可在包根放同格式的 `dependencies.json`，不向现有 SDK 便携清单结构增加字段；没有工具依赖时使用空声明。官方十八份源码清单和独立声明由 `officialSources` 同步校验。
+第二版增加 `dependencies:DependencyManifest` 对象，即 `{"format_version":1,"dependencies":[]}`。依赖声明稳定 ID、名称、兼容范围、稳定入口、前置依赖、发现、版本探测、固定来源及配置绑定。独立服务器或浏览器组件可在包根放同格式的 `dependencies.json`，不向现有 SDK 便携清单结构增加字段；没有工具依赖时使用空声明。官方源码清单和独立声明由 `officialSources` 同步校验。
 
 **安装为一个动作**：宿主安装钩子自动先发现环境与 PATH、服务器用户根（默认 `.deviceforge`）中的兼容依赖，并复用共享仓库已有项；仅下载仍缺失的必需项，再按声明入口绑定配置。不要求用户再点第二个“依赖安装”按钮，不重复下载已满足的依赖，也不默认下载可选工具。打包和发布脚本只校验声明，不执行该钩子或工具；本机发现不能把 PATH 命中冒充已取得版本，实际复用由宿主探测或已核验仓库元数据决定。
 
@@ -18,23 +24,25 @@
 - `market` 必须能按摘要读到本次发布的资源，大小和真实 SHA-256 均复核；离线 ZIP 复制到 `blobs/<sha256>`。在线计划把 `source.url` 转为完整 `<市场地址>/api/v1/resources/<sha256>`，不依赖调用机器当前目录或遗失的清单基址。
 - `official` 保留固定 HTTPS URL、平台、版本、SHA-256、大小、格式和全部稳定入口；无需把官方原包塞进插件 ZIP 或再上传市场。发布阶段不抓取上游，运行时下载继续校验真实字节。
 - 相同工具 ID、版本但不同归档摘要保留各自来源修订，不按 ID/版本覆盖。市场归档与官方原包不能混用摘要；本地许可证重包不冒充官方原包。
-- 未取得真实来源记录时只保留发现规则，不伪造下载 SHA。若安装时本机和共享仓库均不满足，且无适配来源，须报告真实缺项，不能假装自动准备成功。
+- 构包和发布预检会按目标平台逐项检查必需工具及其全部 `requires` 前置。缺少来源时，只有已声明发现规则且在 `requirements` 明确要求填写同一组件、同一配置指针的路径才允许手动配置。该项必须为 `required: true`、非敏感、有说明且不使用 `any_of`。报告中的 `required_without_source` 列出这些例外，`optional_without_source` 列出无法一键补装的可选项。官方插件发布前应确认两项均为空。
 
 线上市场来源允许同市场完整 `/api/v1/resources/<sha256>` URL 或仅摘要。市场服务核对公开 Host/请求 authority、端口、路径和本地真实资源，不能只凭相同路径接受另一服务器。离线 `blobs/<sha256>` 只用于 ZIP，不能原样提交线上目录；发布器先核对本地 URL 与摘要一致，再生成线上 URL。反向代理应保留公开 Host，不依赖浏览器 Origin 或自定义来源字段。
 
-第二版 `inputs` 可增加 `dependencies` 对象，键为依赖 ID，值为一份或多份实际归档输入（`file/platform/version/format/entries`，可带预期摘要和大小）。不填表示依靠发现及既有来源元数据，不强制提供必需工具原包；显式提供的归档全部严格核验并保留为市场来源。`prepareOfficialInputs` 的 `required_tools_verified:false` 表示仅生成声明/组件输入，不能当作已执行宿主依赖准备或实机工具验证。第二版 ZIP 可引用官方外链，因此不承诺完全断网且空工具仓库也能安装。
+第二版 `inputs` 可增加 `dependencies` 对象，键为依赖 ID，值为一份或多份实际归档输入（`file/platform/version/format/entries`，可带预期摘要和大小）。未提供归档时仍要通过上述来源检查，构建机的 PATH 不能充当发布来源；显式提供的归档全部严格核验并保留为市场来源。`prepareOfficialInputs` 的 `required_tools_verified:false` 表示仅生成声明/组件输入，不能当作已执行宿主依赖准备或实机工具验证。第二版 ZIP 可引用官方外链，因此不承诺完全断网且空工具仓库也能安装。
 
 官方工具声明包括 Android 性能画面实际需要的可选 scrcpy-server、FFmpeg、FFprobe 和时钟辅助程序。Android 性能画面的服务要求为 `3.3.1`，投屏为 `3.3.4`，使用同一稳定工具 ID 加各自兼容范围，不强行共享不兼容版本。宿主不包含这些官方插件名单或工具分支。
 
 ### 官方来源与库存边界
 
-`official-sources.mjs` 独立固定原包的 URL、版本、平台、SHA-256、长度及入口，不引用 `tool-inventory.mjs` 的可变重包身份。目前只声明已有来源记录的 Node 24.14.0、Codex CLI/SDK 0.162.1 和 scrcpy 3.3.4 原包；它们的本地候选原字节可以独立复核，但不表示本轮重新核验上游可达性。scrcpy 来源对应候选目录 `provenance.json` 中的原始 GitHub 发布 ZIP，不是许可证补充包。现有记录均约束为 Windows x64，不据此宣称其他平台可下载。
+`official-sources.mjs` 锁定原包的 HTTPS 地址、平台、版本、SHA-256、字节数和入口。Windows x64 的来源包括 Corretto JDK、Android 平台工具、APK Analyzer、apksigner、bundletool、apktool、FFmpeg、scrcpy、Node、Codex CLI 和 SDK。APK Analyzer 通过 Java 类路径启动，apksigner 使用 JAR 入口。省略完整 JDK 可减小插件包，首次安装缺少兼容 JDK 时需要访问下载源。
 
-ADB、HDC、Frida 与独立 scrcpy-server 尚未保留可信的直接下载原包记录，继续使用空来源；Java、APK 工具、FFmpeg/FFprobe 与时钟辅助程序也不自动填充未知联网摘要。它们可由兼容共享仓库、有效本机发现或显式核验的本地构包输入满足；都没有时就是未可下载，不伪造官方来源。固定版本的 SDK/JAR/设备数据文件如果没有可执行探测，不能仅凭任意同名文件声称版本满足；宿主的元数据发现资格仍须另行验证。
+`tool-inventory.mjs` 记录允许随包分发的本地归档和入口。显式库存优先。默认库存根为 `artifacts/dependency-stock/`，用于提供没有官方直链的 HDC、HOScrcpy、sib、clock-helper、input-trace 和 Frida 等工具。构建前按再分发许可准备对应字节，不能用同名空文件或未经核验的系统安装目录替代。Frida 可在 Windows x64 构建机运行 `python -X utf8 scripts/plugin-releases/prepare-frida-runtime.py`，按 `frida-runtime.lock.json` 生成可复用的便携归档。两个入口 `frida` 与 `frida-ps` 共用同一摘要。
+
+验收时使用独立用户目录和最小 PATH，分别通过 ZIP 和市场安装。检查必需项自动就绪、入口绑定和第二次安装复用，再主动补装可选项。模拟下载失败后用依赖页重试，并核对失败项恢复、已就绪项未重复下载。安装就绪和真实设备授权、投屏分别记录。
 
 Windows ADB 声明两份 AdbWin DLL，HDC 声明 libusb_shared.dll，scrcpy 声明八份随包 DLL。发现时缺任一必需成员不能当作就绪；PATH 的主程序映射为实际命中文件 `.`，保留 APK_ADB/APK_HDC 环境兼容入口。HDC 探测保留四段厂商版本，不截成三段。旧库存只命名主程序时，`prepareOfficialInputs` 只按现行声明和实际归档补齐同目录成员，不覆盖原库存或显式错误映射；第二版可选项库存版本不兼容则省略，必需项仍拒绝。独立复验脚本接受该受检入口扩展，但继续核对原包身份、旧入口和真实成员，第一版保持原严格相等语义。
 
-依赖 ID、稳定入口、前置依赖和绑定组件与公开补装接口使用同形标识：1 至 99 位、小写字母或数字开头，后续为小写字母、数字、点、下划线和连字符，拒绝 `builtin.` 前缀。主 npm 包仍只携带 CLI 与宿主/网页 runtime；工具原包、库存、插件包和这些开发期发布脚本不进入主包。独立原生组件携带 `dependencies.json`，不会把工具归档作为静态资产自动复制到主 npm 包。
+依赖 ID、稳定入口、前置依赖和绑定组件与公开补装接口使用同形标识：1 至 99 位、小写字母或数字开头，后续为小写字母、数字、点、下划线和连字符，拒绝 `builtin.` 前缀。全量 npm 包包含 CLI、宿主、网页及选定的官方插件 ZIP。插件 ZIP 内的市场归档随之交付，构建机库存目录和开发期发布脚本不进入主包。独立原生组件携带 `dependencies.json`，不会把工具归档作为静态资产自动复制到主 npm 包。
 
 ### 第一版闭包与历史候选
 

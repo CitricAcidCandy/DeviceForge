@@ -1,6 +1,7 @@
 import type {
   DeviceAccess, DeviceProviderInfo, DeviceRef, DeviceSnapshot, Dispose, HostContext, HostResult, Operation,
 } from '@deviceforge/plugin-sdk';
+import { discoverDevices } from './discovery.ts';
 import { deviceIdentity } from './contracts.ts';
 import { beginDirectoryObservation } from './directory-observation.ts';
 
@@ -132,27 +133,11 @@ export function createDeviceDirectory(context: HostContext, timeoutMs = 30000) {
     discover: (provider: DeviceProviderInfo) =>
       run('发现设备', (signal) => devices.refreshProvider(provider.id, provider.generation, signal)),
     discoverAll: () => run('发现设备', async (signal) => {
-      const listed = await wait(devices.refreshProviders(signal), signal);
-      const failures: { provider: string; message: string; logId: string | null }[] = [];
-      let discovered = 0, lastLogId = listed.logId;
-      for (const provider of listed.data) {
-        signal.throwIfAborted();
-        try {
-          const result = await wait(devices.refreshProvider(provider.id, provider.generation, signal), signal);
-          discovered++;
-          lastLogId = result.logId ?? lastLogId;
-        } catch (error) {
-          signal.throwIfAborted();
-          failures.push({ provider: provider.id, message: error instanceof Error ? error.message : '提供者发现失败', logId: logId(error) });
-        }
-      }
-      return { data: { discovered, failures }, logId: failures.find((failure) => failure.logId)?.logId ?? lastLogId };
-    }, ({ data, logId: resultLogId }) => ({
-      outcome: data.failures.length ? data.discovered ? 'partial' : 'failed' : 'completed',
-      message: data.failures.length ? `已完成 ${data.discovered} 个提供者的发现，${data.failures.length} 个失败`
-        : data.discovered ? `设备发现已完成：${data.discovered} 个提供者` : '暂无运行中的设备提供者',
-      logId: resultLogId, details: data.failures,
-    }), true),
+      const data = await discoverDevices(devices, signal, (pending) => {
+        if (!signal.aborted) publish({ pending });
+      });
+      return { data, logId: data.logId };
+    }, ({ data }) => data, true),
     titleOf: (operation: string) => operationTitles.get(operation) ?? operation,
     cancel() { active?.abort(); active = null; publish({ pending: null }); },
     dispose() { context.signal.removeEventListener('abort', dispose); return dispose(); },

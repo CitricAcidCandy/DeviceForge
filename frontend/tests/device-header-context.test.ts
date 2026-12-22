@@ -138,7 +138,7 @@ test('顶栏创建只订阅公开设备快照，完整身份选择与失效选�
   } finally { await model.dispose(); await host.dispose(); }
 });
 
-test('顶栏显式发现先刷新提供者再串行发现，单项失败继续且关联失败日志，成功重试保留历史记录', async () => {
+test('顶栏显式发现先刷新提供者，快速响应按序执行，单项失败关联失败日志且继续扫描', async () => {
   const waiting = deferred<HostResult<DeviceDirectory>>(), history: string[] = [];
   let fails = true;
   const current = deviceFixture({
@@ -177,6 +177,66 @@ test('顶栏显式发现先刷新提供者再串行发现，单项失败继续�
     assert.equal(model.snapshot().feedback?.outcome, 'completed');
     assert.deepEqual(history, ['provider-failure-log']);
   } finally { await model.dispose(); await host.dispose(); }
+});
+
+test('冷启动时慢扫描不挡住后续平台，最多两项在途且重复点击共用结果', async (clock) => {
+  clock.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const android = deferred<HostResult<DeviceDirectory>>(), harmony = deferred<HostResult<DeviceDirectory>>();
+  const current = deviceFixture({ async refreshProvider(id) {
+    if (id === first.providerId) return android.promise;
+    if (id === second.providerId) return harmony.promise;
+    return { data: thirdDirectory, logId: 'third' };
+  } });
+  const host = hostFixture({ devices: current.devices }), model = createDeviceHeader(host.host);
+  try {
+    const scanning = model.discover();
+    await flush();
+    assert.equal(model.discover(), scanning);
+    assert.equal(current.calls.length, 2);
+    clock.mock.timers.tick(2100);
+    await flush();
+    assert.equal(current.calls.length, 3);
+    assert.match(model.snapshot().progress, /已用 2 秒/);
+    harmony.resolve({ data: secondDirectory, logId: 'second' });
+    await flush();
+    assert.equal(current.calls.length, 4);
+    await flush();
+    assert.match(model.snapshot().progress, /已完成 2\/3/);
+    assert.equal(current.signals.some((signal) => signal.aborted), false);
+    android.resolve({ data: firstDirectory, logId: 'first' });
+    await scanning;
+    assert.equal(model.snapshot().feedback?.message, '发现 3 台设备，3 台在线');
+  } finally { model.dispose(); await host.dispose(); }
+});
+
+test('队列繁忙或读取依赖失败只重试本平台一次，用户取消和旧代冲突不重试', async (clock) => {
+  clock.mock.timers.enable({ apis: ['setTimeout'] });
+  const failures = [
+    new HostError('http', 'conflict', '冲突：设备发现已达到两项在途上限', 'busy', 409),
+    new HostError('http', 'dependency_failed', '服务依赖或存储异常', 'adb', 502),
+    new HostError('http', 'conflict', '插件已更新或停止', 'stale', 409),
+  ];
+  for (const [index, error] of failures.entries()) {
+    let calls = 0;
+    const current = deviceFixture({
+      refreshProviders: async () => ({ data: [firstDirectory.provider], logId: null }),
+      async refreshProvider() {
+        if (++calls === 1) throw error;
+        return { data: firstDirectory, logId: 'recovered' };
+      },
+    });
+    const host = hostFixture({ devices: current.devices }), model = createDeviceHeader(host.host);
+    try {
+      const scanning = model.discover();
+      await flush(); await flush();
+      if (index < 2) assert.match(model.snapshot().progress, /正在重试/);
+      if (index === 1) model.cancel();
+      clock.mock.timers.tick(1000);
+      await scanning;
+      assert.equal(calls, index === 0 ? 2 : 1);
+      assert.equal(model.snapshot().feedback?.outcome, ['completed', 'cancelled', 'failed'][index]);
+    } finally { model.dispose(); await host.dispose(); }
+  }
 });
 
 test('提供者目录失败和全部发现失败均可诊断，本次失败不阻止独立重试', async () => {

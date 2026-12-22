@@ -142,7 +142,9 @@ test('统一发布文案来源明确工具自动绑定和可选缺项，生成�
       if (dependency.tools.some((tool) => !tool.required))
         assert.match(generated.description, /可选工具.*缺失/);
       assert.equal(generated.format_version, 2);
-      assert.match(generated.description, /本机发现|可选工具/);
+      if (directory === 'harmony-device')
+        assert.match(generated.description, /复用本机 JDK 11.*缺少时联网下载 JDK 17/);
+      else assert.match(generated.description, /本机发现|可选工具/);
     }
     assert.match(JSON.parse(originals.get('mirroring')).description, /工具文件需要单独准备/);
     assert.match(JSON.parse(originals.get('ai-sdk')).description, /指定 Node、CLI、worker/);
@@ -641,6 +643,8 @@ async function officialInputFixture(root) {
         Object.keys(declaration.entries).map((entry) => [entry, 'payload']),
       ),
     };
+  // 格式 1 没有官方按需下载来源，需独立提供模拟 JDK。
+  tools.jdk = { ...tools.sib, version: '17.0.21', entries: { java: 'payload', javac: 'payload' } };
   const components = join(root, 'components.json'),
     inventory = join(root, 'inventory.json');
   // 保留第一版库存闭包的独立回归，不把历史断言删掉冒充第二版覆盖。

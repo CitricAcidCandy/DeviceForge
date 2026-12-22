@@ -194,7 +194,7 @@ dependencies = [
 [[package]]
 name = "deviceforge-plugin-dependencies"
 version = "0.1.0"
-source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=df986ced6455bd56ae41697dff1047ffc5bb4a9b#df986ced6455bd56ae41697dff1047ffc5bb4a9b"
+source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=df16a683cdb12a988c0a142114a3f0c649dea4ba#df16a683cdb12a988c0a142114a3f0c649dea4ba"
 dependencies = [
  "regex",
  "schemars",

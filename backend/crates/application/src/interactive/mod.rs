@@ -46,6 +46,11 @@ impl Sessions {
 }
 
 impl Application {
+    /// 同一修订的操作与会话摘要，不复制输入模式。
+    pub fn contribution_titles(&self) -> (u64, Vec<(String, String)>) {
+        self.registry.contribution_titles()
+    }
+
     pub fn contributions_snapshot(
         &self,
     ) -> (u64, Vec<apk_domain::Operation>, Vec<SessionDefinition>) {

@@ -56,9 +56,11 @@ pub(super) fn validate(action: &Action) -> Result<()> {
                 return Err(Error::Invalid("Harmony按键码不在固定官方档案的可用表中"));
             }
         }
-        Action::Text { x, y, text, .. } => {
-            coordinate(*x)?;
-            coordinate(*y)?;
+        Action::Text { text, .. } | Action::FocusedText { text, .. } => {
+            if let Action::Text { x, y, .. } = action {
+                coordinate(*x)?;
+                coordinate(*y)?;
+            }
             if text.is_empty() || text.len() > 1024 || text.chars().any(char::is_control) {
                 return Err(Error::Invalid(
                     "Harmony文本须为1至1024个UTF-8字节且不含控制符",

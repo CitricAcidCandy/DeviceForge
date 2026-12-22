@@ -21,6 +21,7 @@ tracing-subscriber.workspace = true
 deviceforge-observability.workspace = true
 uuid.workspace = true
 schemars = "1"
+sha2 = "0.10"
 [dev-dependencies]
 async-trait.workspace = true
 tokio-util.workspace = true

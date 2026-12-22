@@ -109,7 +109,10 @@ test('complete helper：版本满足才补齐，旧设备插件的 3.3.1 服务�
   assert.equal(tools['scrcpy-server'][0].version, '3.3.1');
   assert.equal(tools.ffmpeg[0].sha256, tools.ffprobe[0].sha256);
   assert.notDeepEqual(tools.ffmpeg[0].entries, tools.ffprobe[0].entries);
-  assert.deepEqual(verifiedOfficialSources('java'), []);
+  const [java] = verifiedOfficialSources('java'), [jdk] = verifiedOfficialSources('jdk');
+  assert.equal(java.url, jdk.url);
+  assert.equal(java.sha256, jdk.sha256);
+  assert.deepEqual(java.entries, { java: jdk.entries.java });
   validateDependencies(completed.dependencies);
 });
 

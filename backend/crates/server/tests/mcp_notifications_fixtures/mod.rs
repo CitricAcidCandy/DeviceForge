@@ -103,7 +103,17 @@ pub fn setup(
     (app, plugins, router, shutdown)
 }
 
-pub async fn request(router: &Router, method: &str, mut params: Value, token: &str) -> Response {
+pub async fn request(router: &Router, method: &str, params: Value, token: &str) -> Response {
+    request_at(router, "/mcp", method, params, token).await
+}
+
+pub async fn request_at(
+    router: &Router,
+    uri: &str,
+    method: &str,
+    mut params: Value,
+    token: &str,
+) -> Response {
     params["_meta"] = json!({
         "io.modelcontextprotocol/protocolVersion":"2026-07-28",
         "io.modelcontextprotocol/clientInfo":{"name":"目录通知验证","version":"1"},
@@ -111,12 +121,15 @@ pub async fn request(router: &Router, method: &str, mut params: Value, token: &s
     });
     let mut builder = Request::builder()
         .method("POST")
-        .uri("/mcp")
+        .uri(uri)
         .header("host", "127.0.0.1:7031")
         .header("content-type", "application/json")
         .header("accept", "application/json, text/event-stream")
         .header("MCP-Protocol-Version", "2026-07-28")
         .header("Mcp-Method", method);
+    if let Some(name) = params["name"].as_str() {
+        builder = builder.header("Mcp-Name", name);
+    }
     if !token.is_empty() {
         builder = builder.header("authorization", format!("Bearer {token}"));
     }

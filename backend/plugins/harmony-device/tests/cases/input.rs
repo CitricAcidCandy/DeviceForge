@@ -173,6 +173,34 @@ fn input_four_actions_requalify_and_use_exact_independent_argv() {
 }
 
 #[test]
+fn focused_text_requires_its_own_signature_and_never_taps() {
+    let action = json!({"kind":"focused_text","text":"中文 ' device","enter":true});
+    let old = Input::new("focused-old", action.clone());
+    old.qualify();
+    failure(
+        &old.run(2),
+        "工具依赖失败：当前设备不支持焦点输入，请使用坐标文本输入",
+    );
+
+    let input = Input::new("focused-input", action);
+    input.normal("uitest uiInput text '中文 '\\'' device'", true);
+    let mut help =
+        b"  text <text> [displayId]     input text at the location where is already focused\n"
+            .to_vec();
+    help.extend_from_slice(HELP);
+    input.replace(2, &help, b"", 0);
+    assert_eq!(
+        success(&input.run(4)),
+        &json!({"device_id":SERIAL,"action":"focused_text","dispatched":true})
+    );
+    reject(json!({"kind":"focused_text","text":"value","x":10}), STRICT);
+    reject(
+        json!({"kind":"focused_text","text":"界".repeat(342)}),
+        "输入无效：Harmony文本须为1至1024个UTF-8字节且不含控制符",
+    );
+}
+
+#[test]
 fn input_text_preserves_shell_literals_and_optional_enter_is_native_2054() {
     let input = Input::new(
         "input-text-literals",
@@ -351,9 +379,23 @@ fn input_start_gate_zero_budget_and_delayed_start_have_zero_tool_effects() {
 }
 
 #[test]
+fn input_uitest_7_optional_display_and_wrapped_help_dispatch_default_screen() {
+    let input = Input::new("input-uitest-7", tap());
+    input.normal("uitest uiInput click 1 32767", false);
+    input.replace(
+        1,
+        b"7.0.0.1\r\r\n\r\r\nDF_INPUT_DONE:{{TOKEN}}:version:0\r\r\n",
+        b"",
+        0,
+    );
+    input.replace(2, b"click/doubleClick/longClick <x> <y> [displayId] click on the target coordinates\nswipe/drag <from_x> <from_y> <to_x> <to_y> [velocity] [displayId]\n   velocity ranges from 200 to 40000, default 600\nfling <from_x> <from_y> <to_x> <to_y> [velocity] [stepLength] [displayId]\n   velocity ranges from 200 to 40000, default 600\nkeyEvent <keyID/Back/Home/Power> [displayId] inject keyEvent\nkeyEvent <keyID_0> <keyID_1> [keyID_2] [displayId] keyID_2 default to None\ninputText <x> <y> <text> [displayId] inputText at the target coordinate point\n\nDF_INPUT_DONE:{{TOKEN}}:help:0\n", b"", 0);
+    assert_eq!(success(&input.run(3))["dispatched"], true);
+}
+
+#[test]
 fn input_version_mismatch_and_help_mismatch_stop_before_action_with_complete_cleanup() {
     for output in [
-        b"5.0.1.2\nDF_INPUT_DONE:{{TOKEN}}:version:0\n".as_slice(),
+        b"7.0.x.1\nDF_INPUT_DONE:{{TOKEN}}:version:0\n".as_slice(),
         b"HarmonyOS 5.0.1.1\nDF_INPUT_DONE:{{TOKEN}}:version:0\n".as_slice(),
     ] {
         let input = Input::new("input-wrong-version", tap());
@@ -361,7 +403,7 @@ fn input_version_mismatch_and_help_mismatch_stop_before_action_with_complete_cle
         input.replace(1, output, b"", 0);
         failure(
             &input.run(1),
-            "工具依赖失败：设备uitest版本不在当前固定输入档案中",
+            "工具依赖失败：设备uitest未返回有效的四段版本号",
         );
     }
     for output in [
@@ -383,7 +425,7 @@ fn input_version_mismatch_and_help_mismatch_stop_before_action_with_complete_cle
         input.replace(2, &output, b"", 0);
         failure(
             &input.run(2),
-            "工具依赖失败：设备uitest帮助不符合当前固定输入档案",
+            "工具依赖失败：设备uitest输入命令缺失、重复或参数不兼容",
         );
     }
 }
@@ -687,16 +729,18 @@ fn input_discovery_online_status_requires_fresh_exact_qualification() {
             discovered("HDC002", true, None)
         ])
     );
-    for (stdout, stage, calls) in [
+    for (stdout, stage, calls, reason) in [
         (
-            b"5.0.1.2\nDF_INPUT_DONE:{{TOKEN}}:version:0\n".as_slice(),
+            b"7.0.0\nDF_INPUT_DONE:{{TOKEN}}:version:0\n".as_slice(),
             2,
             2,
+            "设备uitest未返回有效的四段版本号",
         ),
         (
             b"help unsupported\nDF_INPUT_DONE:{{TOKEN}}:help:0\n".as_slice(),
             3,
             3,
+            "设备uitest输入命令缺失、重复或参数不兼容",
         ),
     ] {
         let input = Input::new("input-discovery-ineligible", tap());
@@ -722,11 +766,7 @@ fn input_discovery_online_status_requires_fresh_exact_qualification() {
         }
         assert_eq!(
             success(&reply),
-            &json!([discovered(
-                "HDC001",
-                false,
-                Some("设备uitest未通过当前固定输入档案资格探测")
-            )])
+            &json!([discovered("HDC001", false, Some(reason))])
         );
         input.fixture.assert_calls(calls);
     }

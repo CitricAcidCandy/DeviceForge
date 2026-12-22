@@ -23,7 +23,8 @@ function Player({ services }: { services: ReturnType<typeof createScreenServices
 export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'apiVersion' | 'version'>): WebPlugin {
   if (identity.id !== 'deviceforge_device_views') throw new Error('设备画面插件身份无效');
   const mounts = new Set<Dispose>();
-  let occupied: symbol | null = null;
+  const occupiedByInstance = new Map<string, symbol>();
+  const occupiedByTarget = new Map<string, symbol>();
   function mount(shared = false): WorkspaceMount {
     return async (target: HTMLElement, context: HostContext, instance: WorkspaceViewContext) => {
       context.signal.throwIfAborted();
@@ -34,8 +35,15 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
       const applicationInstance = screenApplicationsInstance(initial.target);
       const reference = targetReference(initial.target);
       const identity = deviceIdentity(reference);
+      const targetKey = shared
+        ? `share:${share?.source ?? ''}:${share?.deviceId ?? ''}`
+        : reference
+          ? `device:${identity}`
+          : `instance:${initial.instanceId}`;
       const title = '设备画面';
-      if (occupied) throw new Error('设备画面已打开，请先关闭原视图');
+      if (occupiedByInstance.has(initial.instanceId) || occupiedByTarget.has(targetKey)) {
+        throw new Error('设备画面已打开，请先关闭原视图');
+      }
       const { devices } = context;
       if (!devices) throw new Error('缺少设备目录');
       const requested = share?.source;
@@ -54,7 +62,8 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
       const reservation = Symbol(initial.instanceId);
       const signal = AbortSignal.any([context.signal, instance.signal]);
       const root = createRoot(target);
-      occupied = reservation;
+      occupiedByInstance.set(initial.instanceId, reservation);
+      occupiedByTarget.set(targetKey, reservation);
       let disposed = false;
       let visible = initial.visible;
       const unsubscribe: Dispose[] = [];
@@ -92,8 +101,9 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
           </div>;
         } else if (screenServices) {
           body = applicationInstance
-            ? <ScreenComposition services={screenServices} context={context} screenInstanceId={initial.instanceId} active={visible} />
-            : <DeviceScreen services={screenServices} active={visible} applicationPane={false} />;
+            ? <ScreenComposition services={screenServices} context={context} screenInstanceId={initial.instanceId} active={visible} reference={reference} signal={signal} />
+            : <DeviceScreen services={screenServices} active={visible} applicationPane={false}
+                {...(reference ? { canvas: { context, canvasId: initial.instanceId, reference, signal } } : {})} />;
         } else if (source && 'capture' in source) {
           body = visible ? <SourceView context={context} screenInstanceId={initial.instanceId} device={identity} source={source} signal={signal} /> : null;
         } else {
@@ -118,7 +128,10 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
         try { root.unmount(); }
         finally {
           try { await Promise.all(pending); }
-          finally { if (occupied === reservation) occupied = null; }
+          finally {
+            if (occupiedByInstance.get(initial.instanceId) === reservation) occupiedByInstance.delete(initial.instanceId);
+            if (occupiedByTarget.get(targetKey) === reservation) occupiedByTarget.delete(targetKey);
+          }
         }
       });
       function onAbort() { void Promise.resolve(dispose()).catch(() => {}); }

@@ -1,6 +1,7 @@
 import semver from 'semver';
 import { openBundledPluginState } from './bundled-plugin-state.mjs';
 import {
+  DEFAULT_INSTALL_TIMEOUT_MS,
   createInstallationClient,
   installPluginRelease,
   waitInstallationJob,
@@ -59,8 +60,9 @@ export async function bootstrapBundledPlugins(
     transport = fetch,
     onStatus = console.warn,
     onInstalled,
-    timeoutMs = 600000,
-    pluginTimeoutMs = 120000,
+    // 首装可能需要下载和校验大型运行时，单项等待期限与手动安装保持一致。
+    timeoutMs = 30 * 60_000,
+    pluginTimeoutMs = DEFAULT_INSTALL_TIMEOUT_MS,
     pollIntervalMs = 500,
   } = {},
 ) {

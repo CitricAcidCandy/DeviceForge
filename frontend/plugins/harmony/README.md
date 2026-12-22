@@ -4,12 +4,24 @@
 
 ## 使用
 
-1. 在已支持独立投屏插件的宿主中，启用公共投屏插件 deviceforge_device_views、设备工作区 deviceforge_devices 和鸿蒙组合包 harmony-device 0.1.7。确认 HDC 已就绪。
-2. 在服务端 PATH 中提供 JDK 11+ 的 java。在鸿蒙插件设置的「HOScrcpy SDK JAR」填写 hosScrcpy-1.0.18-beta.jar 绝对路径。默认使用 JAR 所在目录准备私有文件，也可指定已有可写临时目录。
+1. 在已支持独立投屏插件的宿主中，启用公共投屏插件 deviceforge_device_views 0.1.3、设备工作区 deviceforge_devices 和鸿蒙组合包 harmony-device 0.1.8。确认 HDC 已就绪。
+2. 在市场的鸿蒙插件依赖页检查 HDC、JDK 和 HOScrcpy SDK。安装器会自动绑定工具。手动配置 SDK 时填写 hosScrcpy-1.0.18-beta.jar 的绝对路径，确认临时目录可写。
 3. 连接已授权调试的在线鸿蒙设备，在支持 WebCodecs 的本机或 HTTPS 页面选中设备，点击「开始投屏」。如设备提示授权，请在设备上确认。画面出现后可使用设备已开放的输入功能。点击「结束投屏」结束会话。
 4. 未配置 SDK 时仍可点「截图」预览，在「最近截图」中下载 JPEG。截图模式下输入成功后重新取图。投屏时直接通过视频更新画面。
 
-每次刷新截图都会创建一份服务器产物。隐藏视图、切换目标或卸载会请求释放会话。停止等待不保证撤销已发出的输入。服务端仅认可 uitest 5.0.1.1 和匹配的命令帮助。未取得输入能力时保持只读。
+每次刷新截图都会创建一份服务器产物。隐藏视图、切换目标或卸载会请求释放会话。停止等待不保证撤销已发出的输入。服务端通过 uitest 版本和命令帮助探测输入能力，兼容 5.0.1.1 和 7.0.0.1 的帮助格式。探测通过后，可点击或拖动画面，并使用主屏、返回等按键。未取得输入能力时保持只读。
+
+## 键盘输入
+
+实时投屏时先点击手机中的输入框，再用电脑键盘在画布顶部输入或粘贴文字。按回车或点击「推送文字」提交整段，中文输入法选词不会提前推送。按 Esc 清空草稿。推送不会附加手机回车。单次上限为 1024 个 UTF-8 字节，不支持控制字符。任务可能记录文本，请勿输入密码。
+
+设备需要支持 `uitest uiInput text`。旧设备仍可通过 MCP 使用坐标输入。焦点输入不猜测上次点击的位置，发送前请确认手机输入框仍有焦点。
+
+## 本机可视化调试
+
+用 127.0.0.1 打开工作台，选中鸿蒙设备，点击「调试」，选择当前浏览器的 deviceforge_harmony。在「手动检查」中查看数据源「鸿蒙设备与投屏」。依赖就绪表示 Java 与 SDK 检查通过，首帧耗时从开始投屏计到浏览器首次绘制。若设备提示授权，在真机确认后点击「重新发现」。
+
+检查应用列表时，先选择浏览器插件 deviceforge_device_views，再打开应用抽屉并刷新。事件 apps.list.ready、apps.list.invalid 和 apps.list.failed 分别表示已解析、返回格式异常和读取失败。调试事件不包含应用名称、设备标识或画面。
 
 ## 只读状态查询
 
@@ -25,7 +37,7 @@
 - [HOScrcpy](https://gitcode.com/OpenHarmonyToolkitsPlaza/HOScrcpy) 有 Java API 和 WebSocket 网页示例。接入前需核对目标设备兼容性、发行版 JAR 和设备端依赖的再分发条件。华为开发者站上的[介绍](https://developer.huawei.com/consumer/cn/blog/topic/03227030237085330)属于社区文章。
 - [OpenHarmony AVScreenCapture](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/media/media/avscreencapture-c-basic-process.md) 可由设备应用采集屏幕数据，需处理用户授权、编码和传输。HDC 提供[端口转发](https://github.com/openharmony/docs/blob/master/zh-cn/application-dev/dfx/hdc.md)。
 
-HOScrcpy SDK 从[社区项目](https://github.com/ns-zzj/dsh-hos-scrcpy/tree/main/resources)单独获取，ZIP 不含 JAR。适配版本 SHA256 为 `2ce60b1893cc2be471a8cd7eab7e4127e41921f1f89a32a134c730ba15c8c0fd`。浏览器经宿主协议5 会话获取 H.264 视频，使用 WebCodecs 解码，不需要另开 WebSocket 端口。当前仅传输视频，不传输音频。
+鸿蒙组合包随附 HOScrcpy SDK，手动配置时也可从[社区项目](https://github.com/ns-zzj/dsh-hos-scrcpy/tree/main/resources)单独获取。适配版本 SHA256 为 `2ce60b1893cc2be471a8cd7eab7e4127e41921f1f89a32a134c730ba15c8c0fd`。浏览器经宿主协议5 会话获取 H.264 视频，使用 WebCodecs 解码，不需要另开 WebSocket 端口。当前仅传输视频，不传输音频。
 
 ## 本地验证
 

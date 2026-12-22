@@ -26,12 +26,12 @@ deviceforge-observability = { path = "crates/observability" }
 rusqlite = { version = "0.37", features = ["bundled"] }
 futures-util = "0.3"
 apk-domain = { path = "crates/domain" }
-apk-plugin-sdk = { version = "0.1.0", git = "https://github.com/CitricAcidCandy/DeviceForge-SDK.git", rev = "df986ced6455bd56ae41697dff1047ffc5bb4a9b" }
-deviceforge-plugin-runtime = { version = "0.1.0", git = "https://github.com/CitricAcidCandy/DeviceForge-SDK.git", rev = "df986ced6455bd56ae41697dff1047ffc5bb4a9b" }
-deviceforge-plugin-guide = { version = "0.1.0", git = "https://github.com/CitricAcidCandy/DeviceForge-SDK.git", rev = "df986ced6455bd56ae41697dff1047ffc5bb4a9b" }
+apk-plugin-sdk = { version = "0.1.0", git = "https://github.com/CitricAcidCandy/DeviceForge-SDK.git", rev = "df16a683cdb12a988c0a142114a3f0c649dea4ba" }
+deviceforge-plugin-runtime = { version = "0.1.0", git = "https://github.com/CitricAcidCandy/DeviceForge-SDK.git", rev = "df16a683cdb12a988c0a142114a3f0c649dea4ba" }
+deviceforge-plugin-guide = { version = "0.1.0", git = "https://github.com/CitricAcidCandy/DeviceForge-SDK.git", rev = "df16a683cdb12a988c0a142114a3f0c649dea4ba" }
 deviceforge-tool-process = { path = "crates/tool-process" }
 deviceforge-tool-repository = { path = "crates/tool-repository" }
-deviceforge-plugin-dependencies = { version = "0.1.0", git = "https://github.com/CitricAcidCandy/DeviceForge-SDK.git", rev = "df986ced6455bd56ae41697dff1047ffc5bb4a9b" }
+deviceforge-plugin-dependencies = { version = "0.1.0", git = "https://github.com/CitricAcidCandy/DeviceForge-SDK.git", rev = "df16a683cdb12a988c0a142114a3f0c649dea4ba" }
 deviceforge-android-package-core = { path = "crates/android-package-core" }
 apk-infrastructure = { path = "crates/infrastructure" }
 apk-application = { path = "crates/application" }

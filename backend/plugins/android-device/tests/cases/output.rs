@@ -93,6 +93,41 @@ fn uninstall_success_substring_or_failure_with_success_are_not_accepted() {
 }
 
 #[test]
+fn discovery_explains_daemon_failures_without_exposing_tool_output() {
+    for (diagnostic, expected) in [
+        (
+            "ADB server didn't ACK\nprivate: cannot bind listener: Address already in use\n* failed to start daemon",
+            "ADB 无法监听本机端口，请检查 5037 端口是否被其他程序占用",
+        ),
+        (
+            "* failed to start daemon\nadb.exe: failed to check server version: cannot connect to daemon",
+            "ADB 服务启动失败，请检查本机 5037 端口和 Android 设备插件的 ADB 依赖",
+        ),
+        (
+            "adb.exe: cannot connect to daemon at private-address",
+            "无法连接本机 ADB 服务，请稍后重新发现，若仍失败请检查 5037 端口",
+        ),
+        (
+            "adb server version (39) doesn't match this client (41); killing...",
+            "ADB 客户端与本机服务版本不一致，请检查是否有其他调试工具在运行",
+        ),
+        (
+            "private unrelated diagnostic",
+            "ADB 未能列出 Android 设备，请检查 Android 设备插件的 ADB 依赖和 USB 调试状态后重新发现",
+        ),
+    ] {
+        output_case(
+            "discover",
+            json!({}),
+            b"private stdout",
+            diagnostic.as_bytes(),
+            1,
+            &format!("工具依赖失败：{expected}"),
+        );
+    }
+}
+
+#[test]
 fn nonzero_adb_exit_is_fixed_error_without_tool_output_leak() {
     output_case(
         "packages",
