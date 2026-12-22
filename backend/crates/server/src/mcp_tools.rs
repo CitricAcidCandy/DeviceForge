@@ -76,6 +76,31 @@ pub(crate) fn management_tools(management: bool) -> Vec<Tool> {
             schema.as_object().unwrap().clone(),
         ));
     }
+    for (name, description, schema, read_only) in [
+        (
+            "deviceforge.instance_info",
+            "返回当前 DeviceForge 实例身份、目录修订与调试浏览器连接诊断（不含凭据或内部路径）",
+            json!({"type":"object","additionalProperties":false}),
+            true,
+        ),
+        (
+            "deviceforge.read_result",
+            "按 result_id 分页或按字段读取宿主缓存的结果快照，不重放原业务操作",
+            crate::openapi::schema::<crate::mcp::result_store::ResultReadQuery>(),
+            true,
+        ),
+        (
+            "deviceforge.release_result",
+            "主动释放宿主缓存的临时结果快照",
+            crate::openapi::schema::<crate::mcp::result_store::ResultReleaseInput>(),
+            false,
+        ),
+    ] {
+        tools.push(
+            Tool::new(name, description, schema.as_object().unwrap().clone())
+                .with_annotations(rmcp::model::ToolAnnotations::default().read_only(read_only)),
+        );
+    }
     if management {
         for (name, description, schema) in [
             (

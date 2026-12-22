@@ -277,7 +277,7 @@ fn index_only_exposes_search_and_execute_and_uses_snapshot_revision() {
     let seq = p.rpc(
         3,
         "invoke",
-        json!({"name":name,"arguments":input["arguments"],"revision":42}),
+        json!({"name":name,"arguments":input["arguments"],"revision":42,"result":{"max_chars":8000}}),
     );
     p.reply(3, seq, json!({"ok":true}));
     assert_eq!(p.result(3)["structuredContent"]["ok"], true);
