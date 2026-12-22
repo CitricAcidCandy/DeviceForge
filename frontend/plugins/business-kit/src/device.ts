@@ -243,9 +243,20 @@ export function decodeAppList(value: unknown, logId: string | null): AppList {
     : null;
   const identifiers: string[] = [];
   const unrecognized: string[] = [];
-  for (const raw of output.split(/\r?\n/)) {
+  // 兼容已部署的 bm dump -a 原始清单。只认首行完整用户标题，不丢弃未知诊断。
+  const lines = output.trim().split(/\r?\n/);
+  const grouped = !bundleIds && /^ID: [0-9]+:$/.test(lines[0]?.trim() ?? '');
+  if (grouped) lines.shift();
+  const bundleNames = grouped || business['identifier_format'] === 'bundle-name';
+  for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
+    if (bundleNames) {
+      if (line.length <= 200 && /^[A-Za-z][A-Za-z0-9_]*(?:\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))+$/.test(line))
+        identifiers.push(line);
+      else unrecognized.push(line);
+      continue;
+    }
     if (bundleIds) {
       if (line.length <= 255 && /^[A-Za-z0-9-]+(?:[.][A-Za-z0-9-]+)*$/.test(line) && bundleIds.has(line))
         identifiers.push(line);

@@ -6,6 +6,7 @@ const buttonStep = 36 + 4;
 const minPanel = 224;
 const maxPanel = 336;
 const minMedia = 256;
+const bottomControls = ':scope > [data-studio-dock], :scope > .media-keyboard-hint, :scope > [data-canvas-bottom]';
 type Layout = { slots: number; panelStyle: CSSProperties };
 const hidden: CSSProperties = { display: 'none' };
 
@@ -43,16 +44,25 @@ export function useCanvasLayout(stage: RefObject<HTMLDivElement | null>, open: b
         ? previous : { slots, panelStyle });
     }
 
+    let disposed = false;
     const measure = () => {
+      if (disposed || stage.current !== root) return;
+      const bounds = root.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) {
+        reset(root);
+        return publish(0, hidden);
+      }
       const count = toolbar.querySelectorAll(':scope > [data-canvas-button]').length;
       const status = row.firstElementChild?.firstElementChild as HTMLElement | null;
       const slots = toolbarSlots(toolbar, row, status, count);
+      if (!count && !open) {
+        reset(root);
+        return publish(slots, hidden);
+      }
       // 只读未分区时的自然尺寸，否则调整窗口后可能在留白和分区两种布局间振荡。
       // 同一轮布局内还原滚动位置，避免缩放后的画面被临时放大的视口滚回原点。
       const { scrollLeft, scrollTop } = area;
       reset(root);
-      const bounds = root.getBoundingClientRect();
-      if ((!count && !open) || !bounds.width || !bounds.height) return publish(slots, hidden);
       const viewport = area.getBoundingClientRect();
       const tools = toolbar.getBoundingClientRect();
       const phone = frame.getBoundingClientRect();
@@ -64,9 +74,10 @@ export function useCanvasLayout(stage: RefObject<HTMLDivElement | null>, open: b
       let reserveRight = 0;
       let panelStyle = hidden;
       if (open) {
-        const bottom = Math.min(viewport.bottom, ...Array.from(root.querySelectorAll(
-          ':scope > [data-studio-dock], :scope > .media-keyboard-hint, :scope > [data-canvas-bottom]',
-        ), node => node.getBoundingClientRect().top));
+        const bottom = Math.min(viewport.bottom, ...Array.from(root.querySelectorAll(bottomControls), node => {
+          const box = node.getBoundingClientRect();
+          return box.height ? box.top : viewport.bottom;
+        }));
         const height = Math.floor(bottom - bounds.top - top - gap);
         const free = Math.floor(bounds.right - rightEdge - 2 * gap);
         const sidebar = Math.floor(viewport.width - minMedia - gap);
@@ -92,7 +103,7 @@ export function useCanvasLayout(stage: RefObject<HTMLDivElement | null>, open: b
     const observe = () => {
       sizes.disconnect();
       for (const element of [root, row, row.firstElementChild?.firstElementChild, toolbar, area, frame,
-        area.querySelector(':scope > .studio-recents'), ...root.querySelectorAll(':scope > [data-studio-dock], :scope > [data-canvas-bottom]')]) {
+        area.querySelector(':scope > .studio-recents'), ...root.querySelectorAll(bottomControls)]) {
         if (element) sizes.observe(element);
       }
       measure();
@@ -107,6 +118,7 @@ export function useCanvasLayout(stage: RefObject<HTMLDivElement | null>, open: b
     doc.defaultView?.addEventListener('resize', measure);
     observe();
     return () => {
+      disposed = true;
       children.disconnect();
       sizes.disconnect();
       doc.removeEventListener('fullscreenchange', measure);

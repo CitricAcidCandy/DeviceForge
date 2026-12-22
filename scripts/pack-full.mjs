@@ -221,7 +221,7 @@ export async function packFull(
 export async function main(args = process.argv.slice(2)) {
   if (args.length === 1 && args[0] === '--help') {
     console.log(
-      '用法：node scripts/pack-full.mjs [--tool-inventory <已确认可再分发的库存.json>] [--exclude-plugin <插件ID>] [--output-dir <artifacts内固定目录>]\n默认覆盖 artifacts/full-package；默认不随附 ai-assistant、ai-sdk 及 AI 助手前端；完整发行仅支持 win32-x64；排除参数可重复并追加到默认排除项；默认不携带第三方工具，缺项仍由安装器发现或下载，不承诺完全离线。',
+      '用法：node scripts/pack-full.mjs [--tool-inventory <已确认可再分发的库存.json>] [--exclude-plugin <插件ID>] [--output-dir <artifacts内固定目录>]\n默认覆盖 artifacts/full-package；默认不随附 ai-assistant、ai-sdk 及 AI 助手前端；完整发行仅支持 win32-x64；排除参数可重复并追加到默认排除项；设备插件默认携带 HDC、HOScrcpy 和 sib。JDK 优先复用本机版本，缺失时从官方来源下载。',
     );
     return;
   }

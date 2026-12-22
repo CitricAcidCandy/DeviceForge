@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createReadStream } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createListener } from 'node:net';
-import { pipeline } from 'node:stream/promises';
 
 export async function listenerReleased(port) {
   const server = createListener();
@@ -30,9 +29,21 @@ export async function sourceServer(report) {
     record.status = 200;
     response.writeHead(200, { 'content-length': file.size, 'content-type': 'application/octet-stream', 'connection': 'close' });
     if (request.method === 'HEAD') { response.end(); record.finished = true; return; }
-    const stream = createReadStream(file.path);
-    stream.on('data', (bytes) => { record.bytes += bytes.length; });
-    try { await pipeline(stream, response); record.finished = true; }
+    // 客户端收齐 Content-Length 即可关闭连接。把最后一块和 end 一起发送，
+    // 避免把磁盘流等待 EOF 的间隙误判为客户端下载中断。
+    response.once('finish', () => { record.finished = record.bytes === file.size; });
+    try {
+      for await (const bytes of createReadStream(file.path)) {
+        record.bytes += bytes.length;
+        assert.ok(record.bytes <= file.size);
+        if (record.bytes === file.size) { response.end(bytes); return; }
+        await new Promise((resolve, reject) => {
+          response.write(bytes, (error) => error ? reject(error) : resolve());
+        });
+      }
+      assert.equal(record.bytes, file.size);
+      response.end();
+    }
     catch (error) { record.error = error.message; response.destroy(); }
   });
   server.requestTimeout = 20000; server.headersTimeout = 10000;

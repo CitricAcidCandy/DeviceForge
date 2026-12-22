@@ -231,7 +231,8 @@ test('无设备工作台直接提供刷新与连接入口，不挂载额外目�
     const status = stage.querySelector('[role="status"] h3');
     assert.equal(status?.textContent, '设备列表尚未确认');
     assert.ok(status);
-    const wrapper = status.closest('section')?.querySelector(':scope > div'); assert.ok(wrapper);
+    const wrapper = stage.querySelector(':scope > div'); assert.ok(wrapper);
+    assert.ok(stage.querySelector('[aria-label="可选设备"] input[aria-label="筛选设备"]'));
     assert.equal(wrapper.classList.contains('bg-white'), false, '空态不能另造白色工作区外壳');
     assert.equal(wrapper.classList.contains('rounded-2xl'), false);
     assert.equal(wrapper.classList.contains('border'), false);
@@ -241,7 +242,7 @@ test('无设备工作台直接提供刷新与连接入口，不挂载额外目�
     assert.ok(button(stage, '刷新设备列表'));
     assert.doesNotMatch(stage.textContent ?? '', /还没有可用的设备提供者/,
       '旧宿主未提供读取事实时不能凭空数组报没有提供者；真空目录的市场入口由真实读取单元覆盖');
-    assert.ok(button(stage, '连接设备'));
+    assert.ok(button(stage, '＋ 连接设备'));
     assert.equal(f.calls.invoke.length, 0); assert.equal(f.calls.discover, 0); assert.equal(mounted, 0);
   } finally { children.dispose(); await f.close(); registry.dispose(); }
 });

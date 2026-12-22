@@ -54,9 +54,10 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
       services.installations.subscribeProgress(() => listener(services.installations.progressSnapshot())),
   }), [services]);
   const installationProgress = useSnapshot(progressSource);
-  const metadata = useInstalledMetadata(services.marketplace, active && installedTab, generation);
   const installations = state.browser?.installations ?? [], clients = state.browser?.clients ?? [];
   const packages = [...state.serverPackages, ...(state.browser?.packages ?? [])];
+  const canCheckUpdates = installations.length > 0 || packages.length > 0;
+  const metadata = useInstalledMetadata(services.marketplace, active && (installedTab || canCheckUpdates), generation);
   const owned = ownedInstallationComponents(installations);
   const browseInstalledLocally = installedTab && localInstalledSearch;
   useEffect(() => {
@@ -262,6 +263,6 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
         signal.throwIfAborted(); setCleanupResult({ ...result, dryRun }); return result;
       });
     },
-    refresh, installedMetadataError: metadata.error, packageError: state.error,
+    refresh, installedMetadataError: metadata.error, installedMetadataLoading: metadata.loading, packageError: state.error,
   };
 }

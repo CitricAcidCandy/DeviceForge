@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Ref } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { DeviceRef, DeviceSnapshot, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
 import { deviceIdentity, sameDevice } from './contracts.ts';
 import { HeaderIcon, headerRows, stateCaption } from './header-presentation.tsx';
 import type { WorkbenchControls } from './workbench-controls.ts';
+import type { DirectoryObservation } from './directory-observation.ts';
 
 export function DeviceIdentity({ reference, title, target = false, localOnly = false }: {
   readonly reference: DeviceRef; readonly title: string; readonly target?: boolean; readonly localOnly?: boolean;
@@ -19,11 +20,13 @@ export function DeviceIdentity({ reference, title, target = false, localOnly = f
   </details>;
 }
 
-export function DeviceSwitcher({ devices, reference, controls, instance, close, discover, expanded, search, connect }: {
+export function DeviceSwitcher({ devices, reference, controls, instance, close, discover, expanded, search, connect, observation, refresh }: {
   readonly devices: DeviceSnapshot;
   readonly reference: DeviceRef | null;
   readonly search?: Ref<HTMLInputElement>;
-  readonly connect?: () => void;
+  readonly connect?: (() => void) | undefined;
+  readonly observation?: DirectoryObservation;
+  readonly refresh?: () => void;
   readonly controls: WorkbenchControls;
   readonly instance: WorkspaceViewContext;
   readonly close: () => void;
@@ -49,6 +52,11 @@ export function DeviceSwitcher({ devices, reference, controls, instance, close, 
   const next = target?.device;
   const canSwitch = sameDevice(reference, devices.selection);
   const initial = !reference;
+  const discovery = useSyncExternalStore(controls.subscribe, controls.discoverySnapshot, controls.discoverySnapshot);
+  const unavailable = initial && (!connect || observation?.status === 'unavailable');
+  const needsRead = initial && (observation?.status === 'pending' || observation?.status === 'failed' ||
+    (observation?.status === 'unconfirmed' && !devices.providers.length));
+  const noProviders = initial && observation?.status === 'confirmed' && !devices.providers.length;
   function dismiss() {
     if (!initial) { close(); return; }
     if (!candidate) setQuery('');
@@ -107,7 +115,7 @@ export function DeviceSwitcher({ devices, reference, controls, instance, close, 
       buttons[index < 0 ? (event.key === 'ArrowDown' ? 0 : buttons.length - 1) : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
     }}>
     {initial && <div className="mb-5 flex items-center justify-between"><h2 className="text-3xl font-bold tracking-tight @min-[1100px]/device:text-[44px]">选择设备</h2>
-      <button type="button" onClick={connect} className="rounded-lg bg-studio-black px-4 py-3 text-sm text-white">＋ 连接设备</button></div>}
+      <button type="button" aria-label="连接设备" disabled={unavailable} onClick={connect} className="rounded-lg bg-studio-black px-4 py-3 text-sm text-white disabled:opacity-50">＋ 连接设备</button></div>}
     <div className="flex min-w-0 shrink-0 items-center justify-between gap-2">
       <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-lg bg-studio-action-soft px-3 text-muted-foreground focus-within:ring-2 focus-within:ring-primary">
         <HeaderIcon name="search" className="size-[18px] shrink-0" />
@@ -117,9 +125,23 @@ export function DeviceSwitcher({ devices, reference, controls, instance, close, 
     </div>
     <div className="flex items-center justify-between border-b border-hairline py-3 text-sm font-semibold">
       <span>{initial ? '在线' : '可切换'}　{String(online.length).padStart(2, '0')}</span>
-      <button type="button" className="py-1 font-normal hover:underline" onClick={discover}>重新发现</button>
+      {!unavailable && (noProviders ? <a href="#/marketplace" className="py-1 font-normal hover:underline">检查插件</a>
+        : <button type="button" className="py-1 font-normal enabled:hover:underline" disabled={discovery.pending} onClick={needsRead ? refresh : discover}>
+          {discovery.pending ? '正在发现设备…' : needsRead ? '刷新设备列表' : '重新发现'}
+        </button>)}
     </div>
     <div className="min-h-0 flex-1 overflow-auto py-1 [scrollbar-width:thin]">
+      {initial && (unavailable || needsRead || noProviders) ? <div role={observation?.status === 'failed' ? 'alert' : 'status'} className="space-y-1 py-4 text-sm wrap-anywhere">
+        <h3 className="font-semibold">{unavailable ? '当前宿主未提供设备列表' : noProviders ? '还没有可用的设备提供者'
+          : observation?.status === 'pending' ? '正在读取设备列表' : observation?.status === 'failed' ? '设备列表读取失败' : '设备列表尚未确认'}</h3>
+        {unavailable ? <p>请核对当前宿主与设备插件的版本。</p>
+          : noProviders ? <p>在市场的「已安装」中检查设备插件的启用状态和依赖。</p>
+          : observation?.status === 'failed' && <p>{observation.message} {observation.logId && <span className="select-all">日志 {observation.logId}</span>}</p>}
+      </div> : discovery.progress ? <p role="status" className="py-3 text-sm text-body wrap-anywhere">{discovery.progress}</p>
+        : discovery.error && <div role="alert" className="space-y-1 py-3 text-sm wrap-anywhere">
+          <p>{discovery.error}</p>
+          {discovery.logId && <p className="select-all font-mono text-xs text-faint">日志 ID：{discovery.logId}</p>}
+        </div>}
       {[online, others].map((group, index) => {
         if (!group.length) return null;
         const items = group.map((row) => {
@@ -151,7 +173,8 @@ export function DeviceSwitcher({ devices, reference, controls, instance, close, 
           {items}
         </details>;
       })}
-      {!rows.length && <p className="px-3 py-4 text-xs text-muted-foreground">{filter ? '没有匹配的设备' : '暂无可切换设备'}</p>}
+      {!rows.length && !unavailable && !needsRead && !noProviders && !discovery.progress && !discovery.error &&
+        <p role="status" className="py-4 text-sm text-muted-foreground">{filter ? '没有匹配的设备' : initial ? '还没有发现设备' : '暂无可切换设备'}</p>}
     </div>
     {!initial && <div className="border-t border-hairline py-2 text-sm">
       <button type="button" className="py-1 hover:underline" onClick={() => controls.snapshot()?.actions?.connect()}>＋ 连接设备</button>

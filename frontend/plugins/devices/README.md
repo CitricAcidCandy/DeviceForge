@@ -9,6 +9,8 @@
 - 插件：`deviceforge_devices`；工作区：`deviceforge_devices.workspace`。
 - 默认工作台根：`deviceforge_devices.workbench.main`，提供者视图为 `deviceforge_devices.workbench`。原舞台常驻，右栏在画面参数与应用之间切换；最终用户无需拼装工作区。
 - 自有设备目录视图：`deviceforge_devices.directory`。创建与激活只读取公开内存快照；刷新与发现由用户明确触发。
+- 主工作台进入可见的选机页时会在首读后发现一次。顶栏与选机页共用这轮扫描，切换视图不会中断扫描，取消使用独立按钮。发现只读取设备，不主动选机或发起连接。
+- 全量发现共用 30 秒等待期限。前 1.2 秒按顺序扫描，之后最多同时扫描两个提供者。依赖失败或发现队列已满时，等待 800 毫秒后仅重试该提供者一次。页面显示正在扫描的平台、进度和失败日志，已成功的平台可以直接选机。
 - 默认画面实例：`deviceforge_devices.screen.main`；默认应用实例：`deviceforge_devices.apps.main`。
 - 从 0.1.4 起，画面来源可提供 stream(draw, signal) 在同一主画布播放视频。绘制完成由来源关闭 VideoFrame，切设备、隐藏或停止时必须响应 signal。实时输入收到 streaming=true 后可返回 null，避免额外生成截图。
 - 设备插件可向 `deviceforge_devices.screen-sources@1` 贡献截图、帧流或交互式会话。用 `deviceTarget(reference)` 作为 data，用 `ScreenSource` 作为本地 payload。可通过 [registerScreenSource](src/register-screen-source.ts) 绑定完整引用和撤销信号。从 0.1.5 起，工作台只挂载选定视图、提供 `screen-actions` 操作位置。默认投屏插件 0.1.2 起负责匹配完整引用、仅渲染唯一有效来源。自选画面提供者和原布局保持不变。

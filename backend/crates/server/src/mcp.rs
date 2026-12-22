@@ -17,9 +17,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+mod compact;
+pub(crate) mod ingress;
+
 pub use rmcp::transport::streamable_http_server::StreamableHttpServerConfig;
 #[derive(Clone)]
-struct McpAdapter {
+pub(crate) struct McpAdapter {
     app: Arc<Application>,
     debugger: Arc<apk_application::debugger::DebuggerService>,
     plugins: Option<Arc<PluginService>>,
@@ -190,7 +193,41 @@ impl McpAdapter {
             operation => encode(self.app.submit_async(operation.into(), input).await?),
         }
     }
+    fn full_catalog(&self) -> (u64, Vec<Tool>) {
+        let (revision, mut tools) = crate::mcp_tools::catalog(&self.app, self.plugins.is_some());
+        self.extend_catalog(&mut tools);
+        (revision, tools)
+    }
+    fn extend_catalog(&self, tools: &mut Vec<Tool>) {
+        tools.extend(crate::services::tools());
+        tools.extend(crate::debugger::tools());
+        if self.installations.is_some() {
+            tools.extend(crate::plugin_installation_mcp::tools());
+        }
+        if self.dependencies.is_some() {
+            tools.extend(crate::mcp_tools::dependency_tools());
+        }
+    }
 }
+
+fn page_start(
+    cursor: Option<&str>,
+    revision: u64,
+    len: usize,
+) -> std::result::Result<usize, &'static str> {
+    let Some(cursor) = cursor else { return Ok(0) };
+    let invalid = "工具游标无效";
+    let (version, offset) = cursor.split_once(':').ok_or(invalid)?;
+    if version.parse::<u64>().map_err(|_| invalid)? != revision {
+        return Err("工具目录已变化，请重新分页");
+    }
+    let offset = offset.parse::<usize>().map_err(|_| invalid)?;
+    if offset > len {
+        return Err("工具游标越界");
+    }
+    Ok(offset)
+}
+
 impl ServerHandler for McpAdapter {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(
@@ -217,40 +254,19 @@ impl ServerHandler for McpAdapter {
     async fn list_tools(
         &self,
         request: Option<PaginatedRequestParams>,
-        _: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> std::result::Result<ListToolsResult, ErrorData> {
-        let (revision, mut tools) = crate::mcp_tools::catalog(&self.app, self.plugins.is_some());
-        tools.extend(crate::services::tools());
-        tools.extend(crate::debugger::tools());
-        if self.installations.is_some() {
-            tools.extend(crate::plugin_installation_mcp::tools());
-        }
-        if self.dependencies.is_some() {
-            tools.extend(crate::mcp_tools::dependency_tools());
-        }
-        let start = match request.and_then(|request| request.cursor) {
-            None => 0,
-            Some(cursor) => {
-                let (version, offset) = cursor
-                    .split_once(':')
-                    .ok_or_else(|| ErrorData::invalid_params("工具游标无效", None))?;
-                let version = version
-                    .parse::<u64>()
-                    .map_err(|_| ErrorData::invalid_params("工具游标无效", None))?;
-                if version != revision {
-                    return Err(ErrorData::invalid_params(
-                        "工具目录已变化，请重新分页",
-                        None,
-                    ));
-                }
-                offset
-                    .parse::<usize>()
-                    .map_err(|_| ErrorData::invalid_params("工具游标无效", None))?
+        let cursor = request.and_then(|request| request.cursor);
+        let (revision, tools) = if compact::requested(&context) {
+            if cursor.is_some() {
+                return Err(ErrorData::invalid_params("精简工具目录没有下一页", None));
             }
+            (0, compact::tools())
+        } else {
+            self.full_catalog()
         };
-        if start > tools.len() {
-            return Err(ErrorData::invalid_params("工具游标越界", None));
-        }
+        let start = page_start(cursor.as_deref(), revision, tools.len())
+            .map_err(|e| ErrorData::invalid_params(e, None))?;
         let end = start.saturating_add(100).min(tools.len());
         let result = ListToolsResult {
             tools: tools[start..end].to_vec(),
@@ -300,12 +316,44 @@ impl ServerHandler for McpAdapter {
         context: RequestContext<RoleServer>,
     ) -> std::result::Result<CallToolResponse, ErrorData> {
         let input = Value::Object(request.arguments.unwrap_or_default());
+        let called = if compact::requested(&context) {
+            self.invoke_compact(&request.name, input, &context).await
+        } else {
+            self.dispatch(&request.name, input, &context).await
+        };
+        let result = match called {
+            Ok(value) => CallToolResult::structured(value),
+            Err(error) => CallToolResult::structured_error(
+                json!({"code":error.1.code,"message":error.1.message}),
+            ),
+        };
+        Ok(result.into())
+    }
+}
+
+impl McpAdapter {
+    async fn dispatch(
+        &self,
+        name: &str,
+        input: Value,
+        context: &RequestContext<RoleServer>,
+    ) -> std::result::Result<Value, crate::ApiError> {
+        self.dispatch_http(name, input, context.extensions.get())
+            .await
+    }
+
+    async fn dispatch_http(
+        &self,
+        name: &str,
+        input: Value,
+        parts: Option<&axum::http::request::Parts>,
+    ) -> std::result::Result<Value, crate::ApiError> {
         let diagnostics = self
             .logging
             .as_ref()
             .map(|logging| crate::debugger::PersistentDiagnostics(logging.clone()));
-        let called = if crate::debugger::manages(&request.name) {
-            match context.extensions.get::<axum::http::request::Parts>() {
+        if crate::debugger::manages(name) {
+            match parts {
                 Some(parts) => match crate::debugger::check(parts) {
                     Ok(()) => {
                         crate::debugger::invoke_configured(
@@ -317,7 +365,7 @@ impl ServerHandler for McpAdapter {
                             diagnostics.as_ref().map(|diagnostics| {
                                 diagnostics as &dyn crate::debugger::DebuggerDiagnostics
                             }),
-                            &request.name,
+                            name,
                             input,
                         )
                         .await
@@ -331,20 +379,10 @@ impl ServerHandler for McpAdapter {
                 )),
             }
         } else {
-            self.invoke(&request.name, input)
+            self.invoke(name, input)
                 .await
                 .map_err(crate::ApiError::from)
-        };
-        let result = match called {
-            Ok(value) => CallToolResult::structured(value),
-            Err(error) => {
-                let api_error = error;
-                CallToolResult::structured_error(
-                    json!({"code":api_error.1.code,"message":api_error.1.message}),
-                )
-            }
-        };
-        Ok(result.into())
+        }
     }
 }
 pub fn service(
@@ -419,6 +457,7 @@ pub(crate) fn service_with_debugger(
         None,
         config,
     )
+    .0
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -433,7 +472,10 @@ pub(crate) fn service_with_debugger_resources(
     logging: Option<deviceforge_observability::LogMetrics>,
     guide_store: Option<Arc<dyn apk_domain::plugin_guides::GuideStore>>,
     config: StreamableHttpServerConfig,
-) -> StreamableHttpService<impl ServerHandler, LocalSessionManager> {
+) -> (
+    StreamableHttpService<impl ServerHandler, LocalSessionManager>,
+    McpAdapter,
+) {
     let mut adapter = McpAdapter::new(
         app,
         plugins,
@@ -446,11 +488,14 @@ pub(crate) fn service_with_debugger_resources(
     adapter.dependencies = dependencies;
     adapter.artifacts = artifacts;
     adapter.logging = logging;
-    let handler = crate::mcp_observability::Observed(adapter);
-    StreamableHttpService::new(
-        move || Ok(handler.clone()),
-        Arc::new(LocalSessionManager::default()),
-        config,
+    let handler = crate::mcp_observability::Observed(adapter.clone());
+    (
+        StreamableHttpService::new(
+            move || Ok(handler.clone()),
+            Arc::new(LocalSessionManager::default()),
+            config,
+        ),
+        adapter,
     )
 }
 pub fn default_config() -> StreamableHttpServerConfig {

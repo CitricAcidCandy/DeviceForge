@@ -19,15 +19,22 @@ pub(crate) async fn observe_devices(
         let (available, reason) = if device.state == DeviceState::Unauthorized {
             (false, Some(UNAUTHORIZED_REASON))
         } else {
-            match qualify_until(control, &device.id, Some(admission_until)).await {
+            match qualify_until(control, &device.id, Some(admission_until), false).await {
                 Ok(true) => (true, None),
                 Ok(false) => (false, Some("本次发现未完成输入资格探测")),
                 Err(Error::Cancelled) => return Err(Error::Cancelled),
                 Err(Error::Timeout) => return Err(Error::Timeout),
                 Err(Error::CleanupFailed) => return Err(Error::CleanupFailed),
+                Err(Error::Dependency(reason)) => {
+                    control.check()?;
+                    (false, Some(reason))
+                }
                 Err(_) => {
                     control.check()?;
-                    (false, Some("设备uitest未通过当前固定输入档案资格探测"))
+                    (
+                        false,
+                        Some("设备 uitest 输入能力检查未通过，请检查工具版本与命令帮助"),
+                    )
                 }
             }
         };

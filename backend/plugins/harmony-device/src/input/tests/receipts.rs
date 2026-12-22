@@ -18,10 +18,20 @@ fn successful_platform_message_is_exact_no_error_and_not_generic_error_scan() {
 }
 
 #[test]
-fn profile_requires_exact_tool_version_and_each_official_help_grammar_once() {
+fn version_is_structural_and_help_must_match_each_command_once() {
     assert!(receipt::version("5.0.1.1\r\n").is_ok());
+    assert!(receipt::version("5.0.1.2").is_ok());
+    assert!(receipt::version("7.0.0.1").is_ok());
     assert!(receipt::help(HELP).is_ok());
-    for version in ["", "5.0", "5.0.1.2", "version 5.0.1.1", "5.0.1.1\nfailed"] {
+    for version in [
+        "",
+        "5.0",
+        "5.0..2",
+        "7.0.0.1.1",
+        "7.0.-1.0",
+        "version 5.0.1.1",
+        "5.0.1.1\nfailed",
+    ] {
         assert!(receipt::version(version).is_err());
     }
     for help in [
@@ -32,6 +42,25 @@ fn profile_requires_exact_tool_version_and_each_official_help_grammar_once() {
         format!("{HELP}[Fail] permission denied\n"),
     ] {
         assert!(receipt::help(&help).is_err());
+    }
+}
+
+#[test]
+fn optional_display_and_wrapped_velocity_require_the_right_command() {
+    let help = HELP
+        .replace("<y>   click", "<y> [displayId] click")
+        .replace("[velocity]  velocity", "[velocity] [displayId]\n  velocity")
+        .replace("Power> inject", "Power> [displayId] inject")
+        .replace("<text> inputText", "<text> [displayId] inputText");
+    assert!(receipt::help(&help).is_ok());
+    for bad in [
+        help.replace("[displayId]", "<displayId>"),
+        help.replace("  velocity ranges", "fling <x> <y>\n  velocity ranges"),
+        help.replace("[velocity]", "[duration]"),
+        format!("{help}keyEvent <keyID/Back/Home/Power> inject keyEvent\n"),
+        format!("{help}Error: command failed\n"),
+    ] {
+        assert!(receipt::help(&bad).is_err());
     }
 }
 

@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "deviceforge_harmony",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "name": "Harmony 设备",
   "description": "在设备工作台主画布使用 HOScrcpy 实时投屏，支持 HDC 截图与原生输入。实时投屏需要 JDK 11+ 和独立配置的 HOScrcpy SDK。",
   "market": {

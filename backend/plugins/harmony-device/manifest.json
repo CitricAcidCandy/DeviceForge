@@ -1,6 +1,6 @@
 {
   "id": "harmony-device",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "protocol_version": 4,
   "args": [],
   "artifacts": {"input_fields": [], "input_pointers": ["/input/artifact_id"], "outputs": true},
@@ -25,17 +25,17 @@
   },
   "operations": [
     {"name":"mirror.status","title":"检查鸿蒙投屏的 HDC、HOScrcpy SDK、工作目录和 JDK，不连接设备","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"null"},"input":{"type":"object","additionalProperties":false}},"required":["device_id","input"]}},
-    {"name":"input","title":"发送Harmony设备输入","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"action":{"oneOf":[{"type":"object","additionalProperties":false,"properties":{"kind":{"const":"tap"},"x":{"type":"integer","minimum":1,"maximum":32767},"y":{"type":"integer","minimum":1,"maximum":32767}},"required":["kind","x","y"]},{"type":"object","additionalProperties":false,"properties":{"kind":{"const":"swipe"},"x1":{"type":"integer","minimum":1,"maximum":32767},"y1":{"type":"integer","minimum":1,"maximum":32767},"x2":{"type":"integer","minimum":1,"maximum":32767},"y2":{"type":"integer","minimum":1,"maximum":32767},"velocity_pps":{"type":"integer","minimum":200,"maximum":40000}},"required":["kind","x1","y1","x2","y2"]},{"type":"object","additionalProperties":false,"properties":{"kind":{"const":"keyevent"},"key_code":{"type":"integer","minimum":1}},"required":["kind","key_code"]},{"type":"object","additionalProperties":false,"properties":{"kind":{"const":"text"},"x":{"type":"integer","minimum":1,"maximum":32767},"y":{"type":"integer","minimum":1,"maximum":32767},"text":{"type":"string","minLength":1,"maxLength":1024},"enter":{"type":"boolean"}},"required":["kind","x","y","text"]}]}},"required":["action"]}},"required":["device_id","input"]}},
+    {"name":"input","title":"发送Harmony设备输入","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"action":{"oneOf":[{"type":"object","additionalProperties":false,"properties":{"kind":{"const":"tap"},"x":{"type":"integer","minimum":1,"maximum":32767},"y":{"type":"integer","minimum":1,"maximum":32767}},"required":["kind","x","y"]},{"type":"object","additionalProperties":false,"properties":{"kind":{"const":"swipe"},"x1":{"type":"integer","minimum":1,"maximum":32767},"y1":{"type":"integer","minimum":1,"maximum":32767},"x2":{"type":"integer","minimum":1,"maximum":32767},"y2":{"type":"integer","minimum":1,"maximum":32767},"velocity_pps":{"type":"integer","minimum":200,"maximum":40000}},"required":["kind","x1","y1","x2","y2"]},{"type":"object","additionalProperties":false,"properties":{"kind":{"const":"keyevent"},"key_code":{"type":"integer","minimum":1}},"required":["kind","key_code"]},{"type":"object","additionalProperties":false,"properties":{"kind":{"const":"focused_text"},"text":{"type":"string","minLength":1,"maxLength":1024,"description":"输入到当前焦点，限 1024 个 UTF-8 字节，不含控制字符"},"enter":{"type":"boolean"}},"required":["kind","text"]},{"type":"object","additionalProperties":false,"properties":{"kind":{"const":"text"},"x":{"type":"integer","minimum":1,"maximum":32767},"y":{"type":"integer","minimum":1,"maximum":32767},"text":{"type":"string","minLength":1,"maxLength":1024},"enter":{"type":"boolean"}},"required":["kind","x","y","text"]}]}},"required":["action"]}},"required":["device_id","input"]}},
     {"name":"discover","title":"发现Harmony设备","input_schema":{"type":"object","additionalProperties":false,"properties":{},"required":[]}},
     {"name":"packages","title":"枚举Harmony应用","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{},"required":[]}},"required":["device_id","input"]}},
     {"name":"connect","title":"连接Harmony设备","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"null"},"input":{"type":"object","additionalProperties":false,"properties":{"address":{"type":"string","minLength":9,"maxLength":21,"pattern":"^(?:[0-9]{1,3}(?:\\.[0-9]{1,3}){3}|localhost):[0-9]{1,5}$"}},"required":["address"]}},"required":["device_id","input"]}},
     {"name":"disconnect","title":"断开Harmony设备连接","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"null"},"input":{"type":"object","additionalProperties":false,"properties":{"address":{"type":"string","minLength":9,"maxLength":21,"pattern":"^(?:[0-9]{1,3}(?:\\.[0-9]{1,3}){3}|localhost):[0-9]{1,5}$"}},"required":["address"]}},"required":["device_id","input"]}},
     {"name":"app.install","title":"安装Harmony HAP","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"artifact_id":{"type":"string","minLength":36,"maxLength":36,"pattern":"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"}},"required":["artifact_id"]}},"required":["device_id","input"]}},
-    {"name":"app.uninstall","title":"卸载Harmony应用","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"package":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+$"}},"required":["package"]}},"required":["device_id","input"]}},
-    {"name":"app.detail","title":"查询Harmony应用详情","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"bundle":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+$"}},"required":["bundle"]}},"required":["device_id","input"]}},
-    {"name":"app.start","title":"启动Harmony应用","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"bundle":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+$"},"ability":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"}},"required":["bundle"]}},"required":["device_id","input"]}},
-    {"name":"app.stop","title":"停止Harmony应用","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"bundle":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+$"}},"required":["bundle"]}},"required":["device_id","input"]}},
-    {"name":"app.reset","title":"重置Harmony应用数据","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"bundle":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+$"}},"required":["bundle"]}},"required":["device_id","input"]}},
+    {"name":"app.uninstall","title":"卸载Harmony应用","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"package":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))+$"}},"required":["package"]}},"required":["device_id","input"]}},
+    {"name":"app.detail","title":"查询Harmony应用详情","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"bundle":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))+$"}},"required":["bundle"]}},"required":["device_id","input"]}},
+    {"name":"app.start","title":"启动Harmony应用","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"bundle":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))+$"},"ability":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*$"}},"required":["bundle"]}},"required":["device_id","input"]}},
+    {"name":"app.stop","title":"停止Harmony应用","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"bundle":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))+$"}},"required":["bundle"]}},"required":["device_id","input"]}},
+    {"name":"app.reset","title":"重置Harmony应用数据","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{"bundle":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*(?:\\.(?:[A-Za-z][A-Za-z0-9_]*|[0-9]+))+$"}},"required":["bundle"]}},"required":["device_id","input"]}},
     {"name":"screenshot","title":"保存Harmony截图","input_schema":{"type":"object","additionalProperties":false,"properties":{"device_id":{"type":"string","minLength":1,"maxLength":200,"pattern":"^[A-Za-z0-9._:\\[\\]][A-Za-z0-9._:\\[\\]-]*$"},"input":{"type":"object","additionalProperties":false,"properties":{},"required":[]}},"required":["device_id","input"]}}
   ],
   "sessions": {
@@ -54,7 +54,7 @@
         "required":["device_id","application_id","interval_ms"],
         "properties":{
           "device_id":{"type":"string","minLength":1,"maxLength":200},
-          "application_id":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*([.][A-Za-z][A-Za-z0-9_]*)+$"},
+          "application_id":{"type":"string","maxLength":200,"pattern":"^[A-Za-z][A-Za-z0-9_]*([.]([A-Za-z][A-Za-z0-9_]*|[0-9]+))+$"},
           "interval_ms":{"type":"integer","minimum":50,"maximum":60000}
         }
       }
@@ -80,9 +80,14 @@
           "title": "本机工具",
           "additionalProperties": false,
           "properties": {
+            "java": {
+              "type": ["string", "null"], "title": "Java 入口",
+              "description": "默认自动配置。手动指定时请选择 JDK 11 或更高版本的 java.exe。",
+              "minLength": 1, "maxLength": 4096
+            },
             "hoscrcpy_jar": {
               "type": ["string", "null"], "title": "HOScrcpy SDK JAR",
-              "description": "可选。填写 hosScrcpy-1.0.18-beta.jar 的绝对路径。投屏需要 JDK 11 或更高版本。",
+              "description": "默认自动配置。手动指定时请选择 hosScrcpy-1.0.18-beta.jar。",
               "minLength": 1, "maxLength": 4096
             },
             "hdc": {
@@ -103,7 +108,7 @@
             "null"
           ],
           "title": "临时目录",
-          "description": "本机绝对目录；自动化和 Frida 要求目录已存在。",
+          "description": "默认使用系统临时目录。可指定已存在且可写的绝对路径，须位于 HOScrcpy SDK 目录之外。",
           "minLength": 1,
           "maxLength": 4096
         }

@@ -1,6 +1,6 @@
 {
   "id": "tool-supply",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "protocol_version": 4,
   "executable": "deviceforge-tool-supply-plugin.exe",
   "args": [],

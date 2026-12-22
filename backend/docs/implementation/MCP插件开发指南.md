@@ -1,5 +1,13 @@
 # MCP 插件开发指南
 
+## 2026-12-21 插件依赖交付检查
+
+开发插件时先查 `dependencies`、`packaging` 和 `validation`。三个主题对前端、后端和完整插件均在 `runtime_notes` 提醒开发者核对安装来源，正文仍由公共 SDK 快照提供。
+
+1. 从真实执行入口逐项列出程序、解释器、DLL、JAR 和 `requires`。保持组件 `dependencies.json` 与完整发布的版本、必需性、入口及绑定一致。可选的扩展能力也提供补装来源。
+2. 可再分发的工具通过开发清单 `dependency_files` 随包交付，发布时先传资源再提交目录。大运行时优先复用，缺失时按 `sources` 中固定版本、平台、大小、SHA-256 和入口的官方 HTTPS 原包安装。仅有 `discovery` 无法下载。受限工具的手动例外须在同一组件和路径上明确声明必填、非敏感的 `requirements` 及发现规则。凭据和设备授权另行处理。
+3. 在无预装工具和空共享仓库下分别从 ZIP 和市场安装，检查任务终态、实际绑定与最小功能。验证失败重试、可选项补装、重复安装零下载以及手动配置不被覆盖。记录哪些工具需联网，不能把装过工具的开发机当作首次安装环境。
+
 ## 2026-11-10 14:47 标准后端已编译，运行采用待重启
 
 按用户要求复用原停止入口，确认标准程序占用解除后，执行`cargo build --offline --locked -p apk-server --bin apk-server -j 1`，退出0。新程序直接生成到一键启动使用的`backend/target/debug/apk-server.exe`，不新增交付目录或运行方式。
@@ -42,13 +50,13 @@ AI 开发 DeviceForge 插件前，调用只读工具 `deviceforge.get_plugin_dev
 
 `target` 必填，为 `frontend`、`backend` 或 `fullstack`。`topic` 可省略，默认 `overview`；支持 `overview`、`manifest`、`sdk`、`lifecycle`、`examples`、`packaging`、`dependencies`、`validation`。未知字段、未知枚举、空值和类型错误均拒绝。
 
-响应包含指南版本、当前宿主版本、前端 SDK 版本、后端任务与交互协议版本、完整发布格式及宿主 API 版本、请求主题和 `documents`。每份文档只包含 `target/topic/content`；第四版删除此前返回仓库文档路径的 `source` 字段，调用方按目标和主题识别文档并直接使用正文。`fullstack` 返回同一主题的两端文档。当前 `guide_version=5`，保留八主题和请求参数，声明 `release_format_versions:[1,2]` 与 `release_host_api_versions:[2]`。
+响应包含指南版本、当前宿主版本、前端 SDK 版本、后端任务与交互协议版本、完整发布格式及宿主 API 版本、请求主题和 `documents`。每份文档只包含 `target/topic/content`；第四版删除此前返回仓库文档路径的 `source` 字段，调用方按目标和主题识别文档并直接使用正文。`fullstack` 返回同一主题的两端文档。当前 `guide_version=6`，保留八主题和请求参数，声明 `release_format_versions:[1,2]` 与 `release_host_api_versions:[2]`。
 
 ## 本次基础设施知识覆盖
 
 2026-10-28 单清单开发：两端 manifest 直接提供 manifest_version:1 完整示例和 market 全部字段、默认值与枚举；packaging 提供 plugin pack/plan/publish 及本地目录、ZIP/TGZ 导入流程。查询响应声明 authoring_manifest_versions:[1] 和三条 authoring_cli_commands。独立 CLI 随包携带纯规则和发布依赖，不要求第三方执行宿主脚本；浏览器用工程内独立包消费相同规则，生成清单是分发产物而非第二份手写来源。文档由宿主编译嵌入，本次没有重启或部署，旧在线版本不自动更新。
 
-指南使用 `guide_version=5`，八主题和请求参数不变，文档项不再含来源字段；两端 `validation` 直接包含公开调试流程。知识接口版本不等于浏览器 SDK 或插件协议版本，前端 SDK 仍为 v2，普通任务支持协议 1–4 或显式选择 6，独立会话继续使用 5。
+指南使用 `guide_version=6`，八主题和请求参数不变，文档项不再含来源字段；两端 `validation` 直接包含公开调试流程。知识接口版本不等于浏览器 SDK 或插件协议版本，前端 SDK 仍为 v2，普通任务支持协议 1–4 或显式选择 6，独立会话继续使用 5。
 
 - 前端 `sdk` 正文直接包含 `ServiceRef`、`TypedService`、`ServiceFeatureDiagnostic`、`ServerServiceAccess` 以及 `call/callTyped/whenAvailable/diagnostics` 签名，不能只提供指向仓库实现文档的链接。
 - 前端 `lifecycle` 正文包含加载激活 30 秒、挂载 10 秒、整次清理 5 秒、功能级等待/撤销/重建、旧代隔离和诊断边界；超时结束宿主等待，不表示能强制停止可信 JavaScript。

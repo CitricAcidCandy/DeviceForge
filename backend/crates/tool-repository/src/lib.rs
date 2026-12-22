@@ -286,7 +286,26 @@ impl WriteGuard {
         if !identity_path.exists() {
             paths::write(&identity_path, key)?;
         }
-        fs::rename(staged, &destination)?;
+        // Windows 上大文件在版本探测退出后仍可能被占用。仅重试原子改名，
+        // 总等待不超过 2.5 秒，每次重试前仍检查取消和截止时间。
+        let mut delays = [10, 20, 40, 80, 160, 190]
+            .into_iter()
+            .chain(std::iter::repeat_n(200, 10));
+        loop {
+            check()?;
+            match fs::rename(staged, &destination) {
+                Ok(()) => break,
+                Err(error)
+                    if cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 33)) =>
+                {
+                    let Some(delay) = delays.next() else {
+                        return Err(error.into());
+                    };
+                    std::thread::sleep(std::time::Duration::from_millis(delay));
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
         Ok(destination)
     }
     /// 所有者标识是公共调用方命名空间；旧引用直到新快照持久化成功前保持有效。

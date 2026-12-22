@@ -35,7 +35,7 @@ impl Session {
         monitor_stop: Option<&CancellationToken>,
     ) -> Result<String> {
         self.context.check()?;
-        let (executable, prefix) = self.config.command(tool, &self.context).await?;
+        let (executable, prefix) = self.config.command(tool, &self.root, &self.context).await?;
         let args: Vec<String> = prefix.into_iter().chain(args).collect();
         let deadline = tokio::time::Instant::from_std(self.context.deadline())
             .min(tokio::time::Instant::now() + Duration::from_secs(120));

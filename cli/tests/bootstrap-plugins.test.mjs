@@ -82,6 +82,17 @@ function startupContext(data) {
   };
 }
 
+test('随附插件首装为大型依赖保留与手动安装一致的等待时间', async (context) => {
+  const data = await fixture(context);
+  const timeout = context.mock.method(AbortSignal, 'timeout');
+  await bootstrapBundledPlugins(data.options, data.context);
+  const limits = timeout.mock.calls.map(({ arguments: args }) => args[0]);
+  assert.ok(limits.includes(30 * 60_000), '全量初始化保留独立期限');
+  assert.ok(limits.filter((value) => value === 10 * 60_000).length >= 2, '单项和安装请求使用相同期限');
+  assert.ok(!limits.includes(120_000), '避免耗时超过两分钟的正常安装被提前中断');
+  assert.ok(data.installed.has('demo'));
+});
+
 test('首次安装和再次核对均在汇总后只输出一次启动信息', async (context) => {
   const data = await fixture(context);
   for (const summary of [/新安装1，保留已有0/, /新安装0，保留已有1/]) {

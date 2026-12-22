@@ -6,7 +6,8 @@ import type { Gesture } from './gesture.ts';
 
 // OpenHarmony Input Kit 的原生 KeyCode，直接交给 uitest uiInput keyEvent。
 export const keys = { '返回': 2, '主屏': 1, '最近任务': 2210, '音量减': 17, '音量加': 16, '静音': 22, '电源': 18 } as const;
-export type Input = Gesture | { kind: 'keyevent'; key_code: typeof keys[keyof typeof keys] };
+export type Input = Gesture | { kind: 'keyevent'; key_code: typeof keys[keyof typeof keys] }
+  | { kind: 'focused_text'; text: string };
 
 export function harmonyTarget({ selection, selected, providers }: DeviceSnapshot) {
   if (!selection || selected?.state !== 'online' || !sameDevice(selection, selected.reference)) return null;
@@ -57,6 +58,8 @@ export async function capture(context: HostContext, reference: DeviceRef, signal
   }
   try {
     if (action) {
+      if (action.kind === 'focused_text' && (!action.text || new TextEncoder().encode(action.text).length > 1024 || /\p{Cc}/u.test(action.text)))
+        throw new Error('输入内容须为 1 至 1024 个 UTF-8 字节，不能包含换行或控制字符');
       const { result } = await invoke('input');
       if (!isRecord(result) || result.device_id !== reference.localId || result.action !== action.kind || result.dispatched !== true)
         throw new Error('设备输入未确认，请刷新画面核对');

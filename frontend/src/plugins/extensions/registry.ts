@@ -185,6 +185,7 @@ export function createExtensionRegistry(themeAdapter?: ThemeAdapter) {
     for (const c of value.beforeTaskSubmit ?? [])
       hooks.set(c.id, { owner: registeredOwner, contribution: c });
     invalidate();
+    if (value.commands?.length) bus.emit('host', 0, 'host.commands.changed', null);
     let released = false;
     const stop = () => {
       if (released) return;
@@ -205,6 +206,7 @@ export function createExtensionRegistry(themeAdapter?: ThemeAdapter) {
       scope.close();
       releaseThemes?.();
       invalidate();
+      if (!closed && value.commands?.length) bus.emit('host', 0, 'host.commands.changed', null);
     };
     owner.context.signal.addEventListener('abort', stop, { once: true });
     if (owner.context.signal.aborted) stop();

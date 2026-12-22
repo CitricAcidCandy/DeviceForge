@@ -13,7 +13,7 @@ import { readJson, measureFile, verifyFile, assertWithin } from './io.mjs';
 import { verifyEntries, writeZip, writeTgz } from './archive.mjs';
 import { portableOfficialMembers } from './templates.mjs';
 import { fixedVersion, versionSatisfied } from './versions.mjs';
-import { validateDependencies } from './dependencies.mjs';
+import { validateDependencies, dependencyDelivery, targetDependencyPlatform } from './dependencies.mjs';
 import { prepareDependencies } from './pack-dependencies.mjs';
 import { buildPluginOutput } from '../../cli/src/plugin-authoring/build-output.mjs';
 
@@ -43,7 +43,26 @@ async function inputVariant(input, base, tool) {
   return { file, variant, members };
 }
 
-function portableComponent(members, component, platform, inputVersion) {
+function checkComponentDependencies(component, declarations, release) {
+  if (release.format_version !== 2) return;
+  const published = release.dependencies?.dependencies ?? [];
+  for (const item of declarations) {
+    const outer = published.find((dependency) => dependency.id === item.id);
+    const label = `${component.id}/${item.id}`;
+    fail(outer && (item.required === false || outer.required !== false),
+      `发布清单遗漏组件依赖或降低必需性：${label}`);
+    fail(outer.version_requirement === item.version_requirement &&
+      item.entries.every((entry) => outer.entries.includes(entry)) &&
+      (item.requires ?? []).every((id) => outer.requires?.includes(id)),
+      `发布依赖的版本、入口或前置工具与组件不一致：${label}`);
+    for (const binding of item.bindings ?? [])
+      fail(outer.bindings?.some((candidate) => candidate.component_id === component.id &&
+        candidate.config_pointer === binding.config_pointer && candidate.entry === binding.entry),
+      `发布清单遗漏组件依赖绑定：${label} ${binding.config_pointer}`);
+  }
+}
+
+function portableComponent(members, component, platform, release, inputVersion) {
   const prefix = members.has('package/package.json') ? 'package/' : '';
   const bytes = members.get(`${prefix}package.json`);
   fail(bytes && bytes.length <= 256 * 1024, '组件缺少有界便携 package.json');
@@ -68,10 +87,11 @@ function portableComponent(members, component, platform, inputVersion) {
   const dependencyBytes = members.get(prefix + 'dependencies.json');
   if (dependencyBytes) {
     fail(dependencyBytes.length <= 256 * 1024, '组件依赖清单超过256KiB');
-    validateDependencies(JSON.parse(dependencyBytes), {
+    const declarations = validateDependencies(JSON.parse(dependencyBytes), {
       owner: component.id,
       components: new Set([component.id]),
     });
+    checkComponentDependencies(component, declarations.dependencies ?? [], release);
   }
   if (component.kind === 'server') {
     const executable = entry.entrypoints?.[platform] ?? entry.entrypoints?.any;
@@ -129,7 +149,7 @@ export async function prepareRelease(sourcePath, inputPath, platform, { staging 
     const input = inputs.components?.[component.id];
     fail(input, `插件组件缺实际归档：${component.id}`);
     let { file, variant, members } = await inputVariant(input, base, false);
-    const version = portableComponent(members, component, variant.platform, input.version);
+    const version = portableComponent(members, component, variant.platform, source, input.version);
     const locked = { ...component, version };
     if (staging) {
       members = portableOfficialMembers(locked, members);
@@ -163,10 +183,11 @@ export async function prepareRelease(sourcePath, inputPath, platform, { staging 
       ? await prepareDependencies(source.dependencies, inputs.dependencies, base, files)
       : undefined;
   const manifest = selectRelease(
-    validateRelease({ ...source, components, tools, ...(dependencies ? { dependencies } : {}) }),
+    validateRelease({ ...source, components: targetDependencyPlatform(components, dependencies, platform),
+      tools, ...(dependencies ? { dependencies } : {}) }),
     platform,
   );
-  return { manifest, files, platform };
+  return { manifest, files, platform, delivery: dependencyDelivery(manifest, platform) };
 }
 
 export async function verifyReleaseDirectory(directory) {
@@ -196,6 +217,7 @@ export async function verifyReleaseDirectory(directory) {
         await verifyEntries(files.get(variant.sha256), variant),
         component,
         variant.platform,
+        manifest,
       );
   return { manifest, files };
 }
@@ -232,6 +254,7 @@ export async function packRelease({
       id: prepared.manifest.id,
       version: prepared.manifest.version,
       platform,
+      ...prepared.delivery,
       revision: digestBytes(manifestBytes),
       resources: members.length,
       archive: join(target, `${prepared.manifest.id}-${prepared.manifest.version}-${platform}.zip`),

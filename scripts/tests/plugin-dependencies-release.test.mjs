@@ -8,6 +8,7 @@ import { inside } from '../../cli/src/paths.mjs';
 import {
   validateDependencies,
   compatibleDependencyVersion,
+  dependencyDelivery,
 } from '../plugin-releases/dependencies.mjs';
 import { validateRelease } from '../plugin-releases/contract.mjs';
 import {
@@ -17,12 +18,14 @@ import {
   digestBytes,
 } from '../plugin-releases/pack.mjs';
 import { planPublication, publishRelease } from '../plugin-releases/publish.mjs';
+import { releaseTools } from '../plugin-releases/build-official-releases.mjs';
 import { archiveMembers, writeZip, writeTgz } from '../plugin-releases/archive.mjs';
 import { loadNativePluginSource, copyNativePluginDependencies } from '../native-plugin-source.mjs';
 import { officialSources } from '../plugin-releases/official.mjs';
 import { prepareOfficialInputs } from '../plugin-releases/prepare-official-inputs.mjs';
 import { officialDependencyManifest } from '../plugin-releases/official-dependencies.mjs';
 import { officialTools } from '../plugin-releases/tool-inventory.mjs';
+import { completeOfficialSources } from '../plugin-releases/complete-official-sources.mjs';
 
 const declaration = () => ({
   format_version: 1,
@@ -124,10 +127,14 @@ async function fixture(root, dependencies = declaration()) {
   return { source, inputs, options };
 }
 
-test('第二版支持仅本机发现与空依赖，第一版仍拒绝新字段', async () =>
+test('仅本机发现须明确列出人工配置，第一版仍拒绝新字段', async () =>
   temporary(async (root) => {
     const { source, options } = await fixture(root);
-    await packRelease(options);
+    await assert.rejects(packRelease(options), /demo.*runtime.*win32-x64/);
+    source.requirements = [{ component_id: 'demo', config_pointer: '/tool', required: true,
+      title: '本地运行时', description: '使用已授权的本机运行时，指定其可执行文件路径。' }];
+    await writeFile(options.source, jsonBytes(source));
+    assert.deepEqual((await packRelease(options)).required_without_source, ['runtime']);
     const { manifest } = await verifyReleaseDirectory(options.destination);
     assert.deepEqual(manifest.dependencies, source.dependencies);
     assert.equal(manifest.dependencies.dependencies[0].sources.length, 0);
@@ -306,6 +313,134 @@ test('独立组件在 TGZ 根保留 dependencies.json，不修改 SDK 清单', a
     await assert.rejects(copyNativePluginDependencies(invalid, join(root, 'invalid')), /绑定组件/);
     await writeFile(join(root, 'dependencies.json'), '{broken');
     await assert.rejects(loadNativePluginSource(root), SyntaxError);
+  }));
+
+test('设备插件按选择携带工具，JDK 仅保留官方来源且各入口可自动绑定', async () => {
+  const repo = fileURLToPath(new URL('../../', import.meta.url));
+  const devices = (await officialSources(repo)).reports.filter(({ id }) =>
+    ['harmony-device', 'ios-device'].includes(id));
+  const bundle = (selected) => releaseTools(repo, undefined, { tools: {} }, selected);
+  assert.deepEqual(Object.keys(bundle(devices)).sort(), ['hdc', 'hoscrcpy', 'sib']);
+  assert.deepEqual(Object.keys(bundle(devices.filter((d) => d.id === 'ios-device'))), ['sib']);
+  const directory = join(repo, 'backend/plugins/harmony-device');
+  const { dependencies } = JSON.parse(await readFile(join(directory, 'dependencies.json')));
+  const { configuration } = JSON.parse(await readFile(join(directory, 'manifest.json')));
+  for (const d of dependencies) {
+    assert.equal(d.required, true);
+    for (const binding of d.bindings)
+      assert.ok(configuration.schema.properties.tools.properties[binding.config_pointer.split('/').at(-1)]);
+  }
+  const jdk = dependencies.find((d) => d.id === 'jdk');
+  assert.equal(jdk.version_requirement, '>=11.0.0');
+  assert.deepEqual(dependencies.find((d) => d.id === 'hoscrcpy').requires, ['jdk']);
+  assert.equal(jdk.sources.length, 1);
+  const [source] = jdk.sources;
+  assert.equal(source.kind, 'official');
+  assert.equal(new URL(source.url).origin, 'https://corretto.aws');
+  assert.equal(source.size, 188398640);
+  assert.equal(source.version, '17.0.21');
+  assert.throws(() => releaseTools(repo, join(repo, 'stock.json'),
+    { tools: { hoscrcpy: { ...officialTools.hoscrcpy, sha256: '0'.repeat(64) } } }, devices),
+    /HOScrcpy/);
+});
+
+test('单独补装 APK 分析器会带上 Java 和 Build Tools 的程序及版本文件', async () => {
+  const directory = fileURLToPath(new URL('../../backend/plugins/android-packages/', import.meta.url));
+  const component = JSON.parse(await readFile(join(directory, 'dependencies.json')));
+  const release = completeOfficialSources(JSON.parse(await readFile(join(directory, 'release.json'))));
+  for (const { dependencies } of [component, release.dependencies]) {
+    const find = (id) => dependencies.find((item) => item.id === id);
+    assert.deepEqual(find('apkanalyzer').requires, ['java', 'aapt2']);
+    const tools = find('aapt2');
+    assert.deepEqual(tools.bindings, [
+      { component_id: 'android-packages', config_pointer: '/tools/aapt2', entry: 'aapt2' },
+    ]);
+    const source = tools.sources.find((item) => item.platform === 'win32-x64');
+    assert.equal(source.kind, 'official');
+    assert.equal(source.sha256, find('apksigner').sources.find((item) => item.platform === 'win32-x64').sha256);
+    assert.deepEqual(source.entries, {
+      aapt2: 'android-15/aapt2.exe',
+      properties: 'android-15/source.properties',
+    });
+  }
+});
+
+test('所有官方插件脱离开发机后，必需和可选工具均有匹配平台、版本和入口的来源', async () => {
+  const repo = fileURLToPath(new URL('../../', import.meta.url));
+  const { reports } = await officialSources(repo);
+  for (const report of reports) {
+    const release = completeOfficialSources(
+      JSON.parse(await readFile(join(repo, 'backend/plugins', report.directory, 'release.json'))),
+    );
+    const files = releaseTools(repo, undefined, { tools: {} }, [report]);
+    assert.ok(!files.java && !files.jdk, '默认包不能携带完整 JDK');
+    for (const item of release.dependencies.dependencies) {
+      item.discovery = [];
+      if (!files[item.id]) continue;
+      const { file, ...stock } = files[item.id];
+      assert.ok(inside(join(repo, 'artifacts/dependency-stock'), file));
+      item.sources.push({ ...stock, kind: 'market', url: `blobs/${stock.sha256}` });
+    }
+    validateDependencies(release.dependencies);
+    assert.deepEqual(dependencyDelivery(release, 'win32-x64'),
+      { required_without_source: [], optional_without_source: [] }, report.id);
+  }
+});
+
+test('全平台包的必需依赖也须全平台可用，pack 和 plan 使用相同结论', () => {
+  const release = { id: 'universal', components: [{ variants: [{ platform: 'any' }] }],
+    dependencies: declaration() };
+  const [runtime] = release.dependencies.dependencies;
+  runtime.sources = [official()];
+  for (const platform of ['win32-x64', undefined])
+    assert.throws(() => dependencyDelivery(release, platform), /runtime.*any/);
+  runtime.sources[0].platform = 'any';
+  assert.deepEqual(dependencyDelivery(release, 'win32-x64'), dependencyDelivery(release));
+});
+
+test('任意插件检查实际平台、默认必需、传递依赖和可选缺项', () => {
+  const release = { id: 'example', components: [{ variants: [{ platform: 'any' }] },
+    { variants: [{ platform: 'linux-x64' }, { platform: 'win32-x64' }] }], dependencies: declaration() };
+  const [runtime] = release.dependencies.dependencies;
+  delete runtime.required;
+  runtime.sources = [official()];
+  assert.throws(() => dependencyDelivery(release), /runtime.*linux-x64/);
+  runtime.sources[0].platform = 'any';
+  runtime.requires = ['middle'];
+  release.dependencies.dependencies.push(
+    { id: 'middle', required: false, requires: ['helper'], sources: runtime.sources },
+    { id: 'helper', required: false, sources: [] },
+    { id: 'optional', required: false });
+  assert.throws(() => dependencyDelivery(release), /helper/);
+  release.dependencies.dependencies[2].sources = runtime.sources;
+  assert.deepEqual(dependencyDelivery(release), {
+    required_without_source: [], optional_without_source: ['optional'],
+  });
+});
+
+test('发布重新检查旧产物，防止删掉组件依赖、绑定、来源或用无关手动配置放行', async () =>
+  temporary(async (root) => {
+    const deps = declaration();
+    deps.dependencies[0].sources.push(official());
+    const { options } = await fixture(root, deps);
+    await packRelease(options);
+    const file = join(options.destination, 'release.json');
+    const release = JSON.parse(await readFile(file));
+    const plan = async (value) => {
+      await writeFile(file, jsonBytes(value));
+      return planPublication({ directory: options.destination, market: join(root, 'market.json'),
+        server: 'http://market.test:7040' });
+    };
+    await assert.rejects(plan({ ...release, dependencies: { format_version: 1, dependencies: [] } }), /遗漏组件依赖/);
+    const [runtime] = release.dependencies.dependencies;
+    const bindings = runtime.bindings;
+    runtime.bindings = [];
+    await assert.rejects(plan(release), /遗漏组件依赖绑定/);
+    runtime.bindings = bindings;
+    runtime.sources = [];
+    release.requirements = [{ component_id: 'demo', config_pointer: '/other', required: true,
+      title: '其他配置', description: '此路径与工具无关。' }];
+    await assert.rejects(plan(release), /缺少可安装的必需依赖来源.*runtime/);
   }));
 
 test('官方第二版输入不强制下载库存，所有独立声明与完整发布一致', async () =>
@@ -545,7 +680,14 @@ test('官方探测捕获完整厂商版本且满足对应范围', () => {
 test('主 npm 包白名单不携带迁移工具、官方库存或插件构包脚本', async () => {
   const repository = fileURLToPath(new URL('../../', import.meta.url));
   const descriptor = JSON.parse(await readFile(join(repository, 'package.json')));
-  assert.deepEqual(descriptor.files, ['cli/bin', 'cli/src', 'cli/README.md', 'runtime', 'README.md']);
+  // CLI 的插件创作与发布命令需要这些运行时模块，库存、官方构包入口和资源仍不进入 npm 包。
+  const modules = ['archive*', 'contract', 'dependencies', 'versions', 'io', 'pack',
+    'pack-dependencies', 'templates', 'publish'];
+  assert.deepEqual(descriptor.files, [
+    'cli/bin', 'cli/src', 'cli/README.md',
+    ...modules.map((name) => `scripts/plugin-releases/${name}.mjs`),
+    'runtime', 'README.md',
+  ]);
   const source = await readFile(join(repository, 'scripts/prepare-runtime.mjs'), 'utf8');
   assert.ok(!/cp\(join\(root, ['"](?:tools|backend\/plugins|artifacts)['"]\)/.test(source));
 });

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { Keyboard, SendHorizontal } from 'lucide-react';
 import type { DeviceScreenSource, FrameRequest, ScreenPoint } from '@deviceforge/devices/model';
 import { cn, EmptyState, useBlobUrl } from '../../../ui.tsx';
 import type { Capture } from './CaptureStack.tsx';
@@ -24,11 +25,16 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
   const [error, setError] = useState('');
   const [live, setLive] = useState<'off' | 'starting' | 'playing' | 'stopping'>('off');
   const canvas = useRef<HTMLCanvasElement>(null);
+  const keyboard = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+  const [draft, setDraft] = useState('');
+  const clearText = () => { composing.current = false; setDraft(''); };
   const stream = useRef<AbortController | null>(null);
   const pending = useRef<AbortController | null>(null);
   const down = useRef<(ScreenPoint & { id: number }) | null>(null);
   const cancelInput = () => { pending.current?.abort(); pending.current = null; setBusy(false); };
   const reset = () => {
+    clearText();
     stream.current?.abort(); stream.current = null; setLive('off');
     cancelInput();
     down.current = null;
@@ -57,6 +63,7 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
         const w = frame.displayWidth, h = frame.displayHeight;
         if (!w || !h || w > 8192 || h > 8192) throw new Error('投屏尺寸无效');
         if (!ready || surface.width !== w || surface.height !== h) {
+          clearText();
           surface.width = w; surface.height = h; down.current = null;
           setSize({ width: w, height: h }); setLive('playing'); ready = true;
         }
@@ -66,6 +73,7 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
       if (stream.current === controller) setError(cause instanceof Error ? cause.message : '投屏失败');
     } finally {
       if (stream.current === controller) {
+        clearText();
         cancelInput();
         stream.current = null; down.current = null;
         surface.width = 0; setLive('off'); setSize(null);
@@ -73,7 +81,7 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
     }
   }
   async function run(request: FrameRequest, save = false) {
-    if (pending.current || lifetime.aborted) return;
+    if (pending.current || lifetime.aborted) return false;
     const controller = new AbortController();
     pending.current = controller;
     const signal = AbortSignal.any([controller.signal, lifetime]);
@@ -81,7 +89,7 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
     try {
       const frame = await request(signal, live === 'playing');
       signal.throwIfAborted();
-      if (!frame) return;
+      if (!frame) return true;
       if (!['image/jpeg', 'image/png'].includes(frame.type)) throw new Error('设备返回了不支持的画面格式');
       if (save) {
         const id = String(++captureId.current);
@@ -89,14 +97,20 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
         setShots(previous => [{ id, name, device, blob: frame }, ...previous].slice(0, 10));
       }
       if (live === 'off') setPreview(frame);
+      return true;
     } catch (cause) {
       if (!signal.aborted) setError(cause instanceof Error ? cause.message : '操作未完成，请刷新截图核对');
+      return false;
     } finally {
       if (pending.current === controller) { pending.current = null; setBusy(false); }
     }
   }
   const keyBlocked = busy ? '操作中' : live === 'playing' ? null : !url || error ? '请先截图或开始投屏' : null;
   const interactive = !keyBlocked && typeof source.gesture === 'function';
+  const sendText = async () => {
+    if (!source.focusedText || live !== 'playing' || !draft || busy || composing.current) return;
+    if (await run(source.focusedText(draft))) setDraft(current => current === draft ? '' : current);
+  };
   type Surface = HTMLCanvasElement | HTMLImageElement;
   const gestures = {
     className: 'media-canvas absolute inset-0 size-full select-none object-contain' + (interactive ? ' touch-none cursor-crosshair' : ''),
@@ -113,7 +127,11 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
       const view = event.currentTarget;
       const size = 'naturalWidth' in view ? { width: view.naturalWidth, height: view.naturalHeight } : view;
       const request = source.gesture?.(view.getBoundingClientRect(), size, start, event);
-      if (request) void run(request);
+      if (request) {
+        if (event.pointerType === 'mouse' && Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) < 5)
+          keyboard.current?.focus({ preventScroll: true });
+        void run(request);
+      }
     },
     onLostPointerCapture() { down.current = null; }, onPointerCancel() { down.current = null; },
   };
@@ -135,6 +153,21 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
         <div className="absolute inset-x-4 top-2 z-10 flex flex-wrap items-center gap-3 text-xs text-studio-legend">
           {error && <span role="alert" className="text-danger">{error}</span>}
           {resolution}
+          {live === 'playing' && source.focusedText && <div className="ml-auto flex min-w-0 items-center gap-2 rounded-full border border-hairline bg-card px-3 py-1 text-studio-black focus-within:ring-1 focus-within:ring-studio-action">
+            <Keyboard size={16} aria-hidden="true" />
+            <input ref={keyboard} aria-label="设备输入文本" placeholder="输入文字，回车推送" autoComplete="off" spellCheck={false}
+              className="min-w-0 max-w-48 bg-transparent py-1 outline-none" value={draft}
+              onChange={event => setDraft(event.currentTarget.value)}
+              onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+              onKeyDown={event => {
+                event.stopPropagation();
+                if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
+                if (event.key === 'Enter' && !event.repeat) { event.preventDefault(); void sendText(); }
+                if (event.key === 'Escape') { clearText(); event.currentTarget.blur(); }
+              }} />
+            <button type="button" aria-label="推送文字" title="推送到设备当前输入框" disabled={busy || !draft}
+              className="rounded-full p-1 disabled:opacity-40" onClick={() => void sendText()}><SendHorizontal size={15} /></button>
+          </div>}
           {live === 'off' && (busy || url) && <button type="button" onClick={reset}>{busy ? '停止等待' : '关闭预览'}</button>}
         </div>
         <MediaFrame studio={studio} zoom={zoom} zoomTo={zoomTo} videoSize={size} orientation={orientation}>

@@ -16,6 +16,7 @@ import { inside } from '../src/paths.mjs';
 import { materializeManifest, readMarketMetadata } from '../src/plugin-package.mjs';
 import { archiveMembers } from '../../scripts/plugin-releases/archive.mjs';
 import { verifyReleaseDirectory } from '../../scripts/plugin-releases/pack.mjs';
+import { planPublication } from '../../scripts/plugin-releases/publish.mjs';
 
 const declaration = (components = [{ kind: 'browser', files: ['index.js'],
   entrypoints: { any: { runtime: 'browser', path: 'index.js' } } }]) => ({
@@ -196,6 +197,12 @@ test('共享依赖从唯一声明生成，脚本入口依赖与绑定不会遗�
   await writeFile(join(root, 'entry.py'), 'print("夹具")');
   await writeFile(join(root, 'manifest.json'), JSON.stringify(value));
   const destination = join(root, 'output');
+  await assert.rejects(packPlugin({ source: join(root, 'manifest.json'), destination }),
+    /缺少可安装的必需依赖来源.*python/);
+  value.dependency_files = { python: { file: 'runtime.bin', platform: 'any', version: '3.12.0',
+    format: 'file', entries: { python: 'payload' } } };
+  await writeFile(join(root, 'runtime.bin'), '仅用于打包的解释器夹具');
+  await writeFile(join(root, 'manifest.json'), JSON.stringify(value));
   await packPlugin({ source: join(root, 'manifest.json'), destination });
   const deployed = join(root, 'deployed');
   await unpack(join(destination, 'components/example.tgz'), deployed);
@@ -277,6 +284,11 @@ test('本地依赖按真实字节生成摘要，完整闭包去重且不重复�
   await packPlugin({ source: join(root, 'manifest.json'), destination, platform: 'win32-x64' });
   const release = await json(join(destination, 'release.json'));
   const dependency = release.dependencies.dependencies[0].sources[0];
+  assert.equal(release.components[0].variants[0].platform, 'win32-x64');
+  const plan = await planPublication({ directory: destination, server: 'http://127.0.0.1:7040' });
+  assert.deepEqual(plan.summary.required_without_source, []);
+  await assert.rejects(packPlugin({ source: join(root, 'manifest.json'), destination: join(root, 'wrong'),
+    platform: 'linux-x64' }), /fixture-tool.*linux-x64/);
   assert.equal(dependency.sha256, createHash('sha256').update(await readFile(join(root, 'tool.bin'))).digest('hex'));
   assert.equal(dependency.url, `blobs/${dependency.sha256}`);
   assert.equal((await verifyReleaseDirectory(destination)).files.size, 2);

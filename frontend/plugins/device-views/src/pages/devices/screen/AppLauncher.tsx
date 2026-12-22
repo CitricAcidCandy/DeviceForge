@@ -75,6 +75,7 @@ const listLifetime = 5 * 60_000;
 type LauncherCache = { list: AppList; loadedAt: number; key: string };
 // 每个宿主只保留最近一个设备的列表，跨工作区切页复用，不写入浏览器持久存储。
 const lastLists = new WeakMap<LauncherServices, LauncherCache>();
+class AppListFormatError extends Error {}
 const samplingKey = 'deviceforge.studio.sampleOnLaunch';
 const settingsKey = `${samplingKey}.settings`;
 const intervals = [1, 2, 3, 5, 10, 30, 60];
@@ -175,12 +176,27 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
     if (!target || !listing.capability || pending) return;
     const request = deviceAction(target, listing, withIcons ? { launcher: true } : {});
     void run(async (signal) => {
-      const result = await executeDeviceTask(services, 'packages', request, signal, decodeAppList);
-      if (signal.aborted) return;
-      if (result.data.unrecognized.length) throw new Error('无法识别设备返回的应用列表');
-      const next = { list: result.data, loadedAt: Date.now(), key };
-      lastLists.set(services, next);
-      setCache(next);
+      const start = performance.now();
+      const record = (state: string, count = 0, invalid = 0) => {
+        services.context.debug?.emit({ name: 'apps.list.' + state, metadata: {
+          count, invalid, elapsedMs: Math.round(performance.now() - start), withIcons,
+        } });
+      };
+      try {
+        const result = await executeDeviceTask(services, 'packages', request, signal, decodeAppList);
+        if (signal.aborted) return;
+        if (result.data.unrecognized.length) {
+          record('invalid', 0, result.data.unrecognized.length);
+          throw new AppListFormatError('设备返回的应用列表格式异常，请刷新或更新设备插件');
+        }
+        const next = { list: result.data, loadedAt: Date.now(), key };
+        lastLists.set(services, next);
+        setCache(next);
+        record('ready', result.data.identifiers.length);
+      } catch (error) {
+        if (!signal.aborted && !(error instanceof AppListFormatError)) record('failed');
+        throw error;
+      }
     }, { quiet: true, errorFeedback: 'inline' });
   }
 
@@ -384,7 +400,7 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
     ).filter(({ label, identifier }) => label.toLowerCase().includes(term) || identifier.toLowerCase().includes(term));
   }, [list, term]);
   const problem = catalogPending ? '正在读取设备能力…' : listing.reason ||
-    (error && !list ? '读取应用失败，请重试' : null);
+    (error && !list ? error instanceof AppListFormatError ? error.message : '读取应用失败，请检查设备连接和授权后重试' : null);
   const iconButton = 'grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-studio-selected hover:text-studio-black disabled:opacity-50';
 
   return <div ref={panel} data-app-launcher="" role="dialog" aria-label="设备应用" onDrop={(event) => {

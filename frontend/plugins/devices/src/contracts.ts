@@ -17,6 +17,29 @@ export const DEVICE_TARGET_EVENT = 'deviceforge_devices.target.changed';
 export const DEVICE_WORKBENCH_PANE_EVENT = 'deviceforge_devices.workbench.pane';
 export const DEVICE_SCREEN_ACTIONS: PointRef = { id: 'deviceforge_devices.screen-actions', version: '1' };
 export const DEVICE_SCREEN_SOURCES: PointRef = { id: 'deviceforge_devices.screen-sources', version: '1' };
+export const DEVICE_CANVAS_TOOLS_POINT: PointRef = { id: 'deviceforge_devices.canvas-tools', version: '1' };
+export const CANVAS_ICONS = ['bolt', 'terminal', 'search', 'crosshair', 'list', 'wrench'] as const;
+export const CANVAS_CONDITIONS = ['visible', 'online', 'input', 'streaming'] as const;
+
+export const canvasToolSchema: JsonValue = {
+  oneOf: ['command', 'view'].map(kind => ({
+    type: 'object', additionalProperties: false,
+    required: ['kind', 'title', 'icon', 'when', kind + 'Id'],
+    properties: {
+      kind: { const: kind },
+      title: { type: 'string', pattern: '\\S', minLength: 1, maxLength: 60 },
+      icon: { enum: [...CANVAS_ICONS] }, when: { enum: [...CANVAS_CONDITIONS] },
+      [kind + 'Id']: { type: 'string', pattern: '^[a-z][a-z0-9._-]{0,199}$' },
+      capability: {
+        type: 'object', required: ['id', 'version'], additionalProperties: false,
+        properties: {
+          id: { type: 'string', pattern: '\\S', minLength: 1, maxLength: 200 },
+          version: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+        },
+      },
+    },
+  })),
+};
 
 /** 实时模式输入后由视频流更新画面，不再额外创建截图产物。 */
 export type FrameRequest = (signal: AbortSignal, streaming?: boolean) => Promise<Blob | null>;
@@ -26,6 +49,8 @@ export interface DeviceScreenSource {
   /** draw 同步使用帧，适配插件在回调返回后关闭帧，signal 撤销时停止会话。 */
   readonly stream?: (draw: (frame: VideoFrame) => void, signal: AbortSignal) => Promise<void>;
   readonly keys?: Readonly<Record<string, FrameRequest>>;
+  /** 一次提交一段文字到当前焦点，不附加设备回车。 */
+  readonly focusedText?: (text: string) => FrameRequest;
   readonly gesture?: (bounds: DOMRect, size: { width: number; height: number },
     start: ScreenPoint, end: ScreenPoint) => FrameRequest | null;
 }
