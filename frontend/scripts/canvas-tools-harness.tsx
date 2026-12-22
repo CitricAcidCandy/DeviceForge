@@ -79,6 +79,8 @@ let productServices: ReturnType<typeof createProductServices> | null = null;
 let extensions: ReturnType<typeof createExtensionRegistry> | null = null;
 let rootAbort: AbortController | null = null;
 const activePlugins = new Map<string, HarnessPluginHandle>();
+let directCommandCalls = 0;
+let directSurfaceController: AbortController | null = null;
 const commandCalls: unknown[] = [];
 const connectCounts = new Map<string, number>();
 const disconnectCounts = new Map<string, number>();
@@ -278,6 +280,12 @@ function createHarnessRoot() {
     },
   };
   const viewerContext: HostContext = { ...viewerRaw, ui: viewerUi };
+  ext.workspaceRendering.setRenderer(async (instanceId, target, signal) => {
+    const resolved = ext.workspaces.resolveView(instanceId);
+    if (!resolved) throw new Error('view missing');
+    const combined = AbortSignal.any([signal, resolved.instance.signal, viewerRaw.signal]);
+    return resolved.definition.mount(target, { ...viewerRaw, signal: combined }, resolved.instance);
+  });
   const servicesA = createScreenServices(viewerContext, makeFakeScreenSource(devA), viewerController.signal, 'sim-a');
   const servicesB = createScreenServices(viewerContext, makeFakeScreenSource(devB), viewerController.signal, 'sim-b');
   const abortA = new AbortController();
@@ -490,6 +498,8 @@ export async function mount() {
 
 export async function dispose() {
   for (const h of [...activePlugins.values()]) await h.dispose();
+  directSurfaceController?.abort();
+  directSurfaceController = null;
   root?.unmount();
   root = null;
   rootAbort?.abort();
@@ -539,6 +549,7 @@ export const resolveDelayedMount = () => { pendingMountResolve?.(() => {}); pend
 export const stats = () => {
   const statsResult = {
   commands: [...commandCalls],
+  directCommands: directCommandCalls,
   connects: Object.fromEntries(connectCounts),
   disconnects: Object.fromEntries(disconnectCounts),
   fallbackHeader: [...fallbackHeaderActive],
@@ -596,3 +607,25 @@ export const measure = (canvasId = 'canvas-a'): CanvasMetrics => {
   };
 };
 export const refs = { devA, devB };
+export const registerDirectSurfaceTool = () => {
+  directSurfaceController?.abort();
+  const controller = new AbortController();
+  directSurfaceController = controller;
+  const base: HostContext = {
+    apiVersion: 2, signal: controller.signal, onDispose: (release) => release,
+    devices: customDevices as unknown as HostContext['devices'],
+    listOperations: async () => ({ data: [], logId: null }), subscribeOperations: () => () => {},
+    submit: async () => { throw new Error('unused'); }, getJob: async () => { throw new Error('unused'); },
+    cancelJob: async () => { throw new Error('unused'); },
+  };
+  const ctx = extensions!.attach('acme.direct', 1, base, (release) => release);
+  ctx.extensions!.surfaces!.contribute({
+    id: 'acme.direct.online', surface: { id: 'host.device-canvas', version: '1' },
+    kind: 'action', title: '直接动作', icon: 'wrench', key: 'command:acme.surface.command', priority: 10,
+    data: { source: 'direct' }, when: [{ path: '/context/online', equals: true }],
+    run() { directCommandCalls++; return { ok: true }; },
+  });
+};
+export const setDirectDeviceOnline = (online: boolean, inputCap = online) => {
+  setDeviceOnline(devA, online, inputCap);
+};

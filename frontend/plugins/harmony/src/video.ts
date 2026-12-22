@@ -1,3 +1,18 @@
+import type { ScreenVideoFrame } from '@deviceforge/devices/model';
+import { avcMime, mediaSourcePlayer } from './media-source.ts';
+
+export function decoderMode() {
+  if (typeof VideoDecoder === 'function' && typeof EncodedVideoChunk === 'function') return 'WebCodecs';
+  if (typeof MediaSource === 'function' && typeof MediaSource.isTypeSupported === 'function' &&
+      typeof document !== 'undefined' && typeof URL.createObjectURL === 'function' &&
+      ['42E01E', '4D401F', '640028'].some(profile => MediaSource.isTypeSupported(avcMime(profile)))) return 'MediaSource';
+  return null;
+}
+
+export const unsupportedVideo = () => globalThis.isSecureContext === false
+  ? '当前 HTTP 页面无法使用 WebCodecs，浏览器也不支持 H.264 兼容播放。请改用 HTTPS，或在运行宿主的电脑上用 localhost 打开'
+  : '当前浏览器不支持 H.264 投屏，请使用支持视频解码的新版 Chrome 或 Edge';
+
 // Java 每次 onData 输出一个长度为大端 u32 的 Annex B 数据包，宿主以 8 KiB 为上限分片。
 export function packetReader(consume: (bytes: Uint8Array) => void) {
   const header = new Uint8Array(4);
@@ -39,19 +54,21 @@ function units(data: Uint8Array) {
   });
 }
 
-export function videoSink(draw: (frame: VideoFrame) => void, fail: (error: Error) => void) {
-  if (typeof VideoDecoder === 'undefined' || typeof EncodedVideoChunk === 'undefined')
-    throw new Error('当前浏览器不支持 WebCodecs，请使用新版 Chrome 或 Edge 的本地或 HTTPS 页面');
+export function videoSink(draw: (frame: ScreenVideoFrame) => void, fail: (error: Error) => void) {
+  const mode = decoderMode();
+  if (!mode) throw new Error(unsupportedVideo());
   let sps: Uint8Array | undefined, pps: Uint8Array | undefined;
-  let needKey = true, timestamp = 0;
-  const decoder = new VideoDecoder({
+  let needKey = true, timestamp = 0, closed = false;
+  let player: ReturnType<typeof mediaSourcePlayer> | undefined;
+  const decoder = mode === 'WebCodecs' ? new VideoDecoder({
     output(frame) {
       try { draw(frame); } catch { fail(new Error('投屏画面绘制失败')); }
       finally { frame.close(); }
     },
     error: () => fail(new Error('H.264 解码失败，请检查浏览器视频解码支持')),
-  });
+  }) : null;
   const push = packetReader(data => {
+    if (closed) return;
     let key = false, video = false;
     const slices: Uint8Array[] = [];
     for (const unit of units(data)) {
@@ -68,13 +85,19 @@ export function videoSink(draw: (frame: VideoFrame) => void, fail: (error: Error
       }
     }
     if (!video || !sps || !pps) return;
-    if (decoder.decodeQueueSize > 8) { decoder.reset(); needKey = true; }
+    if (decoder && decoder.decodeQueueSize > 8) { decoder.reset(); needKey = true; }
+    if (player?.busy()) { player.close(); player = undefined; needKey = true; }
     if (needKey) {
       if (!key) return;
       const profile = Array.from(sps.subarray(1, 4), b => b.toString(16).padStart(2, '0')).join('');
-      decoder.configure({ codec: 'avc1.' + profile, optimizeForLatency: true });
+      if (decoder) decoder.configure({ codec: 'avc1.' + profile, optimizeForLatency: true });
+      else {
+        player?.close();
+        player = mediaSourcePlayer(profile, sps, pps, draw, fail);
+      }
       needKey = false;
     }
+    if (!decoder) { player?.append(key, slices); return; }
     if (key) slices.unshift(sps, pps);
     const bytes = new Uint8Array(slices.reduce((total, unit) => total + unit.length + 4, 0));
     let at = 0;
@@ -82,5 +105,9 @@ export function videoSink(draw: (frame: VideoFrame) => void, fail: (error: Error
     timestamp = Math.max(timestamp + 1, Math.round(performance.now() * 1000));
     decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp, data: bytes }));
   });
-  return { push, close() { if (decoder.state !== 'closed') decoder.close(); } };
+  return { push, close() {
+    closed = true;
+    player?.close();
+    if (decoder && decoder.state !== 'closed') decoder.close();
+  } };
 }

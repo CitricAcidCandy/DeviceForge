@@ -1,5 +1,5 @@
 import type { DeviceRef, HostContext } from '@deviceforge/plugin-sdk';
-import { sameDevice } from '@deviceforge/devices/model';
+import { sameDevice, type ScreenVideoFrame } from '@deviceforge/devices/model';
 import { isRecord } from '@deviceforge/business-kit/api';
 import { harmonyTarget } from './control.ts';
 import { videoSink } from './video.ts';
@@ -26,7 +26,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export async function mirror(context: HostContext, reference: DeviceRef, draw: (frame: VideoFrame) => void, stop: AbortSignal, debug?: HarmonyDebug) {
+export async function mirror(context: HostContext, reference: DeviceRef, draw: (frame: ScreenVideoFrame) => void, stop: AbortSignal, debug?: HarmonyDebug) {
   const report = debug?.(reference);
   const start = performance.now();
   let received = false;
@@ -54,7 +54,7 @@ export async function mirror(context: HostContext, reference: DeviceRef, draw: (
   }
 }
 
-async function stream(context: HostContext, reference: DeviceRef, draw: (frame: VideoFrame) => void, stop: AbortSignal, debug?: HarmonyDebug) {
+async function stream(context: HostContext, reference: DeviceRef, draw: (frame: ScreenVideoFrame) => void, stop: AbortSignal, debug?: HarmonyDebug) {
   const { transport, devices, onCleanup } = context;
   if (!transport || !devices || !onCleanup) throw new Error('当前宿主缺少投屏会话能力');
   const cancel = new AbortController();

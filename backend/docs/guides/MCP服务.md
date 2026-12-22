@@ -5,6 +5,61 @@
 
 默认使用无会话 JSON 响应，协议协商、请求解析和格式检查由 SDK 负责。测试覆盖 2026-07-28 协议工具请求。SDK 也支持旧协议初始化兼容，后续需增加具体客户端的互操作测试。
 
+## 两工具索引入口
+
+支持接入插件的新版宿主可启用 `/mcp?mode=index`。CLI 的前端端口和独立 MCP 端口共用绑定。客户端每次请求都要保留查询参数。首次试用只迁移一个客户端，避免同时注册三条入口。
+
+| 地址 | 常驻工具 | 适用情况 |
+| --- | --- | --- |
+| `/mcp` | 全部工具，按页返回 | 沿用已有工具名的脚本 |
+| `/mcp?mode=compact` | 5 个 | 已迁移的精简客户端 |
+| `/mcp?mode=index` | `deviceforge.search` 和 `deviceforge.execute` | 新 Agent 按需检索，需启用 index 绑定 |
+
+下列示例是 MCP `tools/call` 的 params。先按分类或关键词搜索，每页最多 10 条。翻页时保持筛选条件并传入 `cursor`，值取上一页的 `nextCursor`。精确 ID 默认返回单条 Schema。关键词搜索加 `includeSchema` 后，只有唯一命中才会携带 Schema。
+
+```jsonl
+{"name":"deviceforge.search","arguments":{"categories":true}}
+{"name":"deviceforge.search","arguments":{"query":"list_devices","includeSchema":true}}
+{"name":"deviceforge.search","arguments":{"id":"deviceforge.list_devices"}}
+{"name":"deviceforge.execute","arguments":{"id":"deviceforge.list_devices","arguments":{}}}
+```
+
+已知参数可直接执行。建议把检索结果的 `revision` 一并放进 execute 的外层 arguments。修订失效或插件卸载后重新检索。任务提交成功后用同一个 execute 调用 `deviceforge.get_job`，内层参数为 `{"id":"任务 ID"}`，确认终态。响应中断时先查任务或日志，避免重复提交。索引按修订缓存摘要，变更后下一次按需重读摘要快照，按 ID 单独取 Schema。业务工具的结果仍可能很长。
+
+## 安装和替换接入插件
+
+仅安装受信的本机程序。进程能读取它处理的请求与结果，独立进程没有文件或网络沙箱。宿主核验文件摘要、握手版本、入口类型和工具目录，保留鉴权、来源校验、调试连接判断与实际调度。第三方实现须遵守公开的 DeviceForge-SDK `docs/backend/ingress.md` 中 JSONL v1 及目标入口的工具契约。普通 MCP Server 需要相应适配。兼容入口核对完整工具各页与精简目录，索引入口检查两个工具的名称与关键入参。工具语义和错误兼容性仍需互操作测试。
+
+从 DeviceForge 仓库根目录运行以下 PowerShell 命令。示例信任当前本机构建，外部版本请改用可信渠道提供的预期 SHA-256。
+
+```powershell
+$env:CARGO_INCREMENTAL = '0'
+cargo build --locked --release -j 2 --manifest-path backend/plugins/mcp-adapters/Cargo.toml
+if ($LASTEXITCODE) { throw '接入插件构建失败' }
+$dir = Join-Path $PWD 'artifacts/ingress'
+foreach ($profile in 'compat','index') {
+    $exe = "backend/plugins/mcp-adapters/target/release/deviceforge-mcp-$profile.exe"
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash
+    node scripts/ingress-plugins.mjs install --dir $dir --profile $profile --file $exe --sha256 $hash --enable
+    if ($LASTEXITCODE) { throw "安装 $profile 失败" }
+}
+$env:DEVICEFORGE_INGRESS_CONFIG = Join-Path $dir 'bindings.json'
+```
+
+在同一环境启动包含此功能的宿主。首次设置环境变量需要启动新版宿主。之后替换程序时重复对应的 install 即可，不用重启工作台。试用包的启动脚本已设置路径，可在其所在目录使用 `--dir ./ingress`。
+
+| 管理命令（均追加 `--dir $dir`） | 效果 |
+| --- | --- |
+| `node scripts/ingress-plugins.mjs status` | 核对磁盘配置和文件摘要。再用目标入口的 tools/list 确认实际生效 |
+| `node scripts/ingress-plugins.mjs remove --profile index` | 仅停用索引，访问该入口返回 503 |
+| `node scripts/ingress-plugins.mjs remove --profile compat` | 完整与精简入口恢复内置实现 |
+| `node scripts/ingress-plugins.mjs disable` | 禁用所有 MCP 入口，保留工作台与业务数据 |
+| `node scripts/ingress-plugins.mjs rollback` | 交换当前配置与上一份配置。再次执行会切回来 |
+
+未设置环境变量时仍提供内置完整和精简模式。指定文件后首次请求加载，初始配置错误返回 503。启动后约每 600 毫秒检查一次。新配置校验失败时保留运行中的旧实例，重启前先回退或修正磁盘配置。成功切换后旧实例最多排空 30 秒。宿主不会自动重放业务调用。
+
+绑定可选 `allow` 字段，使用精确目标 ID 数组，例如 `"allow":["deviceforge.get_job"]`。省略时继承宿主权限，空数组不授权操作。该限制只作用于对应绑定，其他入口及 HTTP API 仍遵循自己的配置。此版本沿用宿主现有身份和操作策略，不提供独立的多用户隔离与审批中心。
+
 ## Agent 精简接入
 
 将客户端的服务地址设为 `http://127.0.0.1:7032/mcp?mode=compact`（直接连接 Rust 服务时默认端口为 `7031`）。所有请求须保留查询参数。重新连接后，`tools/list` 只返回下列 5 个工具，加载或卸载插件不会增加目录大小。

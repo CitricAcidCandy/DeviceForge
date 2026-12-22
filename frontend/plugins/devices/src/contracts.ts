@@ -44,10 +44,12 @@ export const canvasToolSchema: JsonValue = {
 /** 实时模式输入后由视频流更新画面，不再额外创建截图产物。 */
 export type FrameRequest = (signal: AbortSignal, streaming?: boolean) => Promise<Blob | null>;
 export type ScreenPoint = Pick<PointerEvent, 'clientX' | 'clientY' | 'timeStamp'>;
+/** 画布只需要可同步绘制的图像及显示尺寸。HTTP 页面可能没有 WebCodecs。 */
+export type ScreenVideoFrame = CanvasImageSource & { readonly displayWidth: number; readonly displayHeight: number };
 export interface DeviceScreenSource {
   readonly capture: FrameRequest;
-  /** draw 同步使用帧，适配插件在回调返回后关闭帧，signal 撤销时停止会话。 */
-  readonly stream?: (draw: (frame: VideoFrame) => void, signal: AbortSignal) => Promise<void>;
+  /** draw 同步使用帧，资源始终由适配插件持有，signal 撤销时停止会话。 */
+  readonly stream?: (draw: (frame: ScreenVideoFrame) => void, signal: AbortSignal) => Promise<void>;
   readonly keys?: Readonly<Record<string, FrameRequest>>;
   /** 一次提交一段文字到当前焦点，不附加设备回车。 */
   readonly focusedText?: (text: string) => FrameRequest;

@@ -1,0 +1,28 @@
+{
+  "manifest_version": 1,
+  "id": "extension_ui_demo",
+  "version": "0.1.0",
+  "name": "公开界面扩展示例",
+  "description": "只通过公开工作区和宿主扩展面新增页面、工作区视图、两个并发实例及设备画布工具。",
+  "market": {
+    "summary": "不依赖宿主源码的页面、多实例视图与设备画布工具",
+    "keywords": ["示例", "界面", "扩展面"],
+    "categories": ["ui", "function"],
+    "applies_to": ["deviceforge"],
+    "supports_mcp": "none",
+    "supports_agent": true,
+    "restart_policy": "plugin_reload",
+    "author": "DeviceForge",
+    "license": "MIT",
+    "visibility": "internal",
+    "details": {}
+  },
+  "components": [{
+    "kind": "browser",
+    "files": ["browser/index.js"],
+    "entrypoints": {"any": {"runtime": "browser", "path": "browser/index.js"}},
+    "plugin": {"api_version": 2}
+  }],
+  "requirements": [],
+  "dependencies": {"format_version": 1, "dependencies": []}
+}

@@ -10,6 +10,7 @@ import {
   type DeviceCanvasMode,
   type DeviceCanvasToolIcon,
 } from './canvas-tools-model.ts';
+import { useCanvasHostSurface } from './HostedCanvasTools.tsx';
 import { cn } from '../../../ui.tsx';
 
 export interface CanvasToolsProps {
@@ -291,6 +292,9 @@ export function useCanvasTools(props: CanvasToolsProps) {
   }, [menuOpen]);
 
   const { slots, panelStyle } = useCanvasLayout(stage, openView !== null && active);
+  const hostedSurface = useCanvasHostSurface({
+    context, controller, items, canvasId, reference, active, mode, streaming, input, control, stage, signal,
+  });
 
   const activateItem = useCallback((item: CanvasToolItem, trigger?: HTMLButtonElement | null) => {
     setMenuOpen(false);
@@ -470,5 +474,9 @@ export function useCanvasTools(props: CanvasToolsProps) {
     </section>
   ) : null;
 
-  return { buttons, panel, closePanel, openContributionId: openView?.contributionId ?? null };
+  return {
+    buttons: hostedSurface.available ? hostedSurface.element : buttons,
+    panel: hostedSurface.available ? null : panel,
+    closePanel, openContributionId: openView?.contributionId ?? null,
+  };
 }

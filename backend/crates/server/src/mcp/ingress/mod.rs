@@ -305,8 +305,11 @@ impl Gateway {
                     t.description.as_deref().unwrap_or_default().to_owned(),
                 )
             }));
-            let tools:Vec<_>=titles.into_iter().filter(|(name,_)|binding.allows(name))
-                .map(|(name,description)|json!({"name":name,"description":description,"inputSchema":{}})).collect();
+            let tools: Vec<_> = titles.into_iter()
+                .filter(|(name, _)| binding.allows(name))
+                .map(|(name, description)| {
+                    json!({"name":name, "description":description, "inputSchema":{}})
+                }).collect();
             return Ok(json!({"revision":revision,"tools":tools}));
         }
         if op == "catalog" {
@@ -339,10 +342,22 @@ impl Gateway {
                     ))
                 }),
             "invoke" => {
-                let expected = grant.take().ok_or_else(denied)?;
-                if expected.name != name || expected.arguments != args["arguments"] {
+                let expected =
+                    Grant::consume(grant, name, &args["arguments"]).ok_or_else(denied)?;
+                // 旧进程只可排空已提交的工作，权限变更后不能延迟提交新的调用。
+                let active = self.active.read().await;
+                let current = if mode(parts.uri.query()) == Ok("index") {
+                    &active.index
+                } else {
+                    &active.compat
+                };
+                if !current
+                    .as_ref()
+                    .is_some_and(|p| std::ptr::eq(&p.binding, binding))
+                {
                     return Err(denied());
                 }
+                drop(active);
                 let revision = self.revision();
                 if args["revision"].as_u64() != Some(revision)
                     || expected.revision.is_some_and(|r| r != revision)
@@ -370,12 +385,21 @@ struct Grant {
     revision: Option<u64>,
 }
 impl Grant {
+    fn consume(grant: &mut Option<Self>, name: &str, arguments: &Value) -> Option<Self> {
+        grant
+            .take()
+            .filter(|g| g.name == name && g.arguments == *arguments)
+    }
+
     fn from_body(body: &str, parts: &Parts) -> Option<Self> {
         if parts.method != "POST" {
             return None;
         }
         let value: Value = serde_json::from_str(body).ok()?;
-        if value["method"] != "tools/call" || value["jsonrpc"] != "2.0" {
+        if value["method"] != "tools/call"
+            || value["jsonrpc"] != "2.0"
+            || !(value["id"].is_string() || value["id"].is_number())
+        {
             return None;
         }
         let params = &value["params"];
@@ -388,7 +412,10 @@ impl Grant {
             ("index", "deviceforge.execute") => (
                 args["id"].as_str()?,
                 args.get("arguments")?.clone(),
-                args["revision"].as_u64(),
+                match args.get("revision") {
+                    Some(r) => Some(r.as_u64()?),
+                    None => None,
+                },
             ),
             ("index", _) => return None,
             ("compact", "deviceforge.call_tool") => {
@@ -522,5 +549,46 @@ pub(crate) async fn route(
         Ok(Ok(response)) => response,
         Ok(Err(_)) => unavailable(),
         Err(_) => StatusCode::GATEWAY_TIMEOUT.into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn original_call_authorizes_only_one_matching_invocation() {
+        let parts = Request::builder()
+            .method("POST")
+            .uri("/mcp?mode=index")
+            .body(())
+            .unwrap()
+            .into_parts()
+            .0;
+        let mut body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+            "name":"deviceforge.execute","arguments":{"id":"example.read","arguments":{"item":1},"revision":5}
+        }});
+        let args = json!({"item":1});
+        let mut grant = Grant::from_body(&body.to_string(), &parts);
+        assert_eq!(
+            Grant::consume(&mut grant, "example.read", &args)
+                .unwrap()
+                .revision,
+            Some(5)
+        );
+        assert!(Grant::consume(&mut grant, "example.read", &args).is_none());
+        for (name, input) in [
+            ("example.write", args.clone()),
+            ("example.read", json!({"item":2})),
+        ] {
+            let mut grant = Grant::from_body(&body.to_string(), &parts);
+            assert!(Grant::consume(&mut grant, name, &input).is_none());
+            assert!(grant.is_none());
+        }
+        body["params"]["name"] = json!("deviceforge.search");
+        assert!(Grant::from_body(&body.to_string(), &parts).is_none());
+        body["params"]["name"] = json!("deviceforge.execute");
+        body["id"] = Value::Null;
+        assert!(Grant::from_body(&body.to_string(), &parts).is_none());
     }
 }

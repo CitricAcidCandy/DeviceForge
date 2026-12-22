@@ -2,6 +2,7 @@ import type { DeviceSnapshot, HostContext } from '@deviceforge/plugin-sdk';
 import { sameDevice } from '@deviceforge/devices/model';
 import { hasMirrorStatus } from './status.ts';
 import { harmonyTarget } from './control.ts';
+import { decoderMode } from './video.ts';
 
 // 仅记录状态和时延。不会向调试器传递设备标识、应用名、画面或工具路径。
 export function attachHarmonyDebug(context: HostContext) {
@@ -12,7 +13,7 @@ export function attachHarmonyDebug(context: HostContext) {
     dependencies: '投屏依赖', stream: '实时投屏', firstFrame: '首帧耗时', capture: '截图与输入',
   };
   const state = { connection: '未选择', control: '未选择', capabilities: '未知',
-    decoder: typeof VideoDecoder === 'function' && typeof EncodedVideoChunk === 'function' ? '可用' : '不可用',
+    decoder: decoderMode() ?? '不可用',
     dependencies: '未检查', stream: '未启动', firstFrame: '未收到', capture: '未执行' };
   type Patch = Partial<typeof state>;
   let revision = 0;

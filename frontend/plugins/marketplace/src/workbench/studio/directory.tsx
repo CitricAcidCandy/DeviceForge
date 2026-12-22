@@ -1,6 +1,6 @@
 import { windowsInstaller } from '../distribution.ts';
 import { useState, type RefObject } from 'react';
-import { ArrowUpCircle, ChevronRight, CircleAlert } from 'lucide-react';
+import { ArrowRight, ArrowUpCircle, ArrowUpRight, Check, ChevronRight, CircleAlert } from 'lucide-react';
 import type { MarketplaceEntry } from '../../model/index.ts';
 import type { useMarketplace } from '../use-marketplace.ts';
 import { dependencyTarget } from '../components/PluginDependencies/target.ts';
@@ -9,7 +9,8 @@ import { entryConfigurationTargets, installBlock, restartLabels } from '../prese
 import { catalogueCategories, componentLabel, installedIdentity, type InstalledCatalogueEntry, type StudioRowState, type StudioStateInput } from './installed-catalogue.ts';
 import { platformName } from './identity.ts';
 import { StudioToggle } from './toggle.tsx';
-import { StudioPreview } from './preview.tsx';
+import { StudioStack, StudioPreview, StudioStripes } from './preview.tsx';
+import { studioSegment } from './theme.ts';
 
 export interface DirectoryActions {
   onOpen(entry: MarketplaceEntry, action: 'detail' | 'preview' | 'manage' | 'install', button: HTMLButtonElement): void;
@@ -17,13 +18,51 @@ export interface DirectoryActions {
   onConfigure?: ((entry: MarketplaceEntry) => void) | undefined;
 }
 
-function Cover({ entry }: { entry: MarketplaceEntry }) {
-  return <header className="border-b pb-4">
-    <p className="mb-2 text-xs text-studio-legend">{[componentLabel(entry), entry.author].filter(Boolean).join(' · ')}</p>
-    <h2 className="text-xl leading-tight font-semibold tracking-tight">{entry.name}</h2>
-    <p className="mt-1 select-text font-mono text-xs text-studio-legend">{entry.id}</p>
+function Cover({ entry, label, attention }: { entry: MarketplaceEntry; label: string; attention: boolean }) {
+  return <header className="pb-4">
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-studio-legend">
+      <p className="flex min-w-0 items-center gap-2"><StudioStripes />{[componentLabel(entry), entry.author].filter(Boolean).join(' · ')}</p>
+      {label && <span className={attention ? 'inline-flex items-center gap-1 font-semibold text-[color-mix(in_srgb,var(--warning)_60%,var(--foreground))]' : 'font-medium'}>
+        {attention && <CircleAlert aria-hidden className="size-3.5" />}{label}
+      </span>}
+    </div>
+    <div className="mt-3 flex min-h-24 items-center justify-between overflow-hidden bg-studio-black text-studio-white">
+      <div className="min-w-0 flex-1 py-3 pl-5 @max-[285px]/summary:pl-3">
+        <span aria-hidden className="mb-2 block h-1 w-7 -skew-x-[26deg] bg-studio-lime" />
+        <h2 className="text-[27px] leading-tight font-bold tracking-tight text-balance @max-[285px]/summary:text-xl">{entry.name}</h2>
+        <p title={entry.id} className="mt-1 truncate select-text font-mono text-xs text-studio-muted">{entry.id}</p>
+      </div>
+      <StudioStack entry={entry} />
+    </div>
     {(entry.summary || entry.description) && <p className="mt-3 line-clamp-4 text-sm leading-6">{entry.summary || entry.description}</p>}
   </header>;
+}
+
+function RowStatus({ label, attention, update }: Pick<StudioRowState, 'label' | 'attention' | 'update'>) {
+  const pill = 'inline-flex min-h-[22px] items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap';
+  const tone = attention ? 'bg-[#FFF0D5] text-[#894900]' : label === '已启用'
+    ? 'bg-[#E4F3F0] text-[#226158]' : 'bg-studio-action-soft text-studio-legend';
+  return <>
+    {label && (attention || !update) && <span className={pill + ' ' + tone}>{label}</span>}
+    {update && <span className={pill + ' bg-[#EAE7FF] text-[#514294]'}><ArrowUpCircle aria-hidden className="size-3.5" />可更新</span>}
+  </>;
+}
+
+function VersionSummary({ local, market, update }: { local: string | undefined; market: string; update: boolean }) {
+  const compare = !!local && local !== market;
+  const longVersion = Math.max(local?.length ?? 0, market.length) > 9;
+  const numberClass = 'mt-1 select-text font-mono font-semibold tracking-tight ' + (longVersion ? 'text-base' : 'text-[22px] leading-7 @max-[285px]/summary:text-lg');
+  return <div className={`flex justify-between gap-3 border-y border-t-2 border-t-studio-black py-3.5 text-xs text-studio-legend ${longVersion ? 'flex-col' : 'items-center'}`}>
+    {compare && <>
+      <dl className="min-w-0 flex-1"><dt>已安装</dt><dd className={numberClass}>{local}</dd></dl>
+      {!longVersion && (update ? <ArrowRight aria-hidden className="size-5 shrink-0 text-studio-black" /> : <span aria-hidden className="h-9 border-l" />)}
+    </>}
+    <dl className="min-w-0 flex-1">
+      <dt className="flex flex-wrap items-center justify-between gap-1">市场版本{update && <strong className="text-studio-black">可更新</strong>}</dt>
+      <dd className={numberClass + ' text-studio-black'}>{market}</dd>
+    </dl>
+    {local === market && <span className="inline-flex shrink-0 items-center gap-1 font-medium"><Check aria-hidden className="size-4" />版本一致</span>}
+  </div>;
 }
 
 export function Directory({ viewport, market, discover, installedPage, stateFor, onOpen, onDependencies, onConfigure }: DirectoryActions & {
@@ -33,7 +72,15 @@ export function Directory({ viewport, market, discover, installedPage, stateFor,
 }) {
   const [selection, setSelection] = useState('');
   const local = new Map(market.installedEntries.map(item => [installedIdentity(item.entry), item.installed]));
-  const rows = (discover ? market.catalog.entries : installedPage.map(item => item.entry)).map(entry => {
+  const entries = discover ? market.catalog.entries : installedPage.map(item => item.entry);
+  const names = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { name } of entries) {
+    if (names.has(name)) duplicates.add(name);
+    names.add(name);
+  }
+  const search = market.query.q?.trim().toLowerCase();
+  const rows = entries.map(entry => {
     const identity = installedIdentity(entry);
     const key = discover ? `${entry.source}:${identity}:${entry.version}` : identity;
     const installation = isReleaseEntry(entry) ? market.installations.find(item => item.id === entry.id) : undefined;
@@ -61,32 +108,32 @@ export function Directory({ viewport, market, discover, installedPage, stateFor,
       onCheck={() => market.checkEnabledState(identity)} />;
     const update = market.directoryKnown && state.update;
     const categories = catalogueCategories(entry);
-    const subtitle = discover ? entry.summary || entry.id : entry.id;
+    const subtitle = duplicates.has(entry.name) || (search && entry.id.toLowerCase().includes(search)) ? entry.id : '';
     return { entry, key, installed, toggle, label, issue, cleanup, attention: state.attention, install, update, blocked, subtitle, categories };
   });
   const current = rows.find(row => row.key === selection) ?? rows[0];
   if (!current) return null;
   const { entry, installed, issue, install, blocked } = current;
-  const marketVersion = discover || entry.source && !entry.details['bundled'] ? entry.version : null;
   const columns = 'grid-cols-[32px_minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1.25fr)_minmax(108px,1fr)_184px]';
   const table = '@min-[820px]/results:grid @min-[820px]/results:gap-4 ' + columns;
   return <div className={`mx-auto grid min-h-0 w-full max-w-[1504px] flex-1 gap-6 px-8 text-studio-black @max-[940px]/studio:gap-4 @max-[800px]/studio:px-5 ${discover ? 'grid-cols-[minmax(0,1fr)_minmax(272px,32%)] @max-[780px]/studio:grid-cols-1' : 'grid-cols-1'}`}>
     <div ref={viewport} data-marketplace-scroll className="@container/results min-h-0 overflow-y-auto overscroll-contain border-t [scrollbar-width:thin]">
       <div data-marketplace-catalogue data-catalogue-layout={discover ? 'discover' : 'installed'}>
         {!discover && <div aria-hidden className={`sticky top-0 z-10 hidden h-10 items-center border-b bg-background px-3 text-xs text-studio-legend ${table}`}>
-          <span /><span>插件</span><span>分类</span><span>版本</span><span>状态</span>
+          <span className="h-2 bg-[repeating-linear-gradient(90deg,currentColor_0_1px,transparent_1px_5px)] opacity-50" /><span>插件</span><span>分类</span><span>版本</span><span>状态</span>
           <div className="grid grid-cols-[88px_84px] gap-3 text-center"><span>启用</span><span>操作</span></div>
         </div>}
-        {rows.map(row => <article key={row.key} data-studio-card data-current={discover && row === current}
+        {rows.map(row => <article key={row.key} data-studio-card data-entry-key={discover ? `${row.entry.source}:${row.entry.id}:${row.entry.version}` : row.key} data-current={discover && row === current}
           className={`relative flex min-h-[62px] items-center gap-3 border-b px-3 py-2 transition-colors hover:bg-studio-action-soft data-[current=true]:bg-studio-selected motion-reduce:transition-none @max-[540px]/results:flex-wrap @max-[540px]/results:gap-2 @max-[540px]/results:px-2 ${discover ? 'border-l-[3px] border-l-transparent data-[current=true]:border-l-studio-black' : table}`}>
           {discover && <button type="button" aria-pressed={row === current} aria-label={`选择 ${row.entry.name}`}
             className="absolute inset-0 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[780px]/studio:hidden"
             onClick={() => setSelection(row.key)} />}
-          <StudioPreview entry={row.entry} compact className="size-8 rounded-md bg-transparent text-studio-black" onOpen={button => onOpen(row.entry, 'preview', button)} />
+          <StudioPreview entry={row.entry} compact selected={discover && row === current} onOpen={button => onOpen(row.entry, 'preview', button)} />
           <div className="pointer-events-none relative min-w-0 flex-1 @max-[540px]/results:basis-[calc(100%-56px)]">
-            <button type="button" data-resource-title aria-label={`查看 ${row.entry.name} 详情`} onClick={event => onOpen(row.entry, 'detail', event.currentTarget)}
+            <button type="button" data-resource-title title={row.entry.id} aria-label={`查看 ${row.entry.name} 详情`} onClick={event => onOpen(row.entry, 'detail', event.currentTarget)}
               className="pointer-events-auto block max-w-full truncate text-left text-[15px] font-semibold hover:underline focus-visible:outline-ring">{row.entry.name}</button>
-            <p className={`mt-0.5 truncate text-xs text-studio-legend ${discover ? '' : '@max-[820px]/results:hidden'}`}>{row.subtitle}</p>
+            {row.subtitle && <p className="mt-0.5 truncate font-mono text-xs text-studio-legend">{row.subtitle}</p>}
+            {discover && !row.subtitle && row.entry.summary && <p className="mt-0.5 truncate text-xs text-studio-legend @min-[780px]/studio:hidden">{row.entry.summary}</p>}
             {!discover && <p className="mt-0.5 truncate text-xs text-studio-legend @min-[820px]/results:hidden">
               {row.installed?.version}{row.update && ` → ${row.entry.version}`} · {row.categories.join(' / ')}
             </p>}
@@ -95,49 +142,46 @@ export function Directory({ viewport, market, discover, installedPage, stateFor,
           </div>
           {!discover && <>
             <span className="hidden truncate text-[13px] text-studio-legend @min-[820px]/results:block" title={row.categories.join(' / ')}>{row.categories.join(' / ')}</span>
-            <span className="hidden text-[13px] tabular-nums text-studio-legend [overflow-wrap:anywhere] @min-[820px]/results:block">{row.installed?.version}{row.update && <span className="font-medium text-studio-black"> → {row.entry.version}</span>}</span>
+            <span className="hidden font-mono text-xs tabular-nums text-studio-legend [overflow-wrap:anywhere] @min-[820px]/results:block">{row.installed?.version}{row.update && <span className="font-medium text-studio-black"> → {row.entry.version}</span>}</span>
           </>}
-          <div className={`pointer-events-none relative flex shrink-0 flex-col gap-0.5 text-[13px] ${discover ? 'items-end' : 'items-start'}`}>
-            {(row.attention || !row.update) && <span className={row.attention ? 'inline-flex items-center gap-1 font-medium text-[color-mix(in_srgb,var(--warning)_60%,var(--foreground))]' : 'text-studio-legend'}>
-              {row.attention && <CircleAlert aria-hidden className="size-3.5" />}{row.label}
-            </span>}
-            {row.update && <span className="inline-flex items-center gap-1 font-medium text-studio-black"><ArrowUpCircle aria-hidden className="size-3.5" />可更新</span>}
+          <div className={`pointer-events-none relative flex shrink-0 flex-col gap-1 ${discover ? 'items-end' : 'items-start'}`}>
+            <RowStatus label={row.label} attention={row.attention} update={row.update} />
           </div>
           <div data-marketplace-card-actions aria-label={`${row.entry.name} 操作`} className={`relative flex shrink-0 items-center justify-end gap-3 text-[13px] font-medium @max-[540px]/results:ml-auto [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-ring ${discover ? '' : '@min-[820px]/results:grid @min-[820px]/results:grid-cols-[88px_84px]'}`}>
             {!discover && <div className="flex justify-center">{row.toggle || <span className="text-studio-legend">—</span>}</div>}
             {row.issue ? <button type="button" aria-label={`${row.issue.title} · ${row.entry.name}`} className="min-h-8 min-w-16 rounded-md bg-studio-action-soft px-2 hover:bg-studio-selected" disabled={market.action.pending} onClick={() => { setSelection(row.key); row.issue?.open(); }}>{row.issue.title}</button>
-              : row.install ? <button type="button" key="install" className="min-h-8 min-w-16 rounded-md bg-studio-black px-3 text-studio-white disabled:opacity-50" title={row.blocked ?? undefined}
+              : row.install ? <button type="button" key="install" data-entry-action="install" className="min-h-8 min-w-16 rounded-md bg-studio-black px-3 text-studio-white disabled:opacity-50" title={row.blocked ?? undefined}
                 aria-label={row.installed ? `更新 ${row.entry.name} 至 v${row.entry.version}` : undefined}
                 disabled={!!row.blocked || market.action.pending || !market.directoryKnown} onClick={event => onOpen(row.entry, 'install', event.currentTarget)}>{row.installed ? '更新' : '安装'}</button>
-              : <button type="button" key="manage" className="inline-flex min-h-8 min-w-16 items-center justify-center gap-1 rounded-md hover:bg-background" aria-label={row.installed ? `管理 ${row.entry.name}` : `${row.entry.name} 详情入口`} onClick={event => onOpen(row.entry, row.installed ? 'manage' : 'detail', event.currentTarget)}>{row.installed ? '管理' : '详情'}<ChevronRight className="size-3.5" aria-hidden /></button>}
+              : <button type="button" key="manage" data-entry-action="manage" className="inline-flex min-h-8 min-w-16 items-center justify-center gap-1 rounded-md hover:bg-background" aria-label={row.installed ? `管理 ${row.entry.name}` : `${row.entry.name} 详情入口`} onClick={event => onOpen(row.entry, row.installed ? 'manage' : 'detail', event.currentTarget)}>{row.installed ? '管理' : '详情'}<ChevronRight className="size-3.5" aria-hidden /></button>}
           </div>
         </article>)}
       </div>
     </div>
-    {discover && <aside key={current.key} aria-label="当前资源" className="min-w-0 overflow-y-auto border-l pl-5 pt-2 [overflow-wrap:anywhere] [scrollbar-width:thin] @max-[780px]/studio:hidden">
-      <Cover entry={entry} />
-      <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2.5 py-4 text-[13px] [&_dd]:text-right [&_dd]:font-medium [&_dt]:text-studio-legend">
-        {current.label && <><dt>当前状态</dt><dd className={current.attention ? 'text-warning' : ''}>{current.label}</dd></>}
-        {installed && <><dt>已安装</dt><dd className="font-mono">v{installed.version}</dd></>}
-        {marketVersion && <><dt>市场版本</dt><dd className={current.update ? 'text-studio-black' : ''}>{current.update && '可更新 · '}<span className="font-mono">v{marketVersion}</span></dd></>}
-        <dt>用途分类</dt><dd>{catalogueCategories(entry).join(' / ')}</dd>
-        <dt>来源</dt><dd>{entry.sourceName || entry.source}</dd>
-        {!!entry.platforms.length && <><dt>运行环境</dt><dd>{[...entry.platforms.map(platformName), ...entry.architectures].join(' · ')}</dd></>}
-        <dt>应用方式</dt><dd>{restartLabels[entry.restart_policy]}</dd>
-      </dl>
-      {installed && dependencyTarget(entry) && !issue && entry.details['bundled'] !== true && <button type="button" disabled={market.action.pending} onClick={() => onDependencies(entry)} className="mb-3 text-sm font-semibold underline-offset-4 hover:underline">管理依赖 →</button>}
-      {current.cleanup && <p className="mb-2 text-sm text-warning">{current.cleanup}</p>}
-      {install && blocked && <p className="mb-2 text-sm">{blocked}</p>}
-      {windowsInstaller(entry) && <div className="mb-3 border-t pt-3 text-sm">
-        <button type="button" className="font-semibold hover:underline" onClick={() => market.installer(entry)}>下载 Windows 安装器 ↓</button>
-        <p className="mt-1 text-xs leading-5 text-studio-legend">需 Node.js 22.18+。停止旧服务后双击 .cmd，在同目录安装并启动。保留原配置和插件数据。</p>
-      </div>}
-      <div className="sticky bottom-0 flex gap-2 border-t bg-card py-3 [&_button]:min-h-9 [&_button]:rounded-md [&_button]:px-3">
-        <button type="button" className="flex-1 bg-studio-black font-semibold text-studio-white disabled:opacity-50" disabled={market.action.pending || (!issue && install && (!!blocked || !market.directoryKnown)) || (entry.kind !== 'plugin' && !entry.resource_id)}
+    {discover && <aside key={current.key} aria-label="当前资源" className="@container/summary flex min-h-0 min-w-0 flex-col border-l pl-5 [overflow-wrap:anywhere] @max-[780px]/studio:hidden">
+      <div className="min-h-0 overflow-y-auto overscroll-contain pt-3 [scrollbar-width:thin] @max-[285px]/summary:pr-1">
+        <Cover entry={entry} label={current.label} attention={current.attention} />
+        <VersionSummary local={market.directoryKnown ? installed?.version : undefined} market={entry.version} update={current.update} />
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-3 py-4 text-[13px] @max-[285px]/summary:gap-x-2 @max-[285px]/summary:text-xs [&_dd]:text-right [&_dd]:font-medium [&_dt]:text-studio-legend">
+          <dt>用途分类</dt><dd>{current.categories.join(' / ')}</dd>
+          {(entry.platforms.length > 0 || entry.architectures.length > 0) && <><dt>运行环境</dt><dd>{[...entry.platforms.map(platformName), ...entry.architectures].join(' · ')}</dd></>}
+          <dt>应用方式</dt><dd>{restartLabels[entry.restart_policy]}</dd>
+          {(entry.sourceName || entry.source) && <><dt>来源</dt><dd className="select-text">{entry.sourceName || entry.source}</dd></>}
+        </dl>
+        {installed && dependencyTarget(entry) && !issue && entry.details['bundled'] !== true && <button type="button" disabled={market.action.pending} onClick={() => onDependencies(entry)} className="mb-1 inline-flex min-h-8 items-center gap-1.5 text-[13px] font-semibold underline-offset-4 hover:underline">管理依赖<ArrowRight aria-hidden className="size-4" /></button>}
+        {current.cleanup && <p className="mb-2 text-sm text-warning">{current.cleanup}</p>}
+        {install && blocked && <p className="mb-2 text-sm">{blocked}</p>}
+        {windowsInstaller(entry) && <div className="mb-3 border-t pt-3 text-sm">
+          <button type="button" className="font-semibold hover:underline" onClick={() => market.installer(entry)}>下载 Windows 安装器 ↓</button>
+          <p className="mt-1 text-xs leading-5 text-studio-legend">需 Node.js 22.18+。停止旧服务后双击 .cmd，在同目录安装并启动。保留原配置和插件数据。</p>
+        </div>}
+      </div>
+      <div className="flex shrink-0 py-3 text-sm font-semibold [&_button]:min-h-10 [&_button]:transition-colors">
+        <button type="button" className={`${studioSegment} min-w-0 flex-1 bg-studio-black py-2 pr-5 pl-3 text-studio-white enabled:hover:bg-studio-black/90 disabled:opacity-50`} disabled={market.action.pending || (!issue && install && (!!blocked || !market.directoryKnown)) || (entry.kind !== 'plugin' && !entry.resource_id)}
           onClick={event => issue ? issue.open() : entry.kind !== 'plugin' ? market.download(entry) : onOpen(entry, install ? 'install' : 'manage', event.currentTarget)}>
           {issue ? issue.title : entry.kind !== 'plugin' ? windowsInstaller(entry) ? '下载原始包' : '下载' : install ? `${installed ? '更新至' : '安装'} ${entry.version}` : '管理插件'}
         </button>
-        <button type="button" className="bg-studio-action-soft" aria-label={`展开 ${entry.name} 详情`} onClick={event => onOpen(entry, 'detail', event.currentTarget)}>详情 →</button>
+        <button type="button" className={`${studioSegment} inline-flex min-w-24 shrink-0 items-center justify-center gap-1.5 bg-studio-action-soft pr-3 pl-5 hover:bg-studio-selected`} aria-label={`展开 ${entry.name} 详情`} onClick={event => onOpen(entry, 'detail', event.currentTarget)}>详情<ArrowUpRight aria-hidden className="size-4" /></button>
       </div>
     </aside>}
   </div>;

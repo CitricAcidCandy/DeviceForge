@@ -8,7 +8,7 @@ import { categoryLabels, mcpLabels, restartLabels } from '../presentation.ts';
 import { isReleaseEntry } from '../installations.ts';
 import { StudioEntrance } from './opening.tsx';
 import { Directory, type DirectoryActions } from './directory.tsx';
-import { studioTheme } from './theme.ts';
+import { studioSegment, studioTheme } from './theme.ts';
 import { StudioCoverTransition } from './cover-transition.tsx';
 import { studioContentWidth, studioScrollContent, studioScrollViewport } from './scroll.ts';
 import {
@@ -42,7 +42,7 @@ function CatalogueSelect({ label, value, onChange, options, allLabel }: {
 }) {
   const { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } = hostUi();
   return <Select value={value || '__all__'} onValueChange={(next) => onChange(next === '__all__' ? '' : next)}>
-    <SelectTrigger aria-label={label} className="h-8 min-w-22 rounded-md border-transparent bg-studio-action-soft px-2 text-[13px] shadow-none"><SelectValue /></SelectTrigger>
+    <SelectTrigger aria-label={label} className="h-8 min-w-22 rounded-md border-transparent bg-transparent hover:bg-studio-action-soft px-2 text-[13px] shadow-none"><SelectValue /></SelectTrigger>
     <SelectContent position="popper" align="start">
       {allLabel && <SelectItem value="__all__">{allLabel}</SelectItem>}
       {options.map(([option, text]) => <SelectItem key={option} value={option}>{text}</SelectItem>)}
@@ -152,16 +152,20 @@ export function MarketplaceStudio({ market, visible = true, tab, onTabChange, on
     { label: '缺少必要依赖', active: !discover && dependencies, amount: dependencyCount, set: setDependencies },
   ];
   const placeholder = kind === 'plugin' ? '搜索插件名称、ID 或关键词' : kind ? `搜索${kinds.find(item => item.value === kind)?.label}…` : '搜索市场名称、ID 或关键词';
-  const tabClass = 'h-7 flex-none rounded-md border-0 px-3 py-1 text-[13px] @max-[640px]:min-h-7 @max-[640px]:flex-none data-[state=active]:bg-card data-[state=active]:shadow-none';
+  const tabClass = [
+    'group/scope h-8 flex-none gap-2 rounded-none border-0 p-0 text-[13px] font-semibold text-studio-black transition-colors @max-[640px]:min-h-8 @max-[640px]:flex-none',
+    'bg-studio-action-soft hover:bg-studio-selected data-[state=active]:bg-studio-black data-[state=active]:text-studio-white',
+    'first:w-[74px] first:pr-2 last:min-w-[101px] last:pr-3 last:pl-[18px]', studioSegment,
+  ].join(' ');
   useLayoutEffect(() => { if (viewport.current) viewport.current.scrollTop = 0; }, [discover, criteria, installedPage, market.catalog.offset]);
   return <StudioCoverTransition active={visible} inspecting={Boolean(inspection)}><div className={`${studioTheme} @container/studio flex min-h-0 min-w-0 flex-1 flex-col`} data-marketplace-studio>
     <Tabs value={tab} onValueChange={value => value === 'installed' ? openInstalled() : onTabChange('discover')} data-marketplace-directory hidden={Boolean(inspection)} aria-hidden={Boolean(inspection)} inert={Boolean(inspection)} className={`${inspection ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-1 flex-col gap-0 pt-4 pb-3`}>
       <div data-marketplace-controls className={`${studioContentWidth} max-h-[52%] shrink-0 overflow-y-auto`}>
-        <div className="flex min-w-0 flex-wrap items-center gap-2 border-b pb-2">
-          <nav aria-label="市场导航" className="flex flex-wrap items-center gap-4 pr-3 @max-[400px]/studio:gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 border-b-2 border-studio-black pb-2">
+          <nav aria-label="市场导航" className="flex flex-wrap items-center gap-2 pr-2 @max-[400px]/studio:gap-1">
             {kinds.map(item => <button type="button" key={item.label} aria-label={item.label} aria-pressed={kind === item.value} data-current={kind === item.value}
-              className="h-9 border-b-2 border-transparent px-0.5 text-[15px] font-medium text-studio-legend hover:text-studio-black aria-pressed:border-studio-black aria-pressed:text-studio-black"
-              onClick={() => selectKind(item.value)}>{item.value ? item.label : '全部'}</button>)}
+              className="relative isolate h-9 w-[2.65em] text-base font-medium text-studio-legend last:w-[3.9em] hover:text-studio-black aria-pressed:font-bold aria-pressed:text-studio-black aria-pressed:before:absolute aria-pressed:before:inset-x-0 aria-pressed:before:bottom-1.5 aria-pressed:before:-z-10 aria-pressed:before:h-2 aria-pressed:before:bg-studio-lime"
+              onClick={() => selectKind(item.value)}><span className={kind === item.value ? 'text-xl leading-9' : 'text-[15px] leading-9'}>{item.value ? item.label : '全部'}</span></button>)}
           </nav>
           <div className="relative ml-auto min-w-40 flex-1 @max-[920px]/studio:order-3 @max-[920px]/studio:basis-full"><Search aria-hidden="true" className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
             <Input aria-label="搜索市场" value={search} onChange={(event) => onPatch({ q: event.target.value })} placeholder={placeholder} className="h-9 rounded-md border-transparent bg-studio-action-soft pr-9 pl-9 shadow-none" />
@@ -174,9 +178,9 @@ export function MarketplaceStudio({ market, visible = true, tab, onTabChange, on
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2 py-2.5">
           {pluginScope && <nav aria-label="市场工作区" className="flex">
-            <TabsList className="mb-0 h-9 gap-1 rounded-md border-0 bg-studio-action-soft p-1 @max-[640px]:min-h-9">
+            <TabsList className="mb-0 h-8 flex-nowrap gap-0 border-0 @max-[640px]:min-h-8 @max-[640px]:gap-0">
               <TabsTrigger value="discover" aria-label="发现资源" data-current={discover} className={tabClass}>发现</TabsTrigger>
-              <TabsTrigger value="installed" data-current={!discover} className={tabClass}>已安装 <span className="ml-1 text-xs tabular-nums">{market.installedEntries.length}</span></TabsTrigger>
+              <TabsTrigger value="installed" data-current={!discover} className={tabClass}>已安装 <span className="min-w-6 rounded-[2px] bg-studio-white px-1 font-mono text-xs leading-[18px] font-medium tabular-nums group-data-[state=active]/scope:bg-white/15">{market.installedEntries.length}</span></TabsTrigger>
             </TabsList>
           </nav>}
           {discover ? categories.length > 0 && <CatalogueSelect label="用途分类" value={market.query.category ?? ''} allLabel="全部分类" options={categories.map(value => [value, categoryLabels[value] ?? value])} onChange={value => value ? onPatch({ category: value }) : onClear('category')} />
