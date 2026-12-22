@@ -1,0 +1,14 @@
+{
+  "name": "deviceforge-extension-examples",
+  "private": true,
+  "type": "module",
+  "description": "只使用公开协议与 SDK 的界面、设备、自动化及递归扩展示例",
+  "scripts": {
+    "check": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@deviceforge/plugin-sdk": "file:../../frontend/sdk-artifacts/deviceforge-plugin-sdk-0.2.0.tgz",
+    "@types/node": "24.19.1",
+    "typescript": "~5.9.0"
+  }
+}

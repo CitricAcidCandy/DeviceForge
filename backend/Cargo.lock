@@ -1073,7 +1073,6 @@ dependencies = [
 [[package]]
 name = "deviceforge-plugin-guide"
 version = "0.1.0"
-source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=df16a683cdb12a988c0a142114a3f0c649dea4ba#df16a683cdb12a988c0a142114a3f0c649dea4ba"
 
 [[package]]
 name = "deviceforge-plugin-runtime"

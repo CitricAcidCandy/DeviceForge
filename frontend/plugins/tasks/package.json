@@ -13,7 +13,7 @@
     "lucide-react": "1.56.0"
   },
   "peerDependencies": {
-    "@deviceforge/plugin-sdk": "0.1.0",
+    "@deviceforge/plugin-sdk": "file:../../sdk-artifacts/deviceforge-plugin-sdk-0.2.0.tgz",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   }

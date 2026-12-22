@@ -331,7 +331,8 @@ impl Store {
                     OR instr(lower(f.name), ?2) > 0 OR instr(lower(f.keywords), ?2) > 0
                  ORDER BY hits.rank IS NULL, hits.rank, f.rowid",
             )?;
-            let rows = statement.query_map([search, text.to_lowercase()], |row| row.get::<_, String>(0))?;
+            let rows = statement
+                .query_map([search, text.to_lowercase()], |row| row.get::<_, String>(0))?;
             rows.collect::<Result<Vec<_>, _>>()?
         } else {
             let mut statement =
@@ -557,12 +558,19 @@ mod tests {
         assert_eq!(result.total, 1);
         assert_eq!(result.entries[0].id, "device-analyzer");
 
-        for (term, expected) in [("DEVICE-analyzer", 1), ("analy", 1), ("分析器", 1), ("internal-only", 0)] {
-            let result = store.catalog(&CatalogQuery {
-                q: Some(term.into()),
-                category: Some("function".into()),
-                ..CatalogQuery::default()
-            }).expect("标识和中文名称子串检索");
+        for (term, expected) in [
+            ("DEVICE-analyzer", 1),
+            ("analy", 1),
+            ("分析器", 1),
+            ("internal-only", 0),
+        ] {
+            let result = store
+                .catalog(&CatalogQuery {
+                    q: Some(term.into()),
+                    category: Some("function".into()),
+                    ..CatalogQuery::default()
+                })
+                .expect("标识和中文名称子串检索");
             assert_eq!(result.total, expected, "{term}");
         }
 

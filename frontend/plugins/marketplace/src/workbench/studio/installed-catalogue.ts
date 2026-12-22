@@ -32,7 +32,7 @@ export function describeStudioState({ entry, installed, installation, clientStat
     : installation?.status === 'configuration_required' ? 'configuration' : undefined;
   const label = recovery ? '恢复受阻'
     : requirement === 'configuration' ? '需要配置'
-      : requirement === 'dependencies' ? '依赖未就绪'
+      : requirement === 'dependencies' ? '缺少必要依赖'
         : bundledError ? '加载异常'
         : clientState?.phase === 'failed' || browserStatus?.phase === 'failed' ? '客户端失败'
           : browserStatus?.phase === 'missing' ? '客户端未启用'
@@ -56,7 +56,6 @@ export interface InstalledCatalogueEntry {
 }
 export interface InstalledCatalogueSelection {
   readonly criteria: string;
-  readonly known: readonly string[];
   readonly selected: readonly string[];
 }
 export const installedPageSize = 12;
@@ -101,16 +100,18 @@ export function reconcileInstalledCatalogue(previous: InstalledCatalogueSelectio
   readonly sort: InstalledSort;
   readonly keepEnabledRows: boolean;
 }): InstalledCatalogueSelection {
-  const known = entries.map((item) => installedIdentity(item.entry));
-  const fresh = entries.filter((item) => options.matches.has(installedIdentity(item.entry)));
   if (!previous || previous.criteria !== options.criteria) {
+    const fresh = entries.filter(item => options.matches.has(installedIdentity(item.entry)));
     if (options.sort === 'name') fresh.sort((left, right) => left.entry.name.localeCompare(right.entry.name, 'zh-CN', { numeric: true, sensitivity: 'base' }));
-    return { criteria: options.criteria, known, selected: fresh.map((item) => installedIdentity(item.entry)) };
+    return { criteria: options.criteria, selected: fresh.map(item => installedIdentity(item.entry)) };
   }
-  const existing = new Set(known), old = new Set(previous.selected);
-  const selected = [...previous.selected.filter((key) => existing.has(key) && (options.keepEnabledRows || options.matches.has(key))),
-    ...fresh.map((item) => installedIdentity(item.entry)).filter((key) => !old.has(key))];
-  if (known.length === previous.known.length && known.every((key, index) => key === previous.known[index])
-    && selected.length === previous.selected.length && selected.every((key, index) => key === previous.selected[index])) return previous;
-  return { criteria: options.criteria, known, selected };
+  const existing = new Set(entries.map(item => installedIdentity(item.entry)));
+  const additions = new Set(options.matches);
+  const selected = previous.selected.filter(key => {
+    const matches = additions.delete(key);
+    return existing.has(key) && (options.keepEnabledRows || matches);
+  });
+  if (!additions.size && selected.length === previous.selected.length) return previous;
+  selected.push(...additions);
+  return { criteria: options.criteria, selected };
 }

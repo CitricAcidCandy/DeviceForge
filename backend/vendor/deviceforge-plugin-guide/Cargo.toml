@@ -1,0 +1,10 @@
+[package]
+name = "deviceforge-plugin-guide"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/CitricAcidCandy/DeviceForge-SDK"
+description = "DeviceForge 公开插件开发指南的编译期正文"
+
+[lib]
+path = "src/lib.rs"

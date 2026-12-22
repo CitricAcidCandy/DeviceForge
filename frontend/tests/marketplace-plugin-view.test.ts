@@ -32,6 +32,8 @@ async function fixture(unit: TestContext, waiting = false) {
     HTMLFormElement: browser.window.HTMLFormElement, HTMLButtonElement: browser.window.HTMLButtonElement,
     CustomEvent: browser.window.CustomEvent, MutationObserver: browser.window.MutationObserver,
     getComputedStyle: browser.window.getComputedStyle.bind(browser.window),
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+    Event: browser.window.Event, FocusEvent: browser.window.FocusEvent,
     requestAnimationFrame: browser.window.requestAnimationFrame.bind(browser.window),
     cancelAnimationFrame: browser.window.cancelAnimationFrame.bind(browser.window),
     IS_REACT_ACT_ENVIRONMENT: true,
@@ -124,7 +126,7 @@ async function type(input: HTMLInputElement, text: string) {
 
 test('真实市场视图共享React并保留原入口，隐藏收起门户后恢复筛选草稿', async (unit) => {
   const f = await fixture(unit);
-  assert.match(f.root.querySelector('h1')?.textContent ?? '', /插件市场/u);
+  assert.ok(f.root.querySelector('[data-product-page="marketplace"] [aria-label="市场导航"]'));
   for (const label of ['本地导入', '上传发布', '发现资源']) assert.ok(button(f.root, label));
   assert.ok([...f.root.querySelectorAll('button')].some((entry) => entry.textContent?.startsWith('已安装')));
   await type(search(f.root), '保留的市场搜索');
@@ -136,13 +138,13 @@ test('真实市场视图共享React并保留原入口，隐藏收起门户后恢
   assert.ok(filters);
   await act(async () => { filters.click(); });
   assert.equal(filters.getAttribute('aria-expanded'), 'true');
-  const platform = f.root.querySelector<HTMLSelectElement>('select[aria-label="平台"]');
+  const platform = f.root.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="平台"]');
   assert.ok(platform);
-  await act(async () => {
-    platform.value = 'windows';
-    platform.dispatchEvent(new f.browser.window.Event('change', { bubbles: true }));
-  });
-  assert.equal(platform.value, 'windows');
+  await act(async () => { platform.click(); });
+  const windows = [...f.browser.window.document.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent === 'Windows');
+  assert.ok(windows);
+  await act(async () => { windows.click(); });
+  assert.equal(platform.textContent, 'Windows');
   assert.equal(f.browser.window.document.querySelector('[role="dialog"]'), null, '新版兼容筛选为内联，不创建旧筛选门户');
   await act(async () => { button(f.root, '本地导入').click(); });
   assert.match(f.browser.window.document.querySelector('[role="dialog"]')?.textContent ?? '', /导入|检查/u);
@@ -150,13 +152,13 @@ test('真实市场视图共享React并保留原入口，隐藏收起门户后恢
   assert.equal(f.root.querySelector('[data-product-page="marketplace"]')?.hasAttribute('hidden'), true);
   assert.equal(f.browser.window.document.querySelector('[role="dialog"]'), null);
   assert.equal(search(f.root).value, '保留的市场搜索');
-  assert.equal(platform.value, 'windows');
+  assert.equal(platform.textContent, 'Windows');
   await act(async () => { f.setVisible(true); });
   assert.equal(search(f.root).value, '保留的市场搜索');
   assert.equal(button(nav, '工具').getAttribute('data-current'), 'true');
   assert.equal(filters.getAttribute('aria-expanded'), 'true');
-  assert.equal(f.root.querySelector('select[aria-label="平台"]'), platform);
-  assert.equal(platform.value, 'windows');
+  assert.equal(f.root.querySelector('[role="combobox"][aria-label="平台"]'), platform);
+  assert.equal(platform.textContent, 'Windows');
   assert.ok(f.browser.window.document.querySelector('[role="dialog"]'));
   await f.unmount();
   assert.equal(f.root.childElementCount, 0);
@@ -172,7 +174,8 @@ test('真实市场视图隐藏和释放取消在途观察并收回订阅，不�
   await act(async () => { await new Promise<void>((resolve) => setTimeout(resolve, 230)); });
   assert.equal(f.marketSignals.length, 1);
   assert.equal(f.managementSignals.length, 1);
-  assert.equal(f.transportSignals.length, 2);
+  // 浏览器目录未返回时，服务端读取尚未开始。
+  assert.equal(f.transportSignals.length, 0);
   assert.ok(f.context.listenerCount() > 0); assert.equal(f.listeners.size, 1);
   const first = [...f.marketSignals, ...f.managementSignals, ...f.transportSignals];
   await act(async () => { f.setVisible(false); });
