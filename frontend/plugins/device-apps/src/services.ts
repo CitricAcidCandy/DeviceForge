@@ -6,9 +6,10 @@ import { sameDevice } from '@deviceforge/business-kit/device';
 import { createOperationSource, createPublicGateway } from '@deviceforge/business-kit/platform';
 import { createPackageAnalysis } from './model/package-analysis/index.ts';
 import { createDeviceAppsDrafts } from './drafts.ts';
+import { appEntryActions, DEVICE_APPS_PLUGIN_ID } from './contracts.ts';
 
 /** 完整引用固定于实例；全局选择变化只撤销旧等待，不替实例选择另一设备。 */
-export function createDeviceAppsServices(context: HostContext, target: DeviceRef | null) {
+export function createDeviceAppsServices(context: HostContext, target: DeviceRef | null, pluginId = DEVICE_APPS_PLUGIN_ID) {
   context.signal.throwIfAborted();
   const deviceCapability = context.devices, artifactCapability = context.artifacts;
   if (!deviceCapability || !artifactCapability)
@@ -94,6 +95,7 @@ export function createDeviceAppsServices(context: HostContext, target: DeviceRef
   const drafts = createDeviceAppsDrafts();
   return {
     context: publicContext, devices, artifacts, operations, packageAnalysis, reference,
+    entryActions: appEntryActions(pluginId),
     async ensureOperations(current: AbortSignal) {
       const existing = operations.snapshot().result;
       if (existing) return existing;

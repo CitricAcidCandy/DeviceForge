@@ -12,6 +12,8 @@
 
 抽屉保留进行中/失败/全部、展开明细、事件、提交内容、结果、复制ID和跳转全部任务。列表通知刷新及断线降级读取不反复撤销正在读取的明细；明细在展开或显式刷新时有界读取，收起、跨页和卸载结束旧等待，晚到结果不能复活。抽屉不派发、取消或重放后台任务，未知状态仅查询核对；布局用Tailwind、流式换行和内部滚动，不整体缩放。Sheet来自实际可独立提供的 `@deviceforge/business-kit/sheet`，不依赖宿主私有组件或假定辅助包已发布registry。
 
+任务页和底栏抽屉共用版本 `1` 的两个扩展面。`deviceforge_tasks.job.actions` 接收 `action` 菜单项，`deviceforge_tasks.job.result` 在任务有结果时接收 `view` 结果标签。上下文仅包含 `jobId`、`operation` 和 `status`。结果插件可按自身权限查询任务。没有匹配贡献时不显示入口，不支持 `surface.layouts@1` 时使用默认工具栏。
+
 可发现扩展点 `<插件ID>.toolbar@1.0` 只接受追加贡献，数据形如：
 
 ```json

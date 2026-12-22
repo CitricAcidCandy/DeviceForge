@@ -92,11 +92,11 @@ export default function createExtensionUi(identity) {
       }));
 
       if (surfaces) {
-        const definition = surfaces.catalog().definitions.find((item) =>
-          item.id === 'host.device-canvas' && item.version === '1');
-        if (definition) {
+        // 提前登记，画面插件稍后安装或恢复时由宿主重新解析。
+        const canvas = surfaces.features.includes('surface.layouts@1') ? 'deviceforge_device_views.canvas-tools' : 'host.device-canvas';
+        if (surfaces.features.includes('surface.dedupe@1')) {
           context.onDispose(surfaces.contribute({
-            id: `${prefix}.canvas-action`, surface: { id: definition.id, version: definition.version },
+            id: `${prefix}.canvas-action`, surface: { id: canvas, version: '1' },
             kind: 'action', title: '界面示例', icon: 'puzzle', key: 'extension-ui-demo.canvas-action',
             priority: 10, data: { source: 'ui-demo' },
             async run(input, signal) {

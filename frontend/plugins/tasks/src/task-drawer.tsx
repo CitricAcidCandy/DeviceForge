@@ -10,6 +10,7 @@ import { createTaskDetailsModel } from './drawer-details.ts';
 import type { TaskDetailsState } from './drawer-details.ts';
 import { copyText } from './view-support.tsx';
 import { useTaskOperationTitles } from './operation-titles.ts';
+import { JobSurface } from './job-surface.ts';
 
 const labels = { queued: '排队中', running: '运行中', succeeded: '成功', failed: '失败', cancelled: '已取消' };
 const filters: readonly { id: TaskDockFilter; title: string }[] = [
@@ -89,10 +90,12 @@ function TaskDetail({ context, job, refreshRevision }: { context: HostContext; j
     void model.read(job.id);
     return () => model.clear();
   }, [model, job.id, refreshRevision]);
-  return model ? <TaskDetailContent model={model} listed={job} /> : <p className="text-[12px] text-muted-foreground">正在读取明细…</p>;
+  return model ? <TaskDetailContent context={context} model={model} listed={job} /> : <p className="text-[12px] text-muted-foreground">正在读取明细…</p>;
 }
 
-function TaskDetailContent({ model, listed }: { model: ReturnType<typeof createTaskDetailsModel>; listed: HistoricalJob }) {
+function TaskDetailContent({ context, model, listed }: {
+  context: HostContext; model: ReturnType<typeof createTaskDetailsModel>; listed: HistoricalJob;
+}) {
   const state = useSyncExternalStore(model.subscribe, model.snapshot, () => initialDetails);
   const [copied, setCopied] = useState<string | null>(null);
   const { Button, ErrorNotice, JsonResult } = hostUi();
@@ -107,6 +110,7 @@ function TaskDetailContent({ model, listed }: { model: ReturnType<typeof createT
       <Button type="button" variant="ghost" size="xs" className="h-[22px] px-1.5 text-[12px] text-muted-foreground [&>svg]:size-[11px]" onClick={() => {
         void copyText(listed.id).then((ok) => setCopied(ok ? '任务 ID 已复制' : '复制失败，请手动选择任务 ID'));
       }}><Copy className="size-3" aria-hidden="true" />复制 ID</Button>
+      {state.job && <JobSurface host={context} job={state.job} kind="actions" />}
       {state.logId && <span className="break-all font-mono text-[11px]">日志 {state.logId}</span>}
       {copied && <span role="status">{copied}</span>}
     </div>
@@ -118,6 +122,7 @@ function TaskDetailContent({ model, listed }: { model: ReturnType<typeof createT
     <details><summary className="cursor-pointer">提交内容</summary>
       <pre>{JSON.stringify(current.input, null, 2)}</pre>
     </details>
+    {state.job && state.job.result !== null && <JobSurface host={context} job={state.job} kind="result" />}
     <JsonResult value={current.result} />
   </div>;
 }

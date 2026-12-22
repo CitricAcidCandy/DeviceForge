@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject, SyntheticEvent } from 'react';
 import { Crosshair, List, MoreHorizontal, Search, Terminal, Wrench, X, Zap } from 'lucide-react';
 import type { DeviceRef, Dispose, HostContext, JsonValue, WorkspaceInstanceInput } from '@deviceforge/plugin-sdk';
@@ -81,6 +81,8 @@ export function useCanvasTools(props: CanvasToolsProps) {
   const onBeforeOpenRef = useRef(onBeforeOpen);
   inputRef.current = input;
   controlRef.current = control;
+  const inputAllowed = input();
+  const controlAllowed = control();
   onBeforeOpenRef.current = onBeforeOpen;
 
   const controller = useMemo(() => new CanvasToolsController({
@@ -97,7 +99,7 @@ export function useCanvasTools(props: CanvasToolsProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [context, canvasId, reference.providerId, reference.generation, reference.localId, signal]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     controller.update({
       context,
       canvasId,
@@ -110,7 +112,8 @@ export function useCanvasTools(props: CanvasToolsProps) {
       openContributionId: openView?.contributionId ?? null,
       signal: effectiveSignal,
     });
-  }, [controller, context, canvasId, reference.providerId, reference.generation, reference.localId, active, mode, streaming, openView?.contributionId, effectiveSignal]);
+  }, [controller, context, canvasId, reference.providerId, reference.generation, reference.localId, active, mode, streaming,
+    inputAllowed, controlAllowed, openView?.contributionId, effectiveSignal]);
 
   const teardownOpenView = useCallback((state: OpenViewState | null) => {
     if (!state) return;
@@ -293,7 +296,8 @@ export function useCanvasTools(props: CanvasToolsProps) {
 
   const { slots, panelStyle } = useCanvasLayout(stage, openView !== null && active);
   const hostedSurface = useCanvasHostSurface({
-    context, controller, items, canvasId, reference, active, mode, streaming, input, control, stage, signal,
+    context, controller, items, canvasId, reference, active, mode, streaming,
+    input: inputAllowed, control: controlAllowed, stage, signal,
   });
 
   const activateItem = useCallback((item: CanvasToolItem, trigger?: HTMLButtonElement | null) => {

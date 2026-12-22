@@ -1,6 +1,9 @@
 import { hostUi } from '@deviceforge/plugin-sdk';
-import { useRef, useState } from 'react';
-import { ChevronDown, Plus, X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { ChevronDown, Pencil, Plus, X } from 'lucide-react';
+import { AutomationSurface } from '../../AutomationSurface.tsx';
+import { stepContext } from '../../extensions.ts';
+import type { StepContext } from '../../extensions.ts';
 const { Button } = hostUi();
 const { JsonResult } = hostUi();
 import { AutomationField as Field } from '../../field.tsx';
@@ -52,7 +55,7 @@ export function useAutomationDevice(services: AutomationServices) {
   return { snapshot, ready };
 }
 
-export function DeviceAutomation({ services, snapshot, ready }: { services: AutomationServices } & ReturnType<typeof useAutomationDevice>) {
+export function DeviceAutomation({ services, snapshot, ready, visible }: { services: AutomationServices; visible: boolean } & ReturnType<typeof useAutomationDevice>) {
   const action = useAction();
   const [steps, setSteps] = useState<AutomationSequence['steps']>([]);
   const [kind, setKind] = useState<AutomationAction['kind']>('tap');
@@ -70,6 +73,19 @@ export function DeviceAutomation({ services, snapshot, ready }: { services: Auto
   const [interval, setInterval] = useState('500');
   const [stepError, setStepError] = useState<Error | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [editing, setEditing] = useState<StepContext | null>(null);
+  const { extensions } = services;
+  const selection = JSON.stringify(snapshot.selection);
+  useLayoutEffect(() => { setEditing(null); }, [visible, selection]);
+  useLayoutEffect(() => {
+    if (!editing || !visible || action.pending || !extensions?.bind) return;
+    const step = steps[editing.index];
+    if (!step) return;
+    return extensions.bind(editing, step, services.context.signal, (next) => {
+      setSteps(steps.map((entry, index) => index === editing.index ? next : entry));
+      setEditing(null);
+    });
+  }, [editing, visible, action.pending, extensions, steps, services.context.signal]);
   const formRef = useRef<HTMLDivElement>(null);
   // 列表很长时表单在末尾，展开后把它滚进视野，否则用户看不到刚展开的内容。
   function openAddStep() {
@@ -78,11 +94,14 @@ export function DeviceAutomation({ services, snapshot, ready }: { services: Auto
   }
   const [output, setOutput] = useState<{
     reference: DeviceRef;
+    operation: 'sequence.run' | 'click.repeat';
     outcome: JobOutcome<AutomationResult>;
   } | null>(null);
+  const historical = Boolean(output && JSON.stringify(output.reference) !== selection);
   const sequenceAvailable = useOperationAvailable(services, 'plugin.automation.sequence.run');
   const repeatAvailable = useOperationAvailable(services, 'plugin.automation.click.repeat');
   const run = (
+    name: 'sequence.run' | 'click.repeat',
     operation: (device: string, signal: AbortSignal) => Promise<JobOutcome<AutomationResult>>,
   ) =>
     action.run(async (signal) => {
@@ -103,7 +122,7 @@ export function DeviceAutomation({ services, snapshot, ready }: { services: Auto
         await services.automation.refreshOperations(active);
         return { reference, outcome: await operation(reference.localId, active) };
       });
-      if (!signal.aborted) setOutput(result);
+      if (!signal.aborted) setOutput({ ...result, operation: name });
       return result.outcome;
     });
   function addStep() {
@@ -251,9 +270,9 @@ export function DeviceAutomation({ services, snapshot, ready }: { services: Auto
             <div className="flex items-center gap-3">
               <Button
                 className={`${primary} w-32`}
-                disabled={addOpen || !ready || !sequenceAvailable || steps.length === 0 || action.pending}
+                disabled={addOpen || !!editing || !ready || !sequenceAvailable || steps.length === 0 || action.pending}
                 onClick={() =>
-                  void run((device, signal) =>
+                  void run('sequence.run', (device, signal) =>
                     services.automation.runSequence({ device_id: device, steps }, signal),
                   )
                 }
@@ -272,16 +291,33 @@ export function DeviceAutomation({ services, snapshot, ready }: { services: Auto
                 <ol aria-label="设备流程步骤" className="m-0 list-none p-0">
                 {steps.map((step, index) => {
                   const type = actionTypes.find((entry) => entry.kind === step.action.kind);
+                  const selected = editing?.index === index;
                   return (
                     <li className={`${columns} min-h-[66px] py-2 wrap-anywhere`} key={index}>
                       <span className="font-mono text-xl text-muted-foreground @max-[650px]/automation:text-sm">{String(index + 1).padStart(2, '0')}</span>
                       <span className="font-mono text-base">{timeFormat.format(step.at_ms)} ms</span>
-                      <span className="text-lg font-bold">{type?.label}</span>
+                      {extensions?.editor ? (
+                        <Button variant="ghost" className="justify-self-start gap-1 px-1 font-bold aria-expanded:bg-studio-action-soft"
+                          disabled={addOpen || action.pending} aria-expanded={selected}
+                          aria-label={(selected ? '收起步骤 ' : '编辑步骤 ') + (index + 1)}
+                          onClick={() => setEditing(selected ? null : stepContext(steps, index))}>
+                          {type?.label}<Pencil className="size-3" aria-hidden="true" />
+                        </Button>
+                      ) : <span className="text-lg font-bold">{type?.label}</span>}
                       <span className="whitespace-pre-wrap font-mono text-base text-muted-foreground @max-[650px]/automation:col-span-3 @max-[650px]/automation:row-start-2">{stepDescription(step.action)}</span>
                       <Button variant="ghost" size="icon-lg" className="@max-[650px]/automation:col-start-4 @max-[650px]/automation:row-start-1" aria-label={`移除步骤 ${index + 1}`} disabled={action.pending}
-                        onClick={() => setSteps((previous) => previous.filter((_, position) => position !== index))}>
+                        onClick={() => {
+                          setEditing(null);
+                          setSteps((previous) => previous.filter((_, position) => position !== index));
+                        }}>
                         <X className="size-6 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
                       </Button>
+                      {visible && selected && editing && extensions?.editor && (
+                        <div className="col-span-full min-w-0">
+                          <AutomationSurface key={editing.editId} host={services.context} surface={extensions.editor}
+                            value={editing} layout="inline" />
+                        </div>
+                      )}
                     </li>
                   );
                 })}
@@ -290,7 +326,7 @@ export function DeviceAutomation({ services, snapshot, ready }: { services: Auto
             )}
           {addOpen ? stepForm : (
             <div className="flex flex-wrap items-center justify-between gap-3 pt-[23px]">
-              <Button variant="ghost" onClick={openAddStep} disabled={action.pending}
+              <Button variant="ghost" onClick={openAddStep} disabled={action.pending || !!editing}
                 aria-label={steps.length ? '添加步骤' : '添加第一个步骤'}
                 className="h-[42px] min-w-[139px] rounded-lg bg-studio-action-soft font-bold hover:bg-studio-selected">
                 <Plus className="size-4" aria-hidden="true" />
@@ -313,8 +349,8 @@ export function DeviceAutomation({ services, snapshot, ready }: { services: Auto
               <Field label="重复点击 Y" value={repeatY} onChange={setRepeatY} type="number" min={0} max={65535} />
               <Field label="点击次数" value={count} onChange={setCount} type="number" min={1} max={10000} />
               <Field label="间隔（ms）" value={interval} onChange={setInterval} type="number" min={10} max={60000} />
-              <Button className="col-span-2 h-11 justify-self-start @min-[760px]/automation:col-span-1" variant="outline" disabled={!ready || !repeatAvailable || action.pending || !repeatX || !repeatY}
-                onClick={() => void run((device, signal) => services.automation.repeatClick({ device_id: device, x: Number(repeatX), y: Number(repeatY), count: Number(count), interval_ms: Number(interval) }, signal))}>
+              <Button className="col-span-2 h-11 justify-self-start @min-[760px]/automation:col-span-1" variant="outline" disabled={!!editing || !ready || !repeatAvailable || action.pending || !repeatX || !repeatY}
+                onClick={() => void run('click.repeat', (device, signal) => services.automation.repeatClick({ device_id: device, x: Number(repeatX), y: Number(repeatY), count: Number(count), interval_ms: Number(interval) }, signal))}>
                 重复点击
               </Button>
             </div>
@@ -322,8 +358,12 @@ export function DeviceAutomation({ services, snapshot, ready }: { services: Auto
       <ActionFeedback {...action} />
       {output && (
         <section className="min-w-0 rounded-lg border border-border bg-card p-5">
-          <h3 className="mb-3 text-sm font-semibold">设备执行回执</h3>
-          {JSON.stringify(output.reference) !== JSON.stringify(snapshot.selection) && <p className="mb-2 text-xs text-warning">以下属于先前设备的历史结果。</p>}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">设备执行回执</h3>
+            {visible && extensions && <AutomationSurface host={services.context} surface={extensions.result} layout="menu"
+              value={{ jobId: output.outcome.job.id, operation: output.operation, dispatched: output.outcome.data.dispatched, historical }} />}
+          </div>
+          {historical && <p className="mb-2 text-xs text-warning">以下属于先前设备的历史结果。</p>}
           <p className="text-sm">设备 {output.outcome.data.device_id} · 已派发 {output.outcome.data.dispatched} 次输入 · 派发流程已结束</p>
           <p className="mt-2 break-all text-xs text-muted-foreground">界面效果尚未确认。任务 ID：{output.outcome.job.id}</p>
           <JsonResult value={output.outcome} />

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Ref } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
-import type { DeviceRef, DeviceSnapshot, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
+import type { DeviceRef, DeviceSnapshot, HostContext, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
+import { DeviceEntryActions } from './device-entry-actions.tsx';
 import { deviceIdentity, sameDevice } from './contracts.ts';
 import { HeaderIcon, headerRows, stateCaption } from './header-presentation.tsx';
 import type { WorkbenchControls } from './workbench-controls.ts';
@@ -20,7 +21,8 @@ export function DeviceIdentity({ reference, title, target = false, localOnly = f
   </details>;
 }
 
-export function DeviceSwitcher({ devices, reference, controls, instance, close, discover, expanded, search, connect, observation, refresh }: {
+export function DeviceSwitcher({ context, devices, reference, controls, instance, close, discover, expanded, search, connect, observation, refresh }: {
+  readonly context: HostContext;
   readonly devices: DeviceSnapshot;
   readonly reference: DeviceRef | null;
   readonly search?: Ref<HTMLInputElement>;
@@ -191,6 +193,7 @@ export function DeviceSwitcher({ devices, reference, controls, instance, close, 
         {!initial && <p>{clearing ? '清除选择可能中断当前会话。' : '切换设备可能中断当前会话。'}</p>}
         {!initial && next && <DeviceIdentity target key={deviceIdentity(next.reference)} reference={next.reference} title={next.model ?? next.reference.localId} />}
       </div>}
+      {expanded && canSwitch && next && <DeviceEntryActions context={context} reference={next.reference} signal={instance.signal} />}
       {failure && <p role="alert" className="order-2 text-sm">{failure}</p>}
       <div className="order-3 flex min-w-0 items-stretch gap-2">
         {(!initial || next) && <button ref={cancel} type="button" onClick={dismiss} className="min-h-10 shrink-0 rounded-lg border border-hairline px-4 text-[14px] font-medium hover:bg-surface-hover focus-visible:outline-primary only:flex-1">取消</button>}

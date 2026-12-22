@@ -8,6 +8,7 @@ import { Button, Input, EmptyState, JsonResult, ActionError, cn, copyText, useAc
 import { TaskArtifacts } from './artifacts.tsx';
 import { LogRecords } from './log-records.tsx';
 import { TaskToolbar } from './toolbar.tsx';
+import { JobSurface, TaskSurfaceOwner } from './job-surface.ts';
 import { startTaskPageRefresh } from './page-refresh.ts';
 export { LogRecords } from './log-records.tsx';
 export { TaskArtifacts } from './artifacts.tsx';
@@ -125,6 +126,7 @@ function TaskDetails({
         {disclosure('events', `任务日志 · ${events.length}`)}
         {disclosure('input', '提交内容')}
         {selectedJob.result !== null && disclosure('result', '执行结果')}
+        <JobSurface host={context} job={selectedJob} kind="actions" />
         {running(selectedJob) && <Button variant="ghost" className="ml-auto text-studio-failure hover:bg-studio-grid hover:text-studio-failure"
           disabled={details.pending || pendingCancel} onClick={() => cancel(selectedJob.id)}><Square aria-hidden />取消任务</Button>}
       </div>
@@ -140,6 +142,7 @@ function TaskDetails({
       </div>}
       {panel === 'input' && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all font-studio-mono text-studio-note">{JSON.stringify(selectedJob.input, null, 2)}</pre>}
       {selectedJob.result !== null && <div className="rounded-lg bg-card text-body empty:hidden">
+        <JobSurface host={context} job={selectedJob} kind="result" />
         <TaskArtifacts context={context} value={selectedJob.result} logId={selection.result?.logId ?? null} />
         {panel === 'result' && <JsonResult value={selectedJob.result} />}
       </div>}
@@ -428,7 +431,9 @@ function TasksContent({ context, model, toolbarPointId, instance }: {
   );
 }
 
-export function mountTasks(target: HTMLElement, context: HostContext, toolbarPointId?: string, instance?: WorkspaceViewContext) {
-  return hostUi().mountReact(target, <TasksPluginPage context={context} {...(toolbarPointId ? { toolbarPointId } : {})}
-    {...(instance ? { instance } : {})} />);
+export function mountTasks(target: HTMLElement, context: HostContext, toolbarPointId?: string, instance?: WorkspaceViewContext,
+  pluginId = 'deviceforge_tasks') {
+  return hostUi().mountReact(target, <TaskSurfaceOwner.Provider value={{ pluginId, ...(instance ? { instance } : {}) }}>
+    <TasksPluginPage context={context} {...(toolbarPointId ? { toolbarPointId } : {})} {...(instance ? { instance } : {})} />
+  </TaskSurfaceOwner.Provider>);
 }

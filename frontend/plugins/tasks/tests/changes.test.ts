@@ -1,16 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
 import type { HostContext, TaskHistoryAccess, TaskHistoryChange } from '@deviceforge/plugin-sdk';
+import { createTasksModel } from '../src/model/index.ts';
 
-registerHooks({
-  resolve(specifier, context, next) {
-    return specifier === '@deviceforge/plugin-sdk'
-      ? { url: new URL('../../../src/plugin-sdk/index.ts', import.meta.url).href, shortCircuit: true }
-      : next(specifier, context);
-  },
-});
-const { createTasksModel } = await import('../src/model/index.ts');
 function fixture(subscribeChanges?: NonNullable<TaskHistoryAccess['subscribeChanges']>) {
   const controller = new AbortController();
   let lists = 0;

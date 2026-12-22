@@ -178,6 +178,14 @@ export function resolveCanvasOnline(snapshot: DeviceDirectorySnapshot | null | u
   return device?.state === 'online';
 }
 
+export function canUseSourceInput(snapshot: DeviceDirectorySnapshot | undefined, reference: DeviceRef): boolean {
+  if (!sameDeviceRef(snapshot?.selection, reference) || !sameDeviceRef(snapshot?.selected?.reference, reference) ||
+      snapshot?.selected?.state !== 'online') return false;
+  const { device, provider } = resolveCanvasDevice(snapshot, reference);
+  return device?.state === 'online' && device.capabilities.some(cap => cap.id === 'input' && cap.version === 1 && cap.available) &&
+    !!provider?.definition.capabilities.some(cap => cap.id === 'input' && cap.version === 1 && cap.access === 'write' && cap.scope === 'device');
+}
+
 export function resolveCanvasCapabilities(
   snapshot: DeviceDirectorySnapshot | null | undefined,
   reference: DeviceRef,

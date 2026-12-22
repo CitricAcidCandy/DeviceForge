@@ -1,6 +1,7 @@
 import { ApiError } from '@deviceforge/plugin-sdk';
 import type {
-  HostContext, JsonValue, PointContributionInfo, PointDefinitionInfo, WorkspaceCatalog,
+  HostContext, JsonValue, PointContributionInfo, PointDefinitionInfo, SurfaceCatalog, SurfaceContributionInfo,
+  SurfaceDefinitionInfo, WorkspaceCatalog,
   WorkspaceDefinitionInfo, WorkspaceInstance, WorkspacePageInfo, WorkspaceViewInfo,
 } from '@deviceforge/plugin-sdk';
 import { isRecord } from '@deviceforge/business-kit/api';
@@ -11,6 +12,48 @@ const text = (value: unknown): value is string => typeof value === 'string' && v
 const natural = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const mode = (value: unknown) => value === 'append' || value === 'replace';
 function pointProvider(value: unknown) { return isRecord(value) && text(value.pluginId) && natural(value.generation); }
+type SurfaceContribution = Pick<SurfaceContributionInfo, 'id' | 'surface' | 'title' | 'kind' | 'provider' | 'state' | 'reason'>;
+type Presentation = NonNullable<SurfaceCatalog['presentations']>[number];
+function fields(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+  return isRecord(value) && Object.keys(value).every((key) => keys.includes(key));
+}
+function surfaceProvider(value: unknown) {
+  return fields(value, ['pluginId', 'generation']) && pointProvider(value);
+}
+function surfaceRef(value: unknown) {
+  return fields(value, ['id', 'version']) && text(value.id) && text(value.version);
+}
+function surfaceReason(value: unknown) {
+  return value === null || text(value) && ['point_missing', 'owner_inactive', 'version_mismatch', 'kind_not_accepted',
+    'feature_unavailable', 'data_invalid', 'context_invalid', 'action_missing', 'view_missing', 'condition_false',
+    'duplicate_suppressed'].includes(value);
+}
+function surfaceStatus(value: Record<string, unknown>) {
+  return text(value.id) && text(value.state) && ['active', 'waiting', 'version_mismatch', 'invalid', 'unavailable',
+    'suppressed'].includes(value.state) && surfaceReason(value.reason);
+}
+function surfaceDefinition(value: unknown): value is SurfaceDefinitionInfo {
+  return fields(value, ['id', 'version', 'title', 'description', 'accepts', 'contextSchema', 'features', 'requirements',
+    'provider', 'available', 'reason']) && text(value.id) && text(value.version) && text(value.title) &&
+    (value.description === null || text(value.description)) && surfaceProvider(value.provider) &&
+    typeof value.available === 'boolean' && surfaceReason(value.reason) && isJsonData(value.contextSchema) &&
+    Array.isArray(value.features) && value.features.every(text) && Array.isArray(value.accepts) && value.accepts.length > 0 &&
+    value.accepts.every((item: unknown) => fields(item, ['kind', 'dataSchema']) &&
+      (item.kind === 'action' || item.kind === 'view') && isJsonData(item.dataSchema)) &&
+    Array.isArray(value.requirements) && value.requirements.every((item: unknown) =>
+      fields(item, ['kind', 'id', 'description']) && (item.kind === 'permission' || item.kind === 'capability') &&
+      text(item.id) && (item.description === undefined || text(item.description)));
+}
+function surfaceContribution(value: unknown): value is SurfaceContribution {
+  return fields(value, ['id', 'surface', 'title', 'kind', 'provider', 'state', 'reason']) && surfaceStatus(value) &&
+    surfaceRef(value.surface) && text(value.title) && (value.kind === 'action' || value.kind === 'view') && surfaceProvider(value.provider);
+}
+function presentation(value: unknown): value is Presentation {
+  return fields(value, ['surface', 'layout', 'presenter', 'entries']) && surfaceRef(value.surface) &&
+    text(value.layout) && ['toolbar', 'menu', 'inline', 'tabs', 'overlay'].includes(value.layout) &&
+    surfaceProvider(value.presenter) && Array.isArray(value.entries) && value.entries.every((item: unknown) =>
+      fields(item, ['id', 'state', 'reason']) && surfaceStatus(item));
+}
 function definition(value: unknown): value is PointDefinitionInfo {
   return isRecord(value) && text(value.id) && text(value.version) && text(value.title) && isJsonData(value.inputSchema) &&
     Array.isArray(value.modes) && value.modes.every(mode) && pointProvider(value.provider);
@@ -52,6 +95,8 @@ function instance(value: unknown): value is Omit<WorkspaceInstance, 'target'> {
 }
 export interface UiDirectory {
   readonly revision: number;
+  readonly surfaces: { readonly known: boolean; readonly definitions: readonly SurfaceDefinitionInfo[];
+    readonly contributions: readonly SurfaceContribution[]; readonly presentations?: readonly Presentation[] };
   readonly slots: { readonly known: boolean; readonly entries: readonly {
     readonly id: string; readonly modes: readonly ('append' | 'replace')[]; readonly ready: boolean;
   }[] };
@@ -68,6 +113,16 @@ export function decodeUiDirectory(value: JsonValue, logId: string | null): UiDir
     if (!entries.every(guard)) throw invalid();
     return entries;
   }
+  function decodeSurfaces(surfaces: unknown): UiDirectory['surfaces'] {
+    if (surfaces === undefined) return { known: false, definitions: [], contributions: [] };
+    if (!isRecord(surfaces) || typeof surfaces.known !== 'boolean') throw invalid();
+    return {
+      known: surfaces.known,
+      definitions: array(surfaces.definitions, surfaceDefinition),
+      contributions: array(surfaces.contributions, surfaceContribution),
+      ...(surfaces.presentations === undefined ? {} : { presentations: array(surfaces.presentations, presentation) }),
+    };
+  }
   if (!isRecord(value) || value.snapshotVersion !== 1 || !natural(value.revision)) throw invalid();
   const { slots, points, ui } = value;
   if (!isRecord(slots) || typeof slots.known !== 'boolean' || !Array.isArray(slots.entries) ||
@@ -82,6 +137,7 @@ export function decodeUiDirectory(value: JsonValue, logId: string | null): UiDir
       !Array.isArray(ui.instances) || !ui.instances.every(instance)) throw invalid();
   return {
     revision: value.revision,
+    surfaces: decodeSurfaces(value.surfaces),
     slots: { known: slots.known, entries: slots.entries.map((entry) => {
       if (!isRecord(entry) || !text(entry.id) || !Array.isArray(entry.modes) || !entry.modes.every(mode) || typeof entry.ready !== 'boolean') throw invalid();
       return { id: entry.id, ready: entry.ready, modes: entry.modes };
@@ -99,8 +155,10 @@ export function createUiDirectoryClient(context: HostContext) {
       const result = await context.services.call(ref, { action: 'snapshot' }, signal);
       return { data: decodeUiDirectory(result.data, result.logId), logId: result.logId };
     },
-    subscribe(listener: () => void) {
-      return context.extensions?.subscribeEvent('host.ui-directory.changed', listener) ?? (() => undefined);
+    subscribe(listener: (revision?: number) => void) {
+      return context.extensions?.subscribeEvent('host.ui-directory.changed', ({ data }) => {
+        listener(isRecord(data) && natural(data.revision) ? data.revision : undefined);
+      }) ?? (() => undefined);
     },
   };
 }

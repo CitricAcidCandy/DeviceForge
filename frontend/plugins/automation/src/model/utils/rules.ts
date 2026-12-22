@@ -1,5 +1,6 @@
 import { ApiError } from '@deviceforge/business-kit/api';
 import { jsonObject, naturalNumber, onlyKeys } from '@deviceforge/business-kit/jobs';
+import type { AutomationSequence } from '../types/index.ts';
 
 export function frozenAutomationCopy<T>(value: T): T {
   const copied: T = structuredClone(value);
@@ -49,6 +50,10 @@ function action(value: unknown): boolean {
     /^[A-Za-z0-9 .,_@-]+$/.test(value.text)
   );
 }
+export function validStep(step: unknown, previous: number, next = 3600000): step is AutomationSequence['steps'][number] {
+  return jsonObject(step) && onlyKeys(step, ['at_ms', 'action']) && naturalNumber(step.at_ms) &&
+    step.at_ms >= previous && step.at_ms <= next && step.at_ms <= 3600000 && action(step.action);
+}
 export function requireSequence(value: unknown): void {
   if (
     !jsonObject(value) ||
@@ -61,15 +66,7 @@ export function requireSequence(value: unknown): void {
     throw invalid();
   let previous = 0;
   for (const step of value.steps) {
-    if (
-      !jsonObject(step) ||
-      !onlyKeys(step, ['at_ms', 'action']) ||
-      !naturalNumber(step.at_ms) ||
-      step.at_ms < previous ||
-      step.at_ms > 3600000 ||
-      !action(step.action)
-    )
-      throw invalid();
+    if (!validStep(step, previous)) throw invalid();
     previous = step.at_ms;
   }
 }

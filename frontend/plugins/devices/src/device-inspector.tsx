@@ -4,6 +4,7 @@ import type { DeviceProviderInfo, DeviceRef, DeviceSnapshot, HostContext, Provid
 import { DeviceReadings } from './device-readings.tsx';
 import { useDeviceTelemetry } from './device-telemetry.ts';
 import { DeviceIdentity, DeviceSwitcher } from './device-switcher.tsx';
+import { DeviceEntryActions } from './device-entry-actions.tsx';
 import { HeaderIcon, headerRows, stateCaption, stateDot } from './header-presentation.tsx';
 import { sameDevice } from './contracts.ts';
 import { Gauge, Terminal } from './icons.tsx';
@@ -45,6 +46,7 @@ export function DeviceInspector({ context, devices, reference, selected, provide
       <div className={cn('h-8 min-w-0 items-center gap-2', expanded ? 'hidden' : 'flex')}>
         {ordinal > 0 && <span title="当前目录序号" className="rounded bg-studio-black px-1.5 font-mono text-xs leading-5 text-studio-white">#{String(ordinal).padStart(2, '0')}</span>}
         <span className="flex-1 truncate text-sm font-medium leading-6 @min-[840px]/device:text-[17px]" title={provider?.definition.platform}>{provider?.definition.platform || reference.providerId}</span>
+        {!expanded && selected && provider && <DeviceEntryActions context={context} reference={reference} signal={instance.signal} />}
         {!expanded && <DeviceTools />}
       </div>
       <div className="flex min-w-0 items-center justify-between gap-2">
@@ -80,7 +82,7 @@ export function DeviceInspector({ context, devices, reference, selected, provide
         </dl>
         <DeviceReadings samples={samples} />
       </div>
-      <DeviceSwitcher devices={devices} reference={reference} controls={controls} instance={instance} close={close} discover={discover} expanded={expanded} />
+      <DeviceSwitcher context={context} devices={devices} reference={reference} controls={controls} instance={instance} close={close} discover={discover} expanded={expanded} />
     </div>
     <div ref={actionRef} data-screen-slot="" className={cn('min-w-0 shrink-0 empty:hidden has-[[data-tools-open]]:block! has-[[data-tools-open]]:absolute has-[[data-tools-open]]:inset-0', expanded ? 'hidden' : 'grid gap-3')} />
   </aside>;

@@ -302,12 +302,70 @@ test('界面扩展仅在可见时读取订阅，展示待挂载与贡献错误�
   assert.match(state.document.body.textContent ?? '', /测试面板.*等待挂载点就绪/);
   assert.match(state.document.body.textContent ?? '', /贡献校验未通过/);
   assert.match(state.document.body.textContent ?? '', /当前未挂载不代表名称无效/);
+  assert.match(state.document.body.textContent ?? '', /宿主未提供扩展面目录/);
   broken = true;
   await act(async () => { state.context.emitHostEvent('host.ui-directory.changed'); });
   assert.equal(snapshots, 2); assert.match(state.document.body.textContent ?? '', /ui-directory-error/);
   await render(false); assert.equal(state.context.listenerCount(), 0);
   await act(async () => { state.context.emitHostEvent('host.ui-directory.changed'); state.context.emitHostEvent('host.plugins.changed'); });
   assert.equal(snapshots, 2);
+});
+
+test('界面扩展按版本列出全部扩展面，按需读取契约，区分注册和挂载诊断', async (unit) => {
+  const provider = { pluginId: 'studio.owner', generation: 2 };
+  const surface = { id: 'studio.owner.tools', version: '1' };
+  const definition = { ...surface, title: '常用操作', description: null, provider, available: true, reason: null,
+    contextSchema: { type: 'object', required: ['mode'] }, accepts: [{ kind: 'action', dataSchema: true }],
+    features: ['surface.conditions@1'], requirements: [{ kind: 'permission', id: 'example.read' }] };
+  const contribution = { id: 'example.action', title: '示例操作', kind: 'action', surface, provider, state: 'active', reason: null };
+  const presentation = { surface, presenter: provider, layout: 'menu',
+    entries: [{ id: contribution.id, state: 'unavailable', reason: 'condition_false' }] };
+  const surfaces = { known: true, definitions: [definition, { ...definition, id: 'studio.owner.empty', title: '空扩展面' }],
+    contributions: [contribution, { ...contribution, id: 'example.old', surface: { ...surface, version: '2' },
+      state: 'version_mismatch', reason: 'version_mismatch' }] };
+  const base = { snapshotVersion: 1, revision: 1, slots: { known: true, entries: [] },
+    points: { known: true, definitions: [], contributions: [] },
+    ui: { known: true, catalog: { pages: [], workspaces: [], views: [] }, instances: [] } };
+  let snapshots = 0;
+  const state = await fixture(unit, { call: async () => {
+    snapshots++;
+    if (snapshots === 2) state.context.emitHostEvent('host.ui-directory.changed', { revision: 2 });
+    return { data: { ...base, revision: snapshots, surfaces: snapshots === 1 ? surfaces : { ...surfaces, presentations: [presentation] } }, logId: null };
+  } });
+  const { ResourcesAudit } = await import('../plugins/marketplace/src/workbench/studio/operations/resources-audit.tsx');
+  await state.render(createElement(ResourcesAudit, { services: state.services, visible: true }));
+  const section = state.document.querySelector('[aria-label="扩展面目录"]'); assert.ok(section);
+  assert.match(section.textContent ?? '', /宿主未提供挂载状态/);
+  assert.match(section.textContent ?? '', /studio.owner.empty@1/);
+  assert.match(section.textContent ?? '', /studio.owner.tools@2.*版本不匹配/s);
+  assert.doesNotMatch(state.document.body.textContent ?? '', /没有待处理/);
+  const details = section.querySelector('details'); assert.ok(details);
+  const contract = details.querySelector('details'); assert.ok(contract);
+  assert.equal(section.querySelector('pre'), null);
+  await act(async () => {
+    details.open = true; contract.open = true;
+    contract.dispatchEvent(new state.document.defaultView!.Event('toggle'));
+  });
+  const schema = contract.querySelector('pre')?.textContent; assert.ok(schema);
+  assert.deepEqual(JSON.parse(schema), { contextSchema: definition.contextSchema, accepts: definition.accepts,
+    features: definition.features, requirements: definition.requirements });
+  assert.equal(snapshots, 1);
+  await act(async () => {
+    for (let count = 0; count < 10; count++) state.context.emitHostEvent('host.ui-directory.changed', { revision: 2 });
+  });
+  await act(async () => { state.context.emitHostEvent('host.ui-directory.changed', { revision: 1 }); });
+  assert.equal(snapshots, 2, '合并并发通知，忽略已读取的修订');
+  assert.equal(contract.open, true);
+  assert.match(details.textContent ?? '', /注册诊断.*example.action.*active.*menu.*条件未满足.*condition_false/s);
+  assert.match(section.textContent ?? '', /当前未挂载/);
+  const { decodeUiDirectory } = await import('../plugins/marketplace/src/workbench/ui-directory.ts');
+  for (const extra of [{ data: {} }, { when: [] }, { target: {} }, { context: {} }]) {
+    assert.throws(() => decodeUiDirectory({ ...base, surfaces: { ...surfaces,
+      contributions: [{ ...contribution, ...extra }] } }, null), /界面目录格式不兼容/);
+    assert.throws(() => decodeUiDirectory({ ...base, surfaces: { ...surfaces,
+      presentations: [{ ...presentation, ...extra }] } }, null), /界面目录格式不兼容/);
+  }
+  assert.throws(() => decodeUiDirectory({ ...base, surfaces: { ...surfaces, known: 'false' } }, null), /界面目录格式不兼容/);
 });
 
 test('托管资源操作失败时保留业务错误与对应日志', async (unit) => {

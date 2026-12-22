@@ -1,4 +1,6 @@
 import type { WebPlugin } from '@deviceforge/plugin-sdk';
+import { deviceReferenceSchema } from '@deviceforge/devices/model';
+import { appEntryActions } from './contracts.ts';
 import { createDeviceAppsInstances } from './instances.ts';
 export { DEVICE_APPS_PLUGIN_ID, DEVICE_APPS_VIEW_ID, DEVICE_APPS_VIEW } from './contracts.ts';
 
@@ -8,6 +10,16 @@ export default function createDeviceAppsPlugin(identity: Pick<WebPlugin, 'id' | 
     async activate(context) {
       const ui = context.ui;
       if (!ui) throw new Error('设备应用视图需要公开工作区能力');
+      const surfaces = context.extensions?.surfaces;
+      const actions = surfaces?.define?.({
+        ...appEntryActions(identity.id), title: '应用条目操作', features: [...surfaces.features],
+        accepts: [{ kind: 'action', dataSchema: true }],
+        contextSchema: {
+          type: 'object', additionalProperties: false, required: ['reference', 'identifier'],
+          properties: { reference: deviceReferenceSchema, identifier: { type: 'string', minLength: 1 } },
+        },
+      });
+      if (actions) context.onDispose(actions.dispose);
       const instances = createDeviceAppsInstances(context, identity.id);
       ui.register({
         views: [{

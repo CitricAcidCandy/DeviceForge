@@ -1,6 +1,6 @@
 import type { HostContext, WebPlugin, WorkspaceMount } from '@deviceforge/plugin-sdk';
 import {
-  DEFAULT_DEVICE_LAYOUT, DEVICE_DIRECTORY_VIEW_ID, DEVICE_TARGET_EVENT, DEVICE_TARGET_SERVICE,
+  DEFAULT_DEVICE_LAYOUT, DEVICE_DIRECTORY_VIEW_ID, DEVICE_ENTRY_ACTIONS, DEVICE_TARGET_EVENT, DEVICE_TARGET_SERVICE,
   DEVICE_TOOLS_POINT, DEVICE_WORKBENCH_VIEW_ID, DEVICES_PLUGIN_ID, DEVICES_WORKSPACE_ID,
   DEVICE_SCREEN_ACTIONS, DEVICE_SCREEN_SOURCES, DEVICE_CANVAS_TOOLS_POINT, canvasToolSchema, deviceIdentity, deviceTarget,
 } from './contracts.ts';
@@ -11,6 +11,7 @@ import { registerDevicePage } from './page-metadata.ts';
 import { registerDeviceHeader } from './header-registration.ts';
 import { startInitialDirectoryRead } from './initial-directory.ts';
 import { createWorkbenchControls } from './workbench-controls.ts';
+import { deviceReferenceSchema } from './entry-actions.ts';
 
 export * from './contracts.ts';
 
@@ -50,6 +51,16 @@ export default function createDevicesPlugin(
     async activate(context) {
       const ui = context.ui;
       if (!ui) throw new Error('设备插件需要公开工作区能力');
+      const surfaces = context.extensions?.surfaces;
+      const actions = surfaces?.define?.({
+        ...DEVICE_ENTRY_ACTIONS, title: '设备条目操作', features: [...surfaces.features],
+        accepts: [{ kind: 'action', dataSchema: true }],
+        contextSchema: {
+          type: 'object', additionalProperties: false, required: ['reference'],
+          properties: { reference: deviceReferenceSchema },
+        },
+      });
+      if (actions) context.onDispose(actions.dispose);
       const controls = createWorkbenchControls(context);
       migrateDeviceAppProvider(ui);
       ui.register({

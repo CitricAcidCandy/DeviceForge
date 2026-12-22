@@ -1,9 +1,9 @@
 import type {
   Dispose, JsonValue, SurfaceAccess, SurfaceActionInput, SurfaceContribution, SurfaceContributionHandle,
-  SurfaceContributionInfo, SurfaceDefinition, SurfaceDefinitionHandle, SurfaceDefinitionInfo,
-  SurfaceFeature, SurfacePresentationHandle, SurfacePresentationOptions, SurfaceRef, SurfaceViewTarget,
+  SurfaceContributionInfo, SurfaceDefinition, SurfaceDefinitionHandle, SurfaceLayout,
+  SurfacePresentationHandle, SurfacePresentationOptions, SurfaceRef, SurfaceViewTarget,
 } from '../../plugin-sdk/index.ts';
-import { HOST_DEVICE_CANVAS_SURFACE, SURFACE_FEATURES } from '../../plugin-sdk/index.ts';
+import { SURFACE_FEATURES } from '../../plugin-sdk/index.ts';
 import { HostError } from '../../plugin-sdk/models.ts';
 import { snapshotJson } from '../points/rules.ts';
 import {
@@ -12,7 +12,7 @@ import {
 } from './geometry.ts';
 import type { LayoutPreference, Rect } from './geometry.ts';
 import {
-  ALL_SURFACE_FEATURES, HOST_CANVAS_SURFACE, definitionInfo, isRecord, normalizeContribution,
+  ALL_SURFACE_FEATURES, checkSurfaceRef, deepEqual, definitionInfo, normalizeContribution,
   normalizeDefinition, resolveEntries, sameRef,
 } from './model.ts';
 import type { NormalizedContribution, NormalizedDefinition, RawContribution, ResolvedEntry } from './model.ts';
@@ -34,6 +34,7 @@ export interface SurfaceOwner {
 interface DefinitionEntry { readonly owner: SurfaceOwner; readonly normalized: NormalizedDefinition }
 interface ContributionEntry { readonly owner: SurfaceOwner; readonly normalized: NormalizedContribution }
 export interface PresentationRecord {
+  readonly layout: SurfaceLayout;
   readonly id: string;
   readonly owner: SurfaceOwner;
   readonly surface: SurfaceRef;
@@ -96,6 +97,7 @@ export interface SurfaceViewRequest {
 }
 
 export interface SurfaceRegistryOptions {
+  readonly aliases?: readonly { from: SurfaceRef; to: SurfaceRef; owner: string; title: string }[];
   readonly mountView?: (request: SurfaceViewRequest) => Promise<MountedView>;
   readonly storage?: Storage | null;
   readonly storagePrefix?: string;
@@ -121,6 +123,29 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
   const prefix = options.storagePrefix ?? 'deviceforge:surfaces:v1';
   const origin = typeof window === 'undefined' ? 'unknown' : window.location.origin;
   const userScope = options.userScope ?? 'local';
+  const aliases = options.aliases ?? [];
+  const canonical = (ref: SurfaceRef) => aliases.find(({ from }) => sameRef(ref, from))?.to ?? ref;
+  const choices = new Map<string, string | null>();
+  function choiceKey(ref: SurfaceRef, key: string) {
+    return [prefix, 'choice', ...[origin, userScope, ref.id, ref.version, key].map(encoder)].join(':');
+  }
+  function preference(ref: SurfaceRef, key: string): string | null {
+    const name = choiceKey(ref, key);
+    if (!choices.has(name)) {
+      try { choices.set(name, storage?.getItem(name) ?? null); } catch { return null; }
+    }
+    return choices.get(name) ?? null;
+  }
+  // 只有宿主渲染的选择控件可以写入，插件不能在激活时自选。
+  function chooseProvider(id: string, key: string, value: string | null) {
+    const presentation = presentations.get(id);
+    if (!presentation || !itemsFor(id).some(item => item.key === key && (value === null || item.id === value) &&
+      (item.state === 'active' || item.state === 'suppressed'))) return;
+    const name = choiceKey(presentation.surface, key);
+    choices.set(name, value);
+    try { if (value === null) storage?.removeItem(name); else storage?.setItem(name, value); } catch { /* 当前会话仍生效。 */ }
+    invalidate();
+  }
   const hostOwner: SurfaceOwner = Object.freeze({
     pluginId: 'host', generation: 0, signal: lifetime.signal, track: (dispose: Dispose) => dispose,
   });
@@ -157,13 +182,17 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
 
   function registerDefinition(owner: SurfaceOwner, normalized: NormalizedDefinition): Dispose {
     const ref = normalized.definition;
+    if (aliases.some(alias => alias.to.id === ref.id && alias.owner !== owner.pluginId)) throw new Error('扩展面所有者不匹配');
     if (definitions.has(ref.id) || contributions.has(ref.id)) throw new Error('扩展面或贡献标识重复');
     if (definitions.size >= 512) throw new Error('扩展面数量已达上限');
     const entry: DefinitionEntry = { owner, normalized };
     definitions.set(ref.id, entry);
     let release!: Dispose;
     release = ownerTracked(owner, () => {
-      if (definitions.get(ref.id) === entry) definitions.delete(ref.id);
+      if (definitions.get(ref.id) === entry) {
+        definitions.delete(ref.id);
+        for (const value of [...presentations.values()]) if (sameRef(value.surface, ref)) disposePresentation(value.id, false);
+      }
       invalidate();
     });
     invalidate();
@@ -191,10 +220,12 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     }));
   }
   function resolved(surface: SurfaceRef, context?: JsonValue): ResolvedEntry[] {
-    return resolveEntries(surface, currentDefinition(surface)?.normalized ?? null, rawContributions(), context, viewCatalog);
+    const ref = canonical(surface);
+    return resolveEntries(ref, currentDefinition(ref)?.normalized ?? null, rawContributions(), context, viewCatalog,
+      key => preference(ref, key));
   }
   function normalize(owner: SurfaceOwner, input: SurfaceContribution): NormalizedContribution {
-    return normalizeContribution(input, owner.pluginId);
+    return normalizeContribution({ ...input, surface: canonical(checkSurfaceRef(input.surface)) }, owner.pluginId);
   }
   function assertFeatures(normalized: NormalizedContribution) {
     const definition = currentDefinition(normalized.input.surface);
@@ -208,8 +239,10 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
 
   function storageKey(presentation: PresentationRecord, info: SurfaceContributionInfo): string {
     const definition = currentDefinition(info.surface);
-    const surfacePlugin = definition?.owner.pluginId ?? presentation.owner.pluginId;
-    return `${prefix}:${[origin, userScope, surfacePlugin, `${info.surface.id}@${info.surface.version}`,
+    const legacy = aliases.find(({ to }) => sameRef(to, info.surface));
+    const surfacePlugin = legacy ? 'host' : definition?.owner.pluginId ?? presentation.owner.pluginId;
+    const ref = legacy?.from ?? info.surface;
+    return `${prefix}:${[origin, userScope, surfacePlugin, `${ref.id}@${ref.version}`,
       info.provider.pluginId, info.id].map(encoder).join(':')}`;
   }
   function readPreference(key: string): LayoutPreference | null {
@@ -335,36 +368,39 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     if (notifyChange && !closed) notify();
   }
 
-  function mountView(windowId: string, target: HTMLElement, signal: AbortSignal): Promise<MountedView> {
-    const window = windows.get(windowId);
-    const presentation = window ? presentations.get(window.presentationId) : null;
-    const entry = window && presentation ? activeEntry(presentation, window.contributionId) : null;
+  function embeddedView(presentationId: string, contributionId: string) {
+    const presentation = presentations.get(presentationId);
+    const entry = presentation && activeEntry(presentation, contributionId);
+    if (!presentation || !entry || entry.raw.value.input.kind !== 'view') return null;
+    const contribution = entry.raw.value.input;
+    const input = { surface: entry.info.surface, contributionId, context: presentation.context, data: entry.info.data };
+    const identity = [entry.info.provider.generation, contribution.view.pluginId, contribution.view.viewId].join(':');
+    try {
+      const target = snapshotJson(contribution.target ? contribution.target(input) : { ...input, surface: { ...input.surface } }) as JsonValue;
+      return { identity, view: contribution.view, target, signature: JSON.stringify(target), error: null };
+    } catch {
+      return { identity, view: contribution.view, target: null, signature: '', error: '视图目标计算失败' };
+    }
+  }
+
+  function mountEmbedded(presentationId: string, contributionId: string, target: HTMLElement, signal: AbortSignal,
+    windowId = presentationId + ':' + contributionId): Promise<MountedView> {
+    const presentation = presentations.get(presentationId);
+    const view = embeddedView(presentationId, contributionId);
+    const provider = contributions.get(contributionId)?.owner;
     if (!options.mountView) return Promise.reject(new Error('宿主未提供工作区视图挂载器'));
-    if (!window || !presentation || !entry || entry.raw.value.input.kind !== 'view') {
+    if (!presentation || !view || !provider || signal.aborted) {
       return Promise.reject(new HostError('cancelled', 'surface_window_revoked', '扩展面视图已经撤销'));
     }
-    const input: SurfaceActionInput = Object.freeze({
-      surface: Object.freeze({ ...entry.info.surface }), contributionId: entry.info.id,
-      context: snapshotJson(presentation.context) as JsonValue, data: snapshotJson(entry.info.data) as JsonValue,
-    });
-    const contribution = entry.raw.value.input;
-    let viewTarget: JsonValue;
-    try {
-      viewTarget = contribution.kind === 'view' && contribution.target
-        ? contribution.target(input)
-        : {
-            surface: { id: input.surface.id, version: input.surface.version }, contributionId: input.contributionId,
-            context: input.context, data: input.data,
-          } satisfies SurfaceViewTarget;
-      viewTarget = snapshotJson(viewTarget) as JsonValue;
-    } catch (error) {
-      return Promise.reject(error instanceof Error ? error : new Error('视图目标计算失败'));
-    }
-    if (entry.raw.value.input.kind !== 'view') return Promise.reject(new Error('贡献类型不支持视图挂载'));
-    return options.mountView({
-      windowId, view: { ...entry.raw.value.input.view }, target: viewTarget, targetElement: target,
-      signal: AbortSignal.any([signal, presentation.signal]),
-    });
+    if (view.error) return Promise.reject(new Error(view.error));
+    return options.mountView({ windowId, view: { ...view.view }, target: view.target, targetElement: target,
+      signal: AbortSignal.any([signal, presentation.signal, provider.signal, presentation.owner.signal]) });
+  }
+
+  function mountView(windowId: string, target: HTMLElement, signal: AbortSignal): Promise<MountedView> {
+    const window = windows.get(windowId);
+    if (!window) return Promise.reject(new HostError('cancelled', 'surface_window_revoked', '扩展面视图已经撤销'));
+    return mountEmbedded(window.presentationId, window.contributionId, target, signal, windowId);
   }
 
   function windowSnapshot(window: WindowRecord): SurfaceWindowSnapshot | null {
@@ -404,6 +440,25 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     if (!input || !(input.anchor instanceof HTMLElement) || !(input.signal instanceof AbortSignal)) {
       throw new Error('扩展面呈现必须提供锚点、上下文和取消信号');
     }
+    const layout = input.layout ?? 'toolbar';
+    if (!['toolbar', 'menu', 'inline', 'tabs', 'overlay'].includes(layout)) throw new Error('未知的扩展面布局');
+    const original = checkSurfaceRef(ref);
+    ref = canonical(original);
+    const legacy = aliases.find(alias => sameRef(alias.from, original) && alias.owner === owner.pluginId);
+    // 仅旧版提供者仍用历史引用呈现时，按其生命周期提供兼容定义。
+    if (legacy && !currentDefinition(ref)) {
+      registerDefinition(owner, normalizeDefinition({ ...ref, title: legacy.title, features: ALL_SURFACE_FEATURES,
+        contextSchema: { type: 'object' }, accepts: [{ kind: 'action', dataSchema: true }, { kind: 'view', dataSchema: true }],
+      }, owner.pluginId));
+    }
+    const definition = currentDefinition(ref);
+    if (!definition || !sameRef(definition.normalized.definition, ref)) throw new Error('扩展面尚未定义或版本不匹配');
+    if (definition.owner.pluginId !== 'host' && (definition.owner.pluginId !== owner.pluginId ||
+        definition.owner.generation !== owner.generation)) throw new Error('仅当前扩展面所有者可以呈现');
+    if (layout !== 'toolbar' && !definition.normalized.definition.features?.includes(SURFACE_FEATURES.layouts))
+      throw new Error('该扩展面未声明布局能力');
+    if (layout !== 'menu' && layout !== 'toolbar' && definition.normalized.definition.accepts.some(item => item.kind !== 'view'))
+      throw new Error('内嵌、标签和覆盖布局只接受视图');
     const context = snapshotJson(input.context) as JsonValue;
     const regions = input.protectedRegions ? [...input.protectedRegions] : [];
     if (regions.length > 64 || regions.some((element) => !(element instanceof HTMLElement))) throw new Error('受保护区域列表无效');
@@ -411,7 +466,7 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     if (input.signal.aborted) throw new HostError('cancelled', 'surface_present_cancelled', '扩展面呈现已取消');
     const id = `surface-presentation-${++presentationSequence}`;
     const record: PresentationRecord = {
-      id, owner, surface: Object.freeze({ ...ref }), context, anchor: input.anchor,
+      id, owner, layout, surface: Object.freeze({ ...ref }), context, anchor: input.anchor,
       protectedRegions: Object.freeze(regions), bounds: input.bounds ?? null, signal: input.signal, lastError: null,
       cleanup: () => {},
     };
@@ -433,6 +488,7 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
       disposePresentation(id, true);
     };
     (record as { cleanup: () => void }).cleanup = () => {
+      released = true;
       input.signal.removeEventListener('abort', abort);
       observer?.disconnect();
       try { unmount?.(); } catch { /* 锚点可能已经随所属 DOM 移除。 */ }
@@ -507,7 +563,9 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     if (signal.aborted) return;
     presentation.lastError = null;
     void Promise.resolve().then(() => {
-      if (signal.aborted) return;
+      if (signal.aborted || presentations.get(presentationId) !== presentation ||
+          invokable(presentation, contributionId)?.entry.raw.value.input !== contribution ||
+          !deepEqual(presentation.context, input.context)) return;
       return contribution.run(input, signal);
     }).catch((error: unknown) => {
       if (!signal.aborted) presentation.lastError = error instanceof Error ? error.message : '动作执行失败';
@@ -655,10 +713,19 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
         ensure();
         const definitionInfos = [...definitions.values()].map((entry) => definitionInfo(entry.normalized, entry.owner))
           .sort((a, b) => a.id.localeCompare(b.id, 'en'));
-        const contributionInfos = rawContributions().flatMap((raw) =>
-          resolved(raw.value.input.surface, undefined).filter((entry) => entry.raw.id === raw.id).map((entry) => entry.info));
+        for (const { from, to } of aliases) {
+          const target = definitionInfos.find(info => sameRef(info, to));
+          if (target) definitionInfos.push(Object.freeze({ ...target, ...from }));
+        }
+        const refs = new Map(rawContributions().map(({ value: { input: { surface } } }) =>
+          [surface.id + '@' + surface.version, surface]));
+        const contributionInfos = [...refs.values()].flatMap(ref => resolved(ref).map(entry => entry.info));
         return Object.freeze({
           definitions: Object.freeze(definitionInfos),
+          presentations: Object.freeze([...presentations.values()].map(({ id, surface, layout, owner: presenter }) => Object.freeze({
+            surface, layout, presenter: Object.freeze({ pluginId: presenter.pluginId, generation: presenter.generation }),
+            entries: Object.freeze(itemsFor(id).map(({ id, state, reason }) => Object.freeze({ id, state, reason }))),
+          }))),
           contributions: Object.freeze(contributionInfos.sort((a, b) => a.id.localeCompare(b.id, 'en'))),
         });
       },
@@ -728,9 +795,10 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
       check(); listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    presentationInfo, contributionsFor, openStateFor, windowFor, presentationError, windowPreferences,
+    presentationInfo, contributionsFor, preference, chooseProvider,
+    title(ref: SurfaceRef) { return currentDefinition(ref)?.normalized.definition.title ?? ref.id; }, openStateFor, windowFor, presentationError, windowPreferences,
     refresh() { invalidate(); },
-    getWindow, allWindows, mountView, openContribution, invokeContribution, closeWindow,
+    getWindow, allWindows, mountView, embeddedView, mountEmbedded, openContribution, invokeContribution, closeWindow,
     minimizeWindow(id: string) { setWindowState(id, 'minimized'); },
     restoreWindow(id: string) { setWindowState(id, 'open'); },
     resetWindowLayout, beginWindowInteraction, previewWindowRect, commitWindowRect, cancelWindowInteraction,
@@ -754,34 +822,15 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
 
   // 浏览器配置天然按 origin 隔离；同一 origin 下不同用户由 userScope 分开。
   if (typeof window !== 'undefined') {
-    window.addEventListener('resize', refreshLayout);
+    const events = new window.AbortController();
+    lifetime.signal.addEventListener('abort', () => events.abort(), { once: true });
+    window.addEventListener('resize', refreshLayout, { signal: events.signal });
     window.addEventListener('storage', (event) => {
+      if (event.key === null || event.key.startsWith(prefix + ':choice:')) { choices.clear(); invalidate(); }
       if (event.key === null || event.key.startsWith(`${prefix}:`)) syncPreferencesFromStorage();
-    });
+    }, { signal: events.signal });
   }
 
-  controller.defineHostSurface({
-    ...HOST_CANVAS_SURFACE,
-    title: '设备画布工具',
-    description: '设备画面上的工具组；宿主拥有工具栏、浮窗外框、避让和偏好。',
-    features: [...ALL_SURFACE_FEATURES],
-    accepts: [
-      { kind: 'action', dataSchema: true },
-      { kind: 'view', dataSchema: true },
-    ],
-    contextSchema: {
-      type: 'object',
-      required: ['visible', 'online', 'streaming', 'permissions', 'capabilityKeys'],
-      properties: {
-        canvasId: { type: 'string' }, visible: { type: 'boolean' }, online: { type: 'boolean' },
-        streaming: { type: 'boolean' }, mode: { type: 'string' },
-        permissions: { type: 'object', required: ['input', 'control'], properties: { input: { type: 'boolean' }, control: { type: 'boolean' } } },
-        capabilityKeys: { type: 'array', items: { type: 'string' } },
-        capabilities: { type: 'array', items: { type: 'object' } },
-        canvas: { type: 'object' },
-      },
-    },
-  });
   return controller;
 }
 export type SurfaceRegistry = ReturnType<typeof createSurfaceRegistry>;

@@ -63,7 +63,67 @@ test('槽位目录从真实晚注册生成，准备、撤销和同名新代均�
   } finally { rendering.resolve(() => {}); await releaseListener?.(); await runtime.dispose(); await adapter.dispose(); browser.window.close(); }
 });
 
-test('统一界面快照只投影公开身份，卸载撤目录，不包含目标、布局、贡献数据或函数', async () => {
+test('扩展面只读目录保留契约和逐个挂载状态，更新上下文不泄露条件或载荷', async () => {
+  const browser = new JSDOM('<!doctype html><body></body>');
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'HTMLElement');
+  Object.defineProperty(globalThis, 'HTMLElement', { configurable: true, value: browser.window.HTMLElement });
+  const runtime = createFrontendRuntime({ baseUrl: 'http://127.0.0.1:7031', workspaceStorage: null,
+    panelTarget: () => null, transport: async () => { throw new Error('不得联网'); } });
+  const { host } = runtime;
+  const surface = { id: 'host.directory-test', version: '1' };
+  let changes = 0;
+  const unsubscribe = host.extensions?.subscribeEvent('host.ui-directory.changed', () => changes++);
+  try {
+    const access = host.extensions?.surfaces;
+    assert.ok(access?.define);
+    const contextSchema = { type: 'object', properties: { mode: { type: 'string' } } };
+    const accepts = [{ kind: 'action' as const, dataSchema: { type: 'object' } }];
+    const requirements = [{ kind: 'permission' as const, id: 'sample.read' }];
+    const definition = access.define({ ...surface, title: '目录测试', contextSchema, accepts, requirements, features: [...access.features] });
+    const id = 'host.directory-test.action';
+    const contribution = access.contribute({ id, surface, title: '条件操作', kind: 'action', run() {},
+      data: { value: 'private-payload' }, when: [{ path: '/context/mode', equals: 'private-condition' }] });
+    const layout = access.features.some((feature) => String(feature) === 'surface.layouts@1') ? 'menu' : 'toolbar';
+    const mount = access.present(surface, { anchor: browser.window.document.createElement('div'), signal: host.signal,
+      layout, context: { mode: 'private-context' } });
+    const read = async () => {
+      const directory = object((await snapshot(host)).surfaces);
+      assert.equal(directory.known, true);
+      assert.doesNotMatch(JSON.stringify(directory), /private-|"data"|"when"|"target"|"context"|"anchor"|"signal"|"track"/);
+      return directory;
+    };
+    const first = await read();
+    assert.ok(Array.isArray(first.definitions) && Array.isArray(first.contributions) && Array.isArray(first.presentations));
+    const info = object(first.definitions.find((entry) => object(entry).id === surface.id));
+    assert.deepEqual(info.contextSchema, contextSchema);
+    assert.deepEqual(info.accepts, accepts);
+    assert.deepEqual(info.requirements, requirements);
+    assert.deepEqual(info.features, access.features);
+    assert.equal(object(first.contributions[0]).state, 'active');
+    assert.equal(object(first.presentations[0]).layout, layout);
+    assert.deepEqual(object(first.presentations[0]).entries, [{ id, state: 'unavailable', reason: 'condition_false' }]);
+    const before = changes;
+    await read();
+    assert.equal(changes, before, '读取不能触发目录变更');
+    mount.updateContext({ mode: 'private-condition' });
+    await Promise.resolve();
+    assert.equal(changes, before + 1);
+    const next = await read();
+    assert.ok(Array.isArray(next.presentations));
+    assert.deepEqual(object(next.presentations[0]).entries, [{ id, state: 'active', reason: null }]);
+    await mount.dispose(); await contribution.dispose(); await definition.dispose();
+    const after = await read();
+    assert.deepEqual(after.presentations, []);
+    assert.deepEqual(after.contributions, []);
+    assert.doesNotMatch(JSON.stringify(after.definitions), /host.directory-test/);
+  } finally {
+    await unsubscribe?.(); await runtime.dispose(); browser.window.close();
+    if (previous) Object.defineProperty(globalThis, 'HTMLElement', previous);
+    else Reflect.deleteProperty(globalThis, 'HTMLElement');
+  }
+});
+
+test('统一界面快照只投影公开身份，卸载撤目录，不包含目标、窗口布局、贡献数据或函数', async () => {
   const runtime = createFrontendRuntime({ baseUrl: 'http://127.0.0.1:7031', workspaceStorage: null,
     panelTarget: () => null, transport: async () => { throw new Error('不得联网'); } });
   try {
@@ -81,7 +141,7 @@ test('统一界面快照只投影公开身份，卸载撤目录，不包含目�
     } });
     await runtime.webPlugins.load('directory_example');
     const value = await snapshot(runtime.host);
-    assert.doesNotMatch(JSON.stringify(value), /private-target-value|private-contribution-value|payload|layouts|"mount"/);
+    assert.doesNotMatch(JSON.stringify(value), /private-target-value|private-contribution-value|payload|"layouts"|"mount"/);
     const ui = object(value.ui), points = object(value.points);
     assert.ok(Array.isArray(ui.instances));
     assert.equal(object(ui.instances[0]).instanceId, 'directory_example.one');
