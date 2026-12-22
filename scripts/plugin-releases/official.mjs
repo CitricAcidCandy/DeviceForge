@@ -93,7 +93,8 @@ export const officialDependencies = {
       '提供 Android 包内置解析，以及清单分析、签名报告、APK 提取、APKS 构建、资源解码和 SDK 扫描。Java、apkanalyzer、apksigner、bundletool 和 apktool 为可选工具，已提供时自动绑定，缺失时仅相应扩展能力不可用；用户提供上传产物与按需签名材料。',
     tools: [
       tool('java', '/tools/java', 'java', false),
-      tool('apkanalyzer', '/tools/apkanalyzer/executable', 'apkanalyzer', false),
+      tool('aapt2', '/tools/aapt2', 'aapt2', false, '35.0.0'),
+      tool('apkanalyzer', '/tools/apkanalyzer/classpath', 'apkanalyzer', false),
       tool('apksigner', '/tools/apksigner/jar', 'jar', false),
       tool('bundletool', '/tools/bundletool/jar', 'jar', false, '1.3.0'),
       tool('apktool', '/tools/apktool/jar', 'jar', false, '2.9.0'),
@@ -102,7 +103,7 @@ export const officialDependencies = {
       input(
         '/tools',
         '按能力选择工具类型',
-        '启用工具能力时填写对应工具的 kind：APK 分析 executable，JAR 使用 java_jar；不填工具仍可使用内置解析能力。',
+        '在依赖页按需安装工具，系统自动绑定 Java 和工具入口。使用内置解析无需额外安装。',
         false,
       ),
       input(
@@ -148,11 +149,11 @@ export const officialDependencies = {
   },
   'harmony-device': {
     description:
-      '通过本机发现、共享复用或随包资源自动准备并绑定 HDC，提供鸿蒙设备发现与连接、应用管理、截图及输入。配合性能插件可采集应用 CPU 和 PSS 内存，需设备支持 HiDumper 并授权调试。',
+      '自动绑定 HDC 和 HOScrcpy，优先复用本机 JDK 11 或更高版本，缺少时联网下载 JDK 17。支持鸿蒙设备发现、连接、应用管理、实时投屏、截图及输入。配合性能插件可采集应用 CPU 和 PSS 内存，需设备支持 HiDumper 并授权调试。',
     tools: [
       tool('hdc', '/tools/hdc', 'hdc', true, '3.1.0b'),
-      tool('jdk', '/tools/java', 'java', false),
-      tool('hoscrcpy', '/tools/hoscrcpy_jar', 'jar', false, '1.0.18-beta'),
+      tool('jdk', '/tools/java', 'java', true, '17.0.21'),
+      tool('hoscrcpy', '/tools/hoscrcpy_jar', 'jar', true, '1.0.18-beta'),
     ],
     requirements: [],
   },
@@ -277,6 +278,9 @@ export async function officialSources(root, { write = false, update = false } = 
       });
       if (JSON.stringify(actual.dependencies) !== JSON.stringify(dependencies))
         throw new Error(`官方独立声明与发布声明不一致：${name}`);
+      const required = (manifest) => manifest.dependencies.filter((d) => d.required !== false).map((d) => d.id).sort();
+      if (JSON.stringify(required(value.dependencies)) !== JSON.stringify(required(dependencies)))
+        throw new Error(`官方必需依赖与发布声明不一致：${name}，请同步 dependencies.json 和 release.json`);
     }
     reports.push({
       directory: name,

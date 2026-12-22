@@ -52,15 +52,87 @@
         "pattern": "version \"([0-9]+\\.[0-9]+\\.[0-9]+)",
         "timeout_ms": 3000
       },
-      "version_requirement": "*",
+      "version_requirement": ">=17.0.0",
       "required": false,
       "requires": [],
-      "sources": [],
+      "sources": [
+        {
+          "kind": "official",
+          "url": "https://corretto.aws/downloads/resources/17.0.21.1.2/amazon-corretto-17.0.21.1.2-windows-x64-jdk.zip",
+          "platform": "win32-x64",
+          "version": "17.0.21",
+          "format": "zip",
+          "sha256": "2c8f079d861a42574718085186dccd0a15376dd6922f6abd395b4be436d780c2",
+          "size": 188398640,
+          "entries": {
+            "java": "jdk17.0.21_1/bin/java.exe"
+          }
+        }
+      ],
       "bindings": [
         {
           "component_id": "android-packages",
           "config_pointer": "/tools/java",
           "entry": "java"
+        }
+      ]
+    },
+    {
+      "id": "aapt2",
+      "entries": [
+        "aapt2",
+        "properties"
+      ],
+      "discovery": [
+        {
+          "kind": "environment",
+          "value": "AAPT2_PATH",
+          "entries": {
+            "aapt2": ".",
+            "properties": "source.properties"
+          }
+        },
+        {
+          "kind": "path",
+          "value": "aapt2.exe",
+          "entries": {
+            "aapt2": ".",
+            "properties": "source.properties"
+          }
+        },
+        {
+          "kind": "user_directory",
+          "value": "tools/aapt2",
+          "entries": {
+            "aapt2": "aapt2.exe",
+            "properties": "source.properties"
+          }
+        }
+      ],
+      "name": "Android Build Tools (AAPT2)",
+      "version_requirement": "=35.0.0",
+      "required": false,
+      "requires": [],
+      "sources": [
+        {
+          "kind": "official",
+          "url": "https://dl.google.com/android/repository/build-tools_r35_windows.zip",
+          "platform": "win32-x64",
+          "version": "35.0.0",
+          "format": "zip",
+          "sha256": "5753c679a1b90bcf6fbc9945a2ce39dfb9e74f1df0831a1e1866ae5b594326f0",
+          "size": 59878107,
+          "entries": {
+            "aapt2": "android-15/aapt2.exe",
+            "properties": "android-15/source.properties"
+          }
+        }
+      ],
+      "bindings": [
+        {
+          "component_id": "android-packages",
+          "config_pointer": "/tools/aapt2",
+          "entry": "aapt2"
         }
       ]
     },
@@ -72,21 +144,7 @@
       "discovery": [
         {
           "kind": "environment",
-          "value": "APKANALYZER_PATH",
-          "entries": {
-            "apkanalyzer": "."
-          }
-        },
-        {
-          "kind": "path",
-          "value": "apkanalyzer.exe",
-          "entries": {
-            "apkanalyzer": "."
-          }
-        },
-        {
-          "kind": "path",
-          "value": "apkanalyzer",
+          "value": "APKANALYZER_CLASSPATH",
           "entries": {
             "apkanalyzer": "."
           }
@@ -95,27 +153,35 @@
           "kind": "user_directory",
           "value": "tools/apkanalyzer",
           "entries": {
-            "apkanalyzer": "apkanalyzer.exe"
+            "apkanalyzer": "apkanalyzer-classpath.jar"
           }
         }
       ],
       "name": "Android APK 分析器",
-      "probe": {
-        "entry": "apkanalyzer",
-        "args": [
-          "--version"
-        ],
-        "pattern": "([0-9]+\\.[0-9]+\\.[0-9]+(?:\\.[0-9]+)?)",
-        "timeout_ms": 3000
-      },
+      "requires": [
+        "java",
+        "aapt2"
+      ],
       "version_requirement": "*",
       "required": false,
-      "requires": [],
-      "sources": [],
+      "sources": [
+        {
+          "kind": "official",
+          "url": "https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip",
+          "platform": "win32-x64",
+          "version": "12.0.0",
+          "format": "zip",
+          "sha256": "4d6931209eebb1bfb7c7e8b240a6a3cb3ab24479ea294f3539429574b1eec862",
+          "size": 153583359,
+          "entries": {
+            "apkanalyzer": "cmdline-tools/lib/apkanalyzer-classpath.jar"
+          }
+        }
+      ],
       "bindings": [
         {
           "component_id": "android-packages",
-          "config_pointer": "/tools/apkanalyzer/executable",
+          "config_pointer": "/tools/apkanalyzer/classpath",
           "entry": "apkanalyzer"
         }
       ]
@@ -147,7 +213,20 @@
       ],
       "version_requirement": "*",
       "required": false,
-      "sources": [],
+      "sources": [
+        {
+          "kind": "official",
+          "url": "https://dl.google.com/android/repository/build-tools_r35_windows.zip",
+          "platform": "win32-x64",
+          "version": "35.0.0",
+          "format": "zip",
+          "sha256": "5753c679a1b90bcf6fbc9945a2ce39dfb9e74f1df0831a1e1866ae5b594326f0",
+          "size": 59878107,
+          "entries": {
+            "jar": "android-15/lib/apksigner.jar"
+          }
+        }
+      ],
       "bindings": [
         {
           "component_id": "android-packages",

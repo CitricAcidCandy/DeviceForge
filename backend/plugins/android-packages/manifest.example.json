@@ -1,6 +1,6 @@
 {
   "id": "android-packages",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "protocol_version": 4,
   "args": [],
   "artifacts": {
@@ -313,32 +313,69 @@
               "minLength": 1,
               "maxLength": 4096
             },
+            "aapt2": {
+              "type": ["string", "null"],
+              "title": "AAPT2 入口",
+              "description": "由依赖管理自动绑定。手动配置时请选择同目录包含 source.properties 的 aapt2.exe。",
+              "minLength": 1,
+              "maxLength": 4096
+            },
             "apkanalyzer": {
-              "type": [
-                "object",
-                "null"
-              ],
               "title": "Apkanalyzer",
-              "additionalProperties": false,
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "title": "工具入口类型",
-                  "const": "executable",
-                  "default": "executable",
-                  "readOnly": true
-                },
-                "executable": {
-                  "type": "string",
+              "anyOf": [
+                {
+                  "type": "object",
                   "title": "可执行程序",
-                  "description": "填写单一程序名或本机绝对路径，不接受命令行拼接。",
-                  "minLength": 1,
-                  "maxLength": 4096
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "title": "工具入口类型",
+                      "const": "executable",
+                      "default": "executable",
+                      "readOnly": true
+                    },
+                    "executable": {
+                      "type": "string",
+                      "title": "可执行程序",
+                      "description": "填写单一程序名或本机绝对路径，不接受命令行拼接。",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "executable"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "title": "Java 类路径",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "title": "工具入口类型",
+                      "const": "java_classpath",
+                      "default": "java_classpath",
+                      "readOnly": true
+                    },
+                    "classpath": {
+                      "type": "string",
+                      "title": "APK 分析器类路径",
+                      "description": "由依赖管理配置 Android 命令行工具的 apkanalyzer-classpath.jar 绝对路径。",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "classpath"
+                  ]
+                },
+                {
+                  "type": "null"
                 }
-              },
-              "required": [
-                "kind",
-                "executable"
               ]
             },
             "apksigner": {

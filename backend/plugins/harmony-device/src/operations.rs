@@ -139,9 +139,9 @@ pub(crate) async fn execute(control: &Control, input: Input) -> Result<Value> {
                 "-a".into(),
             ];
             let captured = control.capture(&args).await?;
-            let output = rules::text(&captured.stdout, &captured.stderr)?;
+            let result = rules::packages(&captured.stdout, &captured.stderr)?;
             control.check()?;
-            Ok(json!({"output":output}))
+            Ok(result)
         }
         Input::Uninstall { device_id, package } => {
             let args = vec!["-t".into(), device_id, "uninstall".into(), package];

@@ -9,10 +9,12 @@ export function useInstalledMetadata(
 ) {
   const [entries, setEntries] = useState<readonly MarketplaceEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const source = marketplace.currentUrl();
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
+    setLoading(true);
     setEntries([]);
     setError(null);
     void (async () => {
@@ -33,8 +35,8 @@ export function useInstalledMetadata(
     })().catch((reason: unknown) => {
       if (!controller.signal.aborted)
         setError(reason instanceof Error ? reason.message : '已安装条目元数据读取失败');
-    });
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [marketplace, active, source, refresh]);
-  return { entries, error };
+  return { entries, error, loading };
 }

@@ -27,6 +27,69 @@ async fn successful(store: &Arc<FilePluginInstallations>, release: &InstalledRel
         .unwrap();
 }
 
+async fn component_only(
+    store: &Arc<FilePluginInstallations>,
+    artifacts: &Arc<dyn ArtifactStore>,
+    version: &str,
+    expected: Option<String>,
+) -> InstalledRelease {
+    let bytes = release_bytes(version, b"unused", false);
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut manifest: serde_json::Value =
+        serde_json::from_reader(archive.by_name("release.json").unwrap()).unwrap();
+    manifest["tools"] = json!([]);
+    let mut component = Vec::new();
+    std::io::Read::read_to_end(
+        &mut archive.by_name("components/browser.zip").unwrap(),
+        &mut component,
+    )
+    .unwrap();
+    let source = upload(
+        artifacts,
+        zip(vec![
+            ("release.json", serde_json::to_vec(&manifest).unwrap()),
+            ("components/browser.zip", component),
+        ]),
+    )
+    .await;
+    let release = store
+        .prepare(source)
+        .await
+        .unwrap()
+        .commit(expected)
+        .await
+        .unwrap();
+    successful(store, &release).await;
+    release
+}
+
+#[tokio::test]
+async fn component_only_install_and_activation_do_not_require_other_plugins_to_stop() {
+    let (_directory, artifacts, store) = setup().await;
+    let repo = repository::open(&store.root).unwrap();
+    let _other_plugin = repo.read().unwrap();
+    let first = component_only(&store, &artifacts, "1.0.0", None).await;
+    let second = component_only(&store, &artifacts, "2.0.0", Some(first.revision)).await;
+    assert!(second.tools.is_empty());
+    assert!(matches!(
+        repo.write(),
+        Err(deviceforge_tool_repository::Error::Busy)
+    ));
+}
+
+#[tokio::test]
+async fn component_only_update_keeps_then_releases_the_previous_successful_tool() {
+    let (_directory, artifacts, store) = setup().await;
+    let first = install_version(&store, &artifacts, "1.0.0", None).await;
+    successful(&store, &first).await;
+    let repo = repository::open(&store.root).unwrap();
+    let key = repository::key(&first.tools[0]);
+    let second = component_only(&store, &artifacts, "2.0.0", Some(first.revision)).await;
+    assert!(!repo.write().unwrap().references(&key).unwrap().is_empty());
+    component_only(&store, &artifacts, "3.0.0", Some(second.revision)).await;
+    assert!(repo.write().unwrap().references(&key).unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn successful_restore_skips_unactivated_previous_and_preserves_disabled_intent_and_business_data()
  {

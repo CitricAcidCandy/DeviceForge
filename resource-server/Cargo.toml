@@ -6,7 +6,7 @@ license = "MIT"
 
 [dependencies]
 apk-domain = { path = "../backend/crates/domain" }
-deviceforge-plugin-dependencies = { version = "0.1.0", git = "https://github.com/CitricAcidCandy/DeviceForge-SDK.git", rev = "df986ced6455bd56ae41697dff1047ffc5bb4a9b" }
+deviceforge-plugin-dependencies = { version = "0.1.0", git = "https://github.com/CitricAcidCandy/DeviceForge-SDK.git", rev = "df16a683cdb12a988c0a142114a3f0c649dea4ba" }
 axum = { version = "0.8", features = ["macros"] }
 bytes = "1"
 base64 = "0.22"

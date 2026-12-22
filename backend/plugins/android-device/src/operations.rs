@@ -263,7 +263,7 @@ pub(crate) async fn execute(control: &Control, config: &Config, input: Input) ->
         }
         Input::Discover => {
             let args = vec!["devices".into(), "-l".into()];
-            let output = control.capture(&args, None).await?;
+            let output = control.capture(&args, None).await.map_err(Error::discovery)?;
             let devices = discovery::parse(text(&output.stdout)?)?;
             serde_json::to_value(devices).map_err(|_| Error::Dependency("设备发现结果无法编码"))?
         }

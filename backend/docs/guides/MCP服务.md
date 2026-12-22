@@ -5,7 +5,21 @@
 
 默认使用无会话 JSON 响应，协议协商、请求解析和格式检查由 SDK 负责。测试覆盖 2026-07-28 协议工具请求。SDK 也支持旧协议初始化兼容，后续需增加具体客户端的互操作测试。
 
-## 工具
+## Agent 精简接入
+
+将客户端的服务地址设为 `http://127.0.0.1:7032/mcp?mode=compact`（直接连接 Rust 服务时默认端口为 `7031`）。所有请求须保留查询参数。重新连接后，`tools/list` 只返回下列 5 个工具，加载或卸载插件不会增加目录大小。
+
+| 工具 | 用法 |
+| --- | --- |
+| `deviceforge.search_tools` | 例如 `{"query":"截图"}`，按名称或说明匹配，每页最多 10 条简介。续页沿用 query，将 nextCursor 传入 cursor。目录变更后从第一页重查。 |
+| `deviceforge.describe_tool` | 例如 `{"name":"deviceforge.list_devices"}`，按需读取一个工具的完整参数模式及说明。 |
+| `deviceforge.call_tool` | 例如 `{"name":"deviceforge.list_devices","arguments":{}}`，按目标工具的 inputSchema 传参。 |
+| `deviceforge.get_job` | 用返回的任务 id 查询终态。 |
+| `deviceforge.cancel_job` | 用任务 id 取消排队或执行中的任务。 |
+
+精简模式沿用服务端鉴权和调试工具的本机访问限制。客户端若按工具名审批，需核对 `call_tool` 的目标名称和参数，避免整体自动批准。依赖逐个工具授权或直接调用原工具名的客户端应继续使用 `/mcp`。按需读取的大型参数定义、全量 `list_operations` 和任务结果仍会占用上下文。
+
+## 完整目录
 全部运行时操作贡献作为同名工具注册，包括服务器插件。工具输入模式直接复用操作模式，提交返回任务 ID 和排队状态。工具调用成功只证明任务已提交；必须读取最终状态判断设备动作是否成功。
 
 额外管理工具：`deviceforge.list_operations` 不接收参数；`deviceforge.get_job` 和 `deviceforge.cancel_job` 接收 `id`；`deviceforge.job_events` 接收 `id` 与可选 `after`。工具发现按 100 条分页，返回游标。错误通过工具结果的 `isError` 和结构化错误报告。

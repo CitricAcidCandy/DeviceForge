@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { Dispose, HostContext } from '@deviceforge/plugin-sdk';
 import {
@@ -53,23 +53,25 @@ export function DeviceHeader({ model }: { readonly model: DeviceHeaderModel }) {
             {rows.length} 台{rows.length > 0 ? ` · ${online.length} 在线` : ''}
           </span>
         </div>
-        {rows.length === 0 ? <div className="flex flex-col items-center gap-2 px-6 py-5 text-center">
+        {rows.length === 0 ? (state.pending || state.feedback ? null : <div className="flex flex-col items-center gap-2 px-6 py-5 text-center">
           <span className="grid size-10 place-items-center rounded-full bg-surface-sunken text-faint"><HeaderIcon name="phone" className="size-[18px]" /></span>
           <strong className="text-[13px] font-semibold text-ink">尚未发现设备</strong>
           <p className="max-w-[240px] text-[11.5px] leading-relaxed text-faint">连接设备后点下方「发现设备」，或直接在设备页输入连接地址。</p>
           <Button size="sm" asChild className="mt-1 min-w-28"><a href="#/devices" onClick={() => setOpen(false)}>去设备页</a></Button>
-        </div> : <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2" onScroll={() => setPreview(null)}>
+        </div>) : <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2" onScroll={() => setPreview(null)}>
           <DropdownMenuRadioGroup value={selectedKey} onValueChange={choose}>
             {online.length > 0 && <DropdownMenuGroup><DropdownMenuLabel className="sr-only">在线</DropdownMenuLabel>{online.map(renderRow)}</DropdownMenuGroup>}
             {rest.length > 0 && <DropdownMenuGroup><DropdownMenuSeparator className="mx-4 my-1.5 h-px bg-hairline" />
               <DropdownMenuLabel className="px-4 pb-1 pt-1.5 text-[11px] font-medium text-ghost">离线与待授权</DropdownMenuLabel>{rest.map(renderRow)}</DropdownMenuGroup>}
           </DropdownMenuRadioGroup>
         </div>}
+        {state.pending && <p role="status" className="px-4 py-3 text-xs leading-5 text-body">{state.progress}</p>}
         {state.feedback && <div role={state.feedback.outcome === 'failed' || state.feedback.outcome === 'partial' ? 'alert' : 'status'}
           className="max-h-36 shrink-0 overflow-auto border-t border-hairline px-4 py-2 text-[11px] leading-5 text-body">
           <p>{state.feedback.message}</p>
           {state.feedback.logId && <p className="select-all break-all font-mono text-[10px] text-faint">日志 {state.feedback.logId}</p>}
-          {state.feedback.details.map((failure) => <p key={failure.provider} className="break-words text-warning">{failure.provider}：{failure.message}{failure.logId ? ` · ${failure.logId}` : ''}</p>)}
+          {state.feedback.details.filter((failure) => failure.logId && failure.logId !== state.feedback?.logId)
+            .map((failure) => <p key={failure.provider} className="select-all break-words text-faint">{failure.provider} · {failure.logId}</p>)}
         </div>}
         <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-hairline p-2">
           <DropdownMenuItem disabled={state.pending} className="h-9 cursor-pointer gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-ink data-[disabled]:text-ghost"
@@ -109,22 +111,14 @@ function ConnectDevice({ controls }: { readonly controls: WorkbenchControls }) {
   </button>;
 }
 
-function DiscoverDevices({ model, controls }: { readonly model: DeviceHeaderModel; readonly controls: WorkbenchControls }) {
-  const state = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
-  const [notice, setNotice] = useState('');
-  const label = state.pending ? '取消等待设备发现' : '重新发现设备';
-  const discover = async () => {
-    if (model.snapshot().pending) { model.cancel(); return; }
-    setNotice('');
-    await model.discover();
-    const feedback = model.snapshot().feedback;
-    if (!feedback) return;
-    if (!await controls.message(feedback.outcome === 'completed' ? 'success' : 'error', feedback.message)) setNotice(feedback.message);
-  };
-  useEffect(() => controls.registerDiscovery(discover), [controls, model]);
+function DiscoverDevices({ controls }: { readonly controls: WorkbenchControls }) {
+  const { pending, notice } = useSyncExternalStore(controls.subscribe, controls.discoverySnapshot, controls.discoverySnapshot);
+  const label = pending ? '正在发现设备' : '重新发现设备';
   return <div className="flex items-center gap-1">
-    <button type="button" title={label} aria-label={label} onClick={discover} className="grid size-10 place-items-center rounded-lg hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring">
-      <HeaderIcon name="refresh" className={`size-[18px] ${state.pending ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+    {pending && <button type="button" aria-label="取消等待设备发现" onClick={controls.cancelDiscovery}
+      className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-surface-hover">取消</button>}
+    <button type="button" title={label} aria-label={label} disabled={pending} onClick={() => void controls.discover()} className="grid size-10 place-items-center rounded-lg enabled:hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring">
+      <HeaderIcon name="refresh" className={`size-[18px] ${pending ? 'animate-spin motion-reduce:animate-none' : ''}`} />
     </button>
     {notice && <span role="status" className="max-w-44 text-xs">{notice}</span>}
   </div>;
@@ -132,11 +126,12 @@ function DiscoverDevices({ model, controls }: { readonly model: DeviceHeaderMode
 
 export function mountDeviceHeader(target: HTMLElement, context: HostContext, controls?: WorkbenchControls, placement: 'context' | 'tools' | 'primary' = 'context'): Dispose {
   if (placement === 'primary' && controls) return hostUi().mountReact(target, <ConnectDevice controls={controls} />);
+  if (placement === 'tools' && controls) return hostUi().mountReact(target, <DiscoverDevices controls={controls} />);
+  if (controls?.headerModel) return hostUi().mountReact(target, <ConnectedHeader controls={controls} model={controls.headerModel} />);
   const model = createDeviceHeader(context);
   const releaseModel = context.onDispose(model.dispose);
   let releaseUi: Dispose;
-  try { releaseUi = hostUi().mountReact(target, controls && placement === 'tools' ? <DiscoverDevices controls={controls} model={model} />
-    : controls ? <ConnectedHeader controls={controls} model={model} /> : <DeviceHeader model={model} />); }
+  try { releaseUi = hostUi().mountReact(target, <DeviceHeader model={model} />); }
   catch (error) { void releaseModel(); throw error; }
   let released = false;
   return async () => {

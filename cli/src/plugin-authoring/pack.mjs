@@ -5,6 +5,7 @@ import { inside, readJson, regularFile, packagePath } from '../paths.mjs';
 import { writeTgz, writeZip } from '../../../scripts/plugin-releases/archive.mjs';
 import { validateRelease, releaseResources } from '../../../scripts/plugin-releases/contract.mjs';
 import { prepareDependencies } from '../../../scripts/plugin-releases/pack-dependencies.mjs';
+import { dependencyDelivery, targetDependencyPlatform } from './core/dependencies.mjs';
 import { measureFile, verifyFile } from '../../../scripts/plugin-releases/io.mjs';
 import { jsonBytes, digestBytes, verifyReleaseDirectory } from '../../../scripts/plugin-releases/pack.mjs';
 import { normalizeManifest } from './manifest.mjs';
@@ -49,7 +50,9 @@ export async function packPlugin({ source = 'manifest.json', destination, platfo
         variants: [{ platform: entry.runtime === 'browser' ? 'any' : platform, format: 'tgz',
           path: `blobs/${measured.sha256}`, ...measured }] });
     }
-    const manifest = validateRelease({ ...declaration.release, components, dependencies });
+    const manifest = validateRelease({ ...declaration.release, dependencies,
+      components: targetDependencyPlatform(components, dependencies, platform) });
+    const delivery = dependencyDelivery(manifest, platform);
     const resources = releaseResources(manifest);
     for (const resource of resources) {
       signal?.throwIfAborted();
@@ -70,7 +73,7 @@ export async function packPlugin({ source = 'manifest.json', destination, platfo
     const unique = new Map(resources.map((resource) => [resource.path, { name: resource.path, path: join(staging, resource.path) }]));
     await writeZip(archive, [{ name: 'release.json', bytes: manifestBytes },
       { name: 'market.json', bytes: jsonBytes(market) }, ...unique.values()]);
-    const report = { id: manifest.id, version: manifest.version, platform, revision: digestBytes(manifestBytes),
+    const report = { id: manifest.id, version: manifest.version, platform, ...delivery, revision: digestBytes(manifestBytes),
       components: components.length, resources: unique.size, archive: join(target, archiveName),
       ...(await measureFile(archive)) };
     await writeFile(join(staging, 'pack-report.json'), jsonBytes(report), { flag: 'wx' });

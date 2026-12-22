@@ -25,11 +25,6 @@ pub(crate) async fn current(
                 .filter(move |document| document.target == side && document.topic == topic)
         })
         .collect();
-    if topic == "dependencies" && target != "frontend" {
-        response["runtime_notes"] = json!([
-            "Java 需在运行 DeviceForge 服务的电脑自行安装。设置 JAVA_HOME 或将 java 加入 PATH，重启服务后重新检测插件依赖。使用 bundletool、apktool 等 JAR 前先确认 Java 已就绪。"
-        ]);
-    }
     response["documents"] =
         serde_json::to_value(documents).map_err(|_| Error::Invalid("指南正文无法编码".into()))?;
     let metadata = metadata(&view);
@@ -78,7 +73,7 @@ pub(crate) async fn update(
 pub(crate) fn get(input: Value) -> Result<Value> {
     let input: Input = serde_json::from_value(input)
         .map_err(|error| Error::Invalid(format!("插件指南参数无效：{error}")))?;
-    Ok(json!({
+    let mut response = json!({
         "guide_version": deviceforge_plugin_guide::GUIDE_VERSION,
         "host_version": env!("CARGO_PKG_VERSION"),
         "frontend_sdk_version": 2,
@@ -98,13 +93,45 @@ pub(crate) fn get(input: Value) -> Result<Value> {
         "release_host_api_versions": [2],
         "authoring_manifest_versions": [1],
         "authoring_cli_commands": ["plugin pack", "plugin plan", "plugin publish"],
-        "fullstack_workflow": "先定义服务器操作、对象输入模式与结果/产物格式；服务器组件保持便携包格式，浏览器组件保持 SDK v2 ESM 格式。新完整发布使用 release.json(format_version=2,host_api_version=2) 与统一 dependencies；独立组件在包根携带 dependencies.json，v1 保留读取兼容。一次插件安装先检测后端电脑环境及 DEVICEFORGE_USER_DIR（默认 ~/.deviceforge）共享仓库，兼容工具零下载复用，只自动下载缺失必需项；启动及重新检测不下载，面板安装用于失败重试与可选项。市场优先、声明的官方 HTTPS 来源兜底，完整性失败不可换源掩盖；固定平台、版本、摘要、大小和入口，原样保留用户手动配置，自动绑定仅写 DEVICEFORGE_PLUGIN_RESOURCES 指向的有效快照。缺依赖为 dependencies_required，缺账号等输入为 configuration_required。在线发布先查市场 /api/v1/capabilities，资源先上传、清单后上传、catalog 最后提交；主 npm 包不包含工具。HTTP/MCP/CLI 共用依赖用例，target.kind 为 release/server/browser，所属组件归并完整发布。浏览器不直接执行本机工具，使用公开 HostContext 调用服务器操作并查询终态。协议 5 独立；旧单组件入口不能拆装完整发布所属组件。"
-    }))
+        "fullstack_workflow": "先定义服务器操作、对象输入模式与结果/产物格式；服务器组件保持便携包格式，浏览器组件保持 SDK v2 ESM 格式。新完整发布使用 release.json(format_version=2,host_api_version=2) 与统一 dependencies；独立组件在包根携带 dependencies.json，v1 保留读取兼容。一次插件安装先检测后端电脑环境及 DEVICEFORGE_USER_DIR（默认 ~/.deviceforge）共享仓库，兼容工具零下载复用，只自动下载缺失必需项；启动及重新检测不下载，面板安装用于失败重试与可选项。市场优先、声明的官方 HTTPS 来源兜底，完整性失败不可换源掩盖；固定平台、版本、摘要、大小和入口，原样保留用户手动配置，自动绑定仅写 DEVICEFORGE_PLUGIN_RESOURCES 指向的有效快照。缺依赖为 dependencies_required，缺账号等输入为 configuration_required。在线发布先查市场 /api/v1/capabilities，资源先上传、清单后上传、catalog 最后提交；全量 npm 包中的随附插件 ZIP 可携带已核验的市场工具归档，外链工具按需下载。HTTP/MCP/CLI 共用依赖用例，target.kind 为 release/server/browser，所属组件归并完整发布。浏览器不直接执行本机工具，使用公开 HostContext 调用服务器操作并查询终态。协议 5 独立；旧单组件入口不能拆装完整发布所属组件。"
+    });
+    if matches!(
+        response["topic"].as_str(),
+        Some("dependencies" | "packaging" | "validation")
+    ) {
+        response["runtime_notes"] = json!([
+            "发布前逐平台检查必需工具及 requires 前置项。用 dependency_files 提供可再分发的归档，或在 sources 声明可信官方 HTTPS 原包，固定版本、平台、大小、SHA-256 和完整入口。sources:[] 只能发现本机工具。手动例外须有 discovery 和指向同一组件及配置路径的必填 requirements 说明。",
+            "列全脚本解释器、DLL、JAR 和 bindings。Java 等大运行时优先复用兼容版本，缺少时按声明下载。可选项应能单独补装。账号、签名材料和设备授权由用户提供。",
+            "用空 DEVICEFORGE_USER_DIR、无预装工具的后端验证 ZIP 和市场首装。核对任务终态、ready、实际入口与功能，验证失败后重试、再次安装复用和手动配置保留。仅重新检测不会下载。"
+        ]);
+    }
+    Ok(response)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_authoring_targets_explain_delivery_and_clean_install() {
+        for target in ["frontend", "backend", "fullstack"] {
+            for topic in ["dependencies", "packaging", "validation"] {
+                let response = get(json!({"target":target,"topic":topic})).unwrap();
+                let notes = response["runtime_notes"].to_string();
+                for term in [
+                    "dependency_files",
+                    "sources:[]",
+                    "requires",
+                    "SHA-256",
+                    "DEVICEFORGE_USER_DIR",
+                    "重试",
+                ] {
+                    assert!(notes.contains(term), "{target}/{topic} 缺少 {term}");
+                }
+                assert!(!notes.contains("Java 需在运行"));
+            }
+        }
+    }
 
     #[test]
     fn authoring_manifest_and_market_are_directly_documented() {
@@ -238,7 +265,10 @@ mod tests {
         ];
         for (target, topic, terms) in cases {
             let response = get(json!({"target": target, "topic": topic})).unwrap();
-            assert_eq!(response["guide_version"], 5);
+            assert_eq!(
+                response["guide_version"],
+                deviceforge_plugin_guide::GUIDE_VERSION
+            );
             assert_eq!(
                 response["backend_task_protocol_versions"],
                 json!([1, 2, 3, 4, 6])

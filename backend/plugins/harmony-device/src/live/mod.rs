@@ -1,9 +1,9 @@
 mod bridge;
-pub(crate) use bridge::status;
 use apk_plugin_sdk::{
     cooperative::{CleanupOutcome, REQUEST_LIMIT},
     session::{SESSION_CHUNK_LIMIT, SessionOpen, SessionStream},
 };
+pub(crate) use bridge::status;
 use deviceforge_plugin_runtime::{
     Execution, InvocationContext, SessionInput, SessionOptions, SessionOutput,
 };
@@ -105,7 +105,20 @@ async fn execute(
         },
         error = relay(&mut bridge.video, &output) => Err(error),
     };
-    match bridge.stop().await {
+    let hdc = bridge.hdc.clone();
+    let serial = bridge.serial.clone();
+    let stopped = bridge
+        .stop(result.is_err() && context.check().is_ok())
+        .await;
+    // SDK 的视频异常不能区分 USB 授权丢失和编码失败。退出并清理后再确认原设备。
+    if stopped.is_ok()
+        && result.is_err()
+        && context.check().is_ok()
+        && let Err(reason) = bridge::check_target(&context, &hdc, &serial).await
+    {
+        return Execution::complete(Err(reason.into()));
+    }
+    match stopped {
         Ok(3) => Execution::complete(Err("HOScrcpy 设备离线，请重新连接并授权 HDC".into())),
         Ok(4) => Execution::complete(Err("HOScrcpy 视频流中断".into())),
         Ok(_) => Execution::complete(result),
@@ -140,7 +153,7 @@ async fn relay<R: AsyncRead + Unpin>(reader: &mut R, output: &SessionOutput) -> 
             first = false;
             match time::timeout(Duration::from_secs(25), frame(reader)).await {
                 Ok(result) => result,
-                Err(_) => return "HOScrcpy 首帧超时，请检查设备授权".into(),
+                Err(_) => return "HOScrcpy 首帧超时，请检查设备屏幕状态和投屏服务".into(),
             }
         } else {
             frame(reader).await

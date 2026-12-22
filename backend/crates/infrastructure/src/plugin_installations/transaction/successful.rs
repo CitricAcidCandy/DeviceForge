@@ -114,8 +114,20 @@ pub(in crate::plugin_installations) fn mark(
     {
         return Ok(());
     }
-    let repository = repository::open(&store.root)?;
-    let writer = repository.write().map_err(repository::error)?;
+    // 成功历史截断可能撤销旧工具引用，必须同时检查新记录和已有历史。
+    let changes_tools = !current.tools.is_empty()
+        || history
+            .entries
+            .iter()
+            .any(|entry| !entry.evidence.release.tools.is_empty());
+    let writer = if changes_tools {
+        Some(repository::installation_writer(
+            &repository::open(&store.root)?,
+            None,
+        )?)
+    } else {
+        None
+    };
     let snapshot = SuccessSnapshot {
         evidence: SuccessfulRelease {
             release: current.clone(),
@@ -133,7 +145,10 @@ pub(in crate::plugin_installations) fn mark(
     history.entries.truncate(2);
     paths::create_directory(&store.root, "installations/successful")?;
     paths::write_bounded(&history_path(&store.root, id), &history, 2 * JOURNAL_LIMIT)?;
-    repository::sync(store, &writer, &[])
+    if let Some(writer) = writer {
+        repository::sync(store, &writer, &[])?;
+    }
+    Ok(())
 }
 
 fn choose(store: &FilePluginInstallations, id: &str, expected: &str) -> Result<SuccessSnapshot> {

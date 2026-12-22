@@ -1,5 +1,6 @@
 import type { DeviceRef, HostContext } from '@deviceforge/plugin-sdk';
 import { sameDevice } from './contracts.ts';
+import { createDeviceHeader } from './header-model.ts';
 
 interface WorkbenchActions {
   readonly initial: boolean;
@@ -15,20 +16,46 @@ interface WorkbenchHeader {
 export function createWorkbenchControls(context: HostContext) {
   const listeners = new Set<() => void>();
   let current: WorkbenchHeader | null = null;
-  let discovery: (() => void) | null = null;
+  // 归属插件生命周期，顶栏视图重挂载不撤销正在进行的扫描。
+  const headerModel = context.devices ? createDeviceHeader(context) : null;
+  let discoveryState = { pending: false, progress: '', error: '', logId: null as string | null, notice: '' };
+  headerModel?.subscribe(() => {
+    const { pending, progress: scanning, feedback } = headerModel.snapshot();
+    const progress = feedback?.outcome === 'cancelled' ? feedback.message : scanning;
+    const failed = feedback?.outcome === 'failed' || feedback?.outcome === 'partial';
+    const error = failed ? feedback.message : '';
+    const logId = failed ? feedback.logId : null;
+    if (discoveryState.pending === pending && discoveryState.progress === progress &&
+        discoveryState.error === error && discoveryState.logId === logId) return;
+    discoveryState = { pending, progress, error, logId, notice: '' };
+    for (const notify of listeners) notify();
+  });
   function publish(header: WorkbenchHeader | null) {
     current = header;
     for (const notify of listeners) notify();
   }
-  return {
-    registerDiscovery(run: () => void) {
-      discovery = run;
-      return () => { if (discovery === run) discovery = null; };
-    },
-    discover() {
-      if (!discovery) return false;
-      discovery();
+  async function message(level: 'success' | 'error', title: string) {
+    if (!context.services || context.signal.aborted) return false;
+    try {
+      await context.services.call({ id: 'host.message', version: '1' }, { action: 'publish', level, title }, context.signal);
       return true;
+    } catch { return false; }
+  }
+  return {
+    headerModel,
+    discoverySnapshot: () => discoveryState,
+    cancelDiscovery: () => headerModel?.cancel(),
+    async discover(source: 'automatic' | 'manual' = 'manual') {
+      if (!headerModel || context.signal.aborted || headerModel.snapshot().pending) return;
+      await headerModel.discover();
+      const { feedback } = headerModel.snapshot();
+      if (source === 'automatic' || !feedback || feedback.outcome === 'cancelled' || context.signal.aborted) return;
+      const completed = discoveryState;
+      const sent = await message(feedback.outcome === 'completed' ? 'success' : 'error', feedback.message);
+      if (!sent && discoveryState === completed && !context.signal.aborted) {
+        discoveryState = { ...completed, notice: feedback.message };
+        for (const notify of listeners) notify();
+      }
     },
     snapshot: () => current,
     subscribe(listener: () => void) {
@@ -40,13 +67,7 @@ export function createWorkbenchControls(context: HostContext) {
       publish(header);
       return () => { if (current === header) publish(null); };
     },
-    async message(level: 'success' | 'error', title: string) {
-      if (!context.services || context.signal.aborted) return false;
-      try {
-        await context.services.call({ id: 'host.message', version: '1' }, { action: 'publish', level, title }, context.signal);
-        return true;
-      } catch { return false; }
-    },
+    message,
     select(previous: DeviceRef | null, target: DeviceRef | null): boolean {
       if (!context.devices || context.signal.aborted) return false;
       const devices = context.devices;

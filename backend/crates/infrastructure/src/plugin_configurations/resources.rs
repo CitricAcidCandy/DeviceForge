@@ -134,7 +134,7 @@ pub(super) fn effective(
         {
             continue;
         }
-        let replacement = Value::String(entry.to_string_lossy().into_owned());
+        let replacement = Value::String(plugin_entry_path(entry));
         if let Some(definition) = &definition {
             values = schema::bind(
                 &definition.schema,
@@ -169,6 +169,24 @@ pub(super) fn effective(
         storage::write(&destination, &values)?;
     }
     Ok(destination)
+}
+
+// Java 等外部工具无法用 Windows 扩展路径加载类。只转换交给插件的值，
+// 保留仓库快照、租约和用户配置的原始路径，并确认普通路径仍指向同一入口。
+fn plugin_entry_path(entry: &std::path::Path) -> String {
+    let value = entry.to_string_lossy();
+    #[cfg(windows)]
+    if let Some(rest) = value.strip_prefix(r"\\?\") {
+        let candidate = match rest.strip_prefix(r"UNC\") {
+            Some(unc) => format!(r"\\{unc}"),
+            None if std::path::Path::new(rest).is_absolute() => rest.to_owned(),
+            None => return value.into_owned(),
+        };
+        if std::fs::canonicalize(&candidate).is_ok_and(|resolved| resolved == entry) {
+            return candidate;
+        }
+    }
+    value.into_owned()
 }
 
 fn set_pointer(value: &mut Value, pointer: &str, replacement: Value) -> Result<()> {
@@ -213,6 +231,21 @@ fn set_pointer(value: &mut Value, pointer: &str, replacement: Value) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn managed_entries_are_usable_as_java_classpaths_without_changing_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let jar = directory.path().join("工具 classpath.jar");
+        std::fs::write(&jar, b"test").unwrap();
+        let entry = jar.canonicalize().unwrap();
+        let argument = plugin_entry_path(&entry);
+        assert!(!argument.starts_with(r"\\?\"));
+        assert_eq!(std::fs::canonicalize(&argument).unwrap(), entry);
+        assert_eq!(plugin_entry_path(std::path::Path::new(&argument)), argument);
+        let missing = entry.with_file_name("missing.jar");
+        assert_eq!(plugin_entry_path(&missing), missing.to_string_lossy());
+    }
+
     #[test]
     fn pointer_updates_existing_arrays_and_rejects_invalid_indices() {
         let mut value = serde_json::json!({"items":[{"tool":"old"}],"a/b":null});

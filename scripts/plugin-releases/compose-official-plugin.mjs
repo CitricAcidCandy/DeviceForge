@@ -2,6 +2,7 @@ import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { writeZip } from './archive.mjs';
 import { releaseResources, validateRelease } from './contract.mjs';
+import { dependencyDelivery } from './dependencies.mjs';
 import { measureFile, readJson } from './io.mjs';
 import { digestBytes, jsonBytes, verifyReleaseDirectory } from './pack.mjs';
 import { pluginComposition } from './official-plugin-groups.mjs';
@@ -104,6 +105,7 @@ export async function composeOfficialPlugin({ root, group, sources, destination 
       await mkdir(dirname(path), { recursive: true });
       await copyFile(join(stage, resource.path), path);
     }
+    const delivery = dependencyDelivery(manifest, 'win32-x64');
     await verifyReleaseDirectory(stage);
     const archive = join(stage, 'plugin.zip');
     await writeZip(archive, [
@@ -112,7 +114,7 @@ export async function composeOfficialPlugin({ root, group, sources, destination 
       ...members.values(),
     ]);
     const report = {
-      id: manifest.id, version: manifest.version, platform: 'win32-x64', composition,
+      id: manifest.id, version: manifest.version, platform: 'win32-x64', composition, ...delivery,
       revision: digestBytes(manifestBytes), archive: join(target, basename(archive)),
       components: manifest.components.map(({ id, kind, version }) => ({ id, kind, version })),
       resources: members.size, resources_verified: members.size, directory_verified: true,

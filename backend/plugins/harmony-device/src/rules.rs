@@ -16,7 +16,10 @@ pub(crate) fn serial(value: &str) -> Result<()> {
 pub(crate) fn package(value: &str) -> Result<()> {
     if value.len() > 200
         || !value.contains('.')
-        || !value.split('.').all(|part| {
+        || !value.split('.').enumerate().all(|(index, part)| {
+            if index > 0 && !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()) {
+                return true;
+            }
             let mut bytes = part.bytes();
             bytes
                 .next()
@@ -27,6 +30,45 @@ pub(crate) fn package(value: &str) -> Result<()> {
         return Err(Error::Invalid("应用包名须为最多200字节的点分ASCII标识"));
     }
     Ok(())
+}
+
+// bm dump -a 在真机上可带用户分组标题。不能把混入的诊断当成成功的应用清单。
+pub(crate) fn packages(stdout: &[u8], stderr: &[u8]) -> Result<serde_json::Value> {
+    // 先按整行验证包名，避免把合法的 com.example.offline 等误判为错误。
+    let output =
+        std::str::from_utf8(stdout).map_err(|_| Error::Dependency("HDC输出不是有效UTF-8"))?;
+    text(b"", stderr)?;
+    let mut names = Vec::new();
+    let mut grouped = false;
+    for line in output.lines().map(str::trim).filter(|s| !s.is_empty()) {
+        if line
+            .strip_prefix("ID: ")
+            .and_then(|s| s.strip_suffix(':'))
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        {
+            if grouped || !names.is_empty() {
+                return Err(Error::Dependency(
+                    "发现多个用户的应用清单，无法确定当前用户",
+                ));
+            }
+            grouped = true;
+            continue;
+        }
+        if package(line).is_err() {
+            text(line.as_bytes(), b"")?;
+            return Err(Error::Dependency("无法识别设备返回的应用列表"));
+        }
+        names.push(line);
+    }
+    let mut result = serde_json::json!({"output": names.join("\n")});
+    if grouped
+        || names
+            .iter()
+            .any(|name| name.split('.').any(|s| s.as_bytes()[0].is_ascii_digit()))
+    {
+        result["identifier_format"] = serde_json::json!("bundle-name");
+    }
+    Ok(result)
 }
 
 pub(crate) fn artifact_id(value: &str) -> Result<()> {
@@ -116,6 +158,33 @@ pub(crate) fn success(stdout: &[u8], stderr: &[u8], install: bool) -> Result<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn application_list_accepts_user_header_and_numeric_segments_only() {
+        let result = packages(
+            b"ID: 100:\r\r\n  com.example.app\r\ncom.example.1234567890123456789\n",
+            b"",
+        )
+        .unwrap();
+        assert_eq!(
+            result["output"],
+            "com.example.app\ncom.example.1234567890123456789"
+        );
+        assert_eq!(result["identifier_format"], "bundle-name");
+        assert_eq!(
+            packages(b"com.example.offline\ncom.failed.app", b"").unwrap()["output"],
+            "com.example.offline\ncom.failed.app"
+        );
+        for invalid in [
+            "ID: -1:",
+            "ID: 1:\nID: 2:",
+            "com.example.app\nNo target",
+            "com.1bad",
+            "Unauthorized",
+        ] {
+            assert!(packages(invalid.as_bytes(), b"").is_err());
+        }
+    }
 
     #[test]
     fn identifiers_keep_original_hdc_ascii_qualification() {

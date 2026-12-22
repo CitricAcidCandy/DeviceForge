@@ -41,13 +41,15 @@ import { resolveAdvancedMirroringSettings } from './advanced-settings.ts';
 import { AdvancedSettings } from './AdvancedSettings/index.tsx';
 import { useMediaKeyboard } from './use-media-keyboard.ts';
 import { useMediaClipboard } from './use-media-clipboard.ts';
+import { useCanvasTools } from './CanvasTools.tsx';
+import { resolveCanvasOnline, sameDeviceRef } from './canvas-tools-model.ts';
 import { MediaOwnershipControls } from './MediaOwnershipControls/index.tsx';
 import { RecoveryPanel, usePluginRecovery } from './RecoveryPanel/index.tsx';
 import { createMediaShareUrl, isLocalShareHost, parseMediaShare, resolveMediaShareControl, shareOrigins } from './media-share.ts';
 import { useBlobUrl } from '../../../ui.tsx';
 import type { ScreenServices } from '../../../services.ts';
 import type { MirroringControl } from '@deviceforge/business-kit/media';
-import type { DeviceRef } from '@deviceforge/plugin-sdk';
+import type { DeviceRef, HostContext } from '@deviceforge/plugin-sdk';
 import './workspace.css';
 
 /** 右栏两个面：画面参数与应用。舞台常驻，切面不覆盖画面。 */
@@ -72,8 +74,15 @@ export function DeviceScreen({
   applicationContent,
   applicationAvailable = true,
   studio,
+  canvas: canvasBinding,
 }: {
   studio?: StudioControls;
+  canvas?: {
+    readonly context: HostContext;
+    readonly canvasId: string;
+    readonly reference: DeviceRef | null;
+    readonly signal: AbortSignal;
+  };
   services: ScreenServices;
   active: boolean;
   /** 右栏当前面；独立挂载（如测试与浏览器夹具）时可以不给，默认停在画面参数。 */
@@ -742,6 +751,46 @@ export function DeviceScreen({
     : reader.pending ? '正在读取画面' : advancedSettings.input === null ? '请检查画面参数' : null;
   const sample = studio && device.selection && !videoSize && !activeSession && !reader.pending && !shareInfo;
   const showSample = !!sample && !(pluginBlocked && studio?.panelOpen);
+  const canvasMode = activeSession || status === 'streaming' ? 'session' : sample ? 'sample' : 'idle';
+  const canvasFallbackSignal = useMemo(() => {
+    const controller = new AbortController();
+    controller.abort();
+    return controller.signal;
+  }, []);
+  const canvasRef = canvasBinding?.reference ?? null;
+  const canvasTools = useCanvasTools({
+    context: canvasBinding?.context ?? services.context,
+    canvasId: canvasBinding?.canvasId ?? 'unbound',
+    reference: canvasRef ?? { providerId: '', generation: '', localId: '' },
+    active: Boolean(studio && canvasBinding && canvasRef && active),
+    mode: canvasMode,
+    streaming: status === 'streaming',
+    input: () => {
+      if (!active || shareInfo || !canvasRef) return false;
+      const latest = services.devices.snapshot();
+      if (!resolveCanvasOnline(latest, canvasRef)) return false;
+      if (!services.hasInput()) return false;
+      if (activeSession && (!sameDeviceRef(liveReference, canvasRef) ||
+          (ownership && (ownership.blocked || ownership.transitioning || (control && !ownership.hasControl))))) {
+        return false;
+      }
+      return true;
+    },
+    control: () => {
+      if (!canvasRef) return false;
+      if (activeSession && !sameDeviceRef(liveReference, canvasRef)) return false;
+      return Boolean(controlReady);
+    },
+    stage,
+    signal: canvasBinding?.signal ?? canvasFallbackSignal,
+    onBeforeOpen: () => {
+      setParamsOpen(false);
+      setQuickControlsOpen(false);
+      setQuickOverlay(null);
+    },
+  });
+  // 工具窗内交互、关闭、切页不会重置 zoom，但确保打开 paramsOpen 时不影响播放器和会话。
+  const enableCanvasTools = Boolean(studio && canvasBinding && canvasRef);
   const [dependencyHint, setDependencyHint] = useState<string[]>([]);
   const dependencyId = active && (studio?.panelOpen || paramsOpen) && displayedPane === 'params' && pluginBlocked && !action.pending
     ? mirroringIssue?.dependencyId : undefined;
@@ -787,7 +836,7 @@ export function DeviceScreen({
   useEffect(() => {
     if (!paramsOpen && !quickControlsOpen && !quickOverlay) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       setParamsOpen(false);
       setQuickControlsOpen(false);
       setQuickOverlay(null);
@@ -1358,7 +1407,8 @@ export function DeviceScreen({
               )}
             </div>
             <div ref={paramsPopoverRef} className="pointer-events-auto relative flex shrink-0 flex-col items-end">
-              <div className="flex shrink-0 items-center gap-1 rounded-full bg-card/90 px-1 text-[13px]">
+              <div data-canvas-toolbar="" className="flex shrink-0 items-center gap-1 rounded-full bg-card/90 px-1 text-[13px]">
+                {enableCanvasTools && canvasTools.buttons}
                 <label className="relative flex h-9 items-center rounded-full hover:bg-surface-hover">
                   <select aria-label="画面缩放" className="h-full cursor-pointer appearance-none rounded-full bg-transparent pl-2 pr-7 outline-offset-2 focus-visible:outline-primary" value={zoom} onChange={(event) => zoomTo(Number(event.currentTarget.value))}>
                     {[...new Set([ZOOM_MIN, 0.75, 1, 1.25, 1.5, 2, ZOOM_MAX, zoom])].sort((left, right) => left - right).map((scale) =>
@@ -1375,7 +1425,10 @@ export function DeviceScreen({
                   onClick={() => {
                     setParamsOpen((open) => {
                       const next = !open;
-                      if (next) studio.setPanelOpen(false);
+                      if (next) {
+                        studio.setPanelOpen(false);
+                        canvasTools.closePanel(false);
+                      }
                       return next;
                     });
                   }}
@@ -1408,6 +1461,7 @@ export function DeviceScreen({
           {!studio.panelOpen && <StudioActions progressRef={setProgressTarget} shots={currentShots} target={studio.actionTarget} capture={shoot} toggle={activeSession ? releaseLive : startLive} running={activeSession} blocked={blocked} canCapture={!shareInfo && canScreenshot && !action.pending}
             inspect={() => onPaneChange ? onPaneChange('params') : studio.setPanelOpen(true)} retry={checkLive} checking={action.pending} pluginBlocked={pluginBlocked} />}
         </>}
+        {enableCanvasTools && canvasTools.panel}
         <MediaFrame studio={studio} zoom={zoom} zoomTo={zoomTo} videoSize={videoSize} orientation={orientation}
           setDeviceFrame={setDeviceFrame} showSessionControls={showSessionControls}>
           {showSample && <StudioSample />}

@@ -19,12 +19,14 @@ pub(crate) enum Tool {
 pub(crate) enum Entry {
     Executable { executable: String },
     JavaJar { jar: PathBuf },
+    JavaClasspath { classpath: PathBuf },
 }
 
 #[derive(Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Tools {
     pub java: Option<String>,
+    pub aapt2: Option<PathBuf>,
     pub apkanalyzer: Option<Entry>,
     pub apksigner: Option<Entry>,
     pub bundletool: Option<Entry>,
@@ -106,18 +108,28 @@ impl Config {
         if let Some(java) = &self.tools.java {
             program(java)?;
         }
-        for (entry, executable_allowed, jar_allowed) in [
-            (&self.tools.apkanalyzer, true, false),
-            (&self.tools.apksigner, true, true),
-            (&self.tools.bundletool, false, true),
-            (&self.tools.apktool, false, true),
+        if let Some(aapt2) = &self.tools.aapt2 {
+            absolute(aapt2)?;
+        }
+        for (tool, entry) in [
+            (Tool::Apkanalyzer, &self.tools.apkanalyzer),
+            (Tool::Apksigner, &self.tools.apksigner),
+            (Tool::Bundletool, &self.tools.bundletool),
+            (Tool::Apktool, &self.tools.apktool),
         ] {
             match entry {
                 None => {}
-                Some(Entry::Executable { executable }) if executable_allowed => {
+                Some(Entry::Executable { executable })
+                    if matches!(tool, Tool::Apkanalyzer | Tool::Apksigner) =>
+                {
                     program(executable)?
                 }
-                Some(Entry::JavaJar { jar }) if jar_allowed => absolute(jar)?,
+                Some(Entry::JavaJar { jar }) if !matches!(tool, Tool::Apkanalyzer) => {
+                    absolute(jar)?
+                }
+                Some(Entry::JavaClasspath { classpath }) if matches!(tool, Tool::Apkanalyzer) => {
+                    absolute(classpath)?
+                }
                 _ => return Err(Error::Invalid("工具入口类型不符合配置契约")),
             }
         }
@@ -143,6 +155,7 @@ impl Config {
     pub(crate) async fn command(
         &self,
         tool: Tool,
+        scratch: &std::path::Path,
         context: &deviceforge_plugin_runtime::InvocationContext,
     ) -> Result<(String, Vec<String>)> {
         context.check()?;
@@ -162,7 +175,7 @@ impl Config {
                 }
                 Ok((executable.clone(), Vec::new()))
             }
-            Entry::JavaJar { jar } => {
+            Entry::JavaJar { jar } | Entry::JavaClasspath { classpath: jar } => {
                 paths::regular(jar, false, context).await?;
                 let java = self
                     .tools
@@ -172,17 +185,63 @@ impl Config {
                 if std::path::Path::new(java).is_absolute() {
                     paths::regular(std::path::Path::new(java), false, context).await?;
                 }
-                Ok((
-                    java.clone(),
+                let path = jar.to_str().ok_or(Error::Invalid("JAR路径须为UTF-8"))?;
+                let args = if matches!(tool, Tool::Apkanalyzer) {
+                    let aapt2 = self.tools.aapt2.as_deref().ok_or(Error::Dependency(
+                        "APK 分析器需要 Android Build Tools，请补装 AAPT2",
+                    ))?;
+                    let tools = analyzer_tools(aapt2, scratch, context).await?;
                     vec![
                         "-Xmx256m".into(),
-                        "-jar".into(),
-                        jar.to_str()
-                            .ok_or(Error::Invalid("JAR路径须为UTF-8"))?
-                            .into(),
-                    ],
-                ))
+                        format!("-Dcom.android.sdklib.toolsdir={}", tools.display()),
+                        format!("-Duser.home={}", scratch.display()),
+                        "-classpath".into(),
+                        path.into(),
+                        "com.android.tools.apk.analyzer.ApkAnalyzerCli".into(),
+                    ]
+                } else {
+                    vec!["-Xmx256m".into(), "-jar".into(), path.into()]
+                };
+                Ok((java.clone(), args))
             }
         }
     }
+}
+
+// Android 的命令行工具从 cmdline-tools/<版本> 向上查找 SDK，再从
+// build-tools/<版本> 读取 AAPT2。两个官方归档在共享仓库中独立且只读。
+async fn analyzer_tools(
+    aapt2: &std::path::Path,
+    scratch: &std::path::Path,
+    context: &deviceforge_plugin_runtime::InvocationContext,
+) -> Result<PathBuf> {
+    let properties = aapt2.with_file_name("source.properties");
+    if paths::regular(aapt2, false, context).await?.len() > 64 * 1024 * 1024
+        || paths::regular(&properties, false, context).await?.len() > 64 * 1024
+    {
+        return Err(Error::TooLarge);
+    }
+    controlled(context, async {
+        let sdk = scratch.join("android-sdk");
+        let tools = sdk.join("cmdline-tools").join("latest");
+        let build = sdk.join("build-tools").join("35.0.0");
+        tokio::fs::create_dir(&sdk)
+            .await
+            .map_err(|_| Error::Io("无法创建 APK 分析器的临时 SDK"))?;
+        for dir in [&tools, &build] {
+            tokio::fs::create_dir_all(dir)
+                .await
+                .map_err(|_| Error::Io("无法创建 APK 分析器的工具目录"))?;
+        }
+        for (file, name) in [
+            (aapt2, if cfg!(windows) { "aapt2.exe" } else { "aapt2" }),
+            (properties.as_path(), "source.properties"),
+        ] {
+            tokio::fs::copy(file, build.join(name))
+                .await
+                .map_err(|_| Error::Io("无法准备 APK 分析器的 Build Tools"))?;
+        }
+        Ok(tools)
+    })
+    .await
 }

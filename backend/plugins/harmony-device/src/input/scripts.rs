@@ -41,6 +41,7 @@ pub(super) fn action(action: &Action) -> Result<String> {
             velocity_pps,
         } => format!("uitest uiInput swipe {x1} {y1} {x2} {y2} {velocity_pps}"),
         Action::KeyEvent { key_code } => format!("uitest uiInput keyEvent {key_code}"),
+        Action::FocusedText { text, .. } => format!("uitest uiInput text {}", quote(text)),
         Action::Text { x, y, text, .. } => {
             format!("uitest uiInput inputText {x} {y} {}", quote(text))
         }

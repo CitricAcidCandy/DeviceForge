@@ -4,6 +4,7 @@ import { isRecord } from '@deviceforge/business-kit/api';
 import { harmonyTarget } from './control.ts';
 import { videoSink } from './video.ts';
 import { hasMirrorStatus, mirrorStatus } from './status.ts';
+import type { HarmonyDebug } from './debug.ts';
 
 const operation = 'plugin.harmony-device.mirror';
 const sessions = '/api/v2/sessions';
@@ -25,7 +26,35 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export async function mirror(context: HostContext, reference: DeviceRef, draw: (frame: VideoFrame) => void, stop: AbortSignal) {
+export async function mirror(context: HostContext, reference: DeviceRef, draw: (frame: VideoFrame) => void, stop: AbortSignal, debug?: HarmonyDebug) {
+  const report = debug?.(reference);
+  const start = performance.now();
+  let received = false;
+  report?.({ stream: '正在启动', firstFrame: '未收到' });
+  try {
+    await stream(context, reference, frame => {
+      draw(frame);
+      if (!received) {
+        received = true;
+        report?.({ stream: '播放中', firstFrame: Math.round(performance.now() - start) + ' ms' });
+      }
+    }, stop, debug);
+    report?.({ stream: '已停止' });
+  } catch (error) {
+    if (!stop.aborted && !context.signal.aborted) {
+      // refreshProvider 会先撤销目录和选机。开流失败不应清空在线设备，也不应把超时当成未授权。
+      const message = error instanceof Error ? error.message : '';
+      const reason = message.includes('设备尚未授权') ? '等待 USB 授权' : message.includes('设备已离线') ? '设备已离线' :
+        message.includes('首帧') ? '首帧超时' : message.includes('未确认正常退出') ? 'SDK 退出未确认' :
+        message.includes('视频流中断') ? '视频流中断' : '';
+      const stage = received ? '播放中断' : '启动失败';
+      report?.({ stream: reason ? stage + ' · ' + reason : stage });
+    } else report?.({ stream: '已停止' });
+    throw error;
+  }
+}
+
+async function stream(context: HostContext, reference: DeviceRef, draw: (frame: VideoFrame) => void, stop: AbortSignal, debug?: HarmonyDebug) {
   const { transport, devices, onCleanup } = context;
   if (!transport || !devices || !onCleanup) throw new Error('当前宿主缺少投屏会话能力');
   const cancel = new AbortController();
@@ -35,7 +64,7 @@ export async function mirror(context: HostContext, reference: DeviceRef, draw: (
   if (!current()) throw new Error('投屏设备已变化');
   // 旧服务端没有只读检查，沿用原来的直接打开协议。
   if (hasMirrorStatus(devices.snapshot(), reference)) {
-    const status = await mirrorStatus(context, reference, active);
+    const status = await mirrorStatus(context, reference, active, debug);
     active.throwIfAborted();
     if (!current()) throw new Error('投屏设备已变化');
     if (status.ready !== true) throw new Error(status.reason ?? '鸿蒙投屏依赖尚未就绪');

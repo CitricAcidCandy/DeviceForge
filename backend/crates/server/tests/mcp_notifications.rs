@@ -6,6 +6,116 @@ use mcp_notifications_fixtures::*;
 use serde_json::json;
 use std::time::Duration;
 
+const COMPACT: &str = "/mcp?mode=compact";
+
+async fn compact_call(
+    router: &axum::Router,
+    name: &str,
+    args: serde_json::Value,
+) -> serde_json::Value {
+    let params = json!({"name":name, "arguments":args});
+    let value = json_result(request_at(router, COMPACT, "tools/call", params, "").await).await;
+    assert!(
+        value["result"]["_meta"]["deviceforge/log_id"].is_string(),
+        "{value}"
+    );
+    value["result"].clone()
+}
+
+#[tokio::test]
+async fn compact_catalog_stays_fixed_across_load_search_call_and_unload() {
+    let (app, plugins, router, shutdown) = setup("");
+    let list = || async {
+        json_result(request_at(&router, COMPACT, "tools/list", json!({}), "").await).await
+    };
+    let first = list().await;
+    let tools = &first["result"]["tools"];
+    assert_eq!(tools.as_array().unwrap().len(), 5);
+    assert!(first["result"]["nextCursor"].is_null());
+    let chars = tools.to_string().chars().count();
+    assert!(chars < 3000);
+    plugins.seed(contribution(101, true)).await.unwrap();
+    assert_eq!(list().await["result"]["tools"], *tools);
+    let full = json_result(request(&router, "tools/list", json!({}), "").await).await;
+    let cursor = &full["result"]["nextCursor"];
+    let tail =
+        json_result(request(&router, "tools/list", json!({"cursor":cursor}), "").await).await;
+    assert!(tail["result"]["nextCursor"].is_null());
+    let mut all = full["result"]["tools"].as_array().unwrap().clone();
+    all.extend_from_slice(tail["result"]["tools"].as_array().unwrap());
+    let full_chars = serde_json::to_string(&all).unwrap().chars().count();
+    println!(
+        "compact catalog: {chars} JSON chars, full: {} tools, {full_chars} JSON chars",
+        all.len()
+    );
+    assert!(chars * 10 < full_chars);
+
+    let search = "deviceforge.search_tools";
+    let page = compact_call(&router, search, json!({"query":"PLUGIN.TEST"})).await;
+    let page = &page["structuredContent"];
+    assert_eq!(page["tools"].as_array().unwrap().len(), 10);
+    assert!(page["tools"][0].get("inputSchema").is_none());
+    let cursor = page["nextCursor"].as_str().unwrap();
+    let next = json!({"query":"PLUGIN.TEST","cursor":cursor});
+    let second = compact_call(&router, search, next.clone()).await;
+    assert_eq!(
+        second["structuredContent"]["tools"]
+            .as_array()
+            .unwrap()
+            .len(),
+        10
+    );
+    assert_ne!(second["structuredContent"]["tools"][0], page["tools"][0]);
+    let session = compact_call(&router, search, json!({"query":"交互贡献"})).await;
+    assert_eq!(
+        session["structuredContent"]["tools"][0]["name"],
+        "plugin.test.live"
+    );
+    let detail = compact_call(
+        &router,
+        "deviceforge.describe_tool",
+        json!({"name":"plugin.test.echo_0"}),
+    )
+    .await;
+    assert_eq!(detail["structuredContent"]["inputSchema"]["type"], "object");
+    let payload = json!({"name":"plugin.test.echo_0","arguments":{"value":9}});
+    let job = compact_call(&router, "deviceforge.call_tool", payload.clone()).await;
+    let id = job["structuredContent"]["id"].as_str().unwrap();
+    assert_eq!(app.get(id).unwrap().input, json!({"value":9}));
+    let status = compact_call(&router, "deviceforge.get_job", json!({"id":id})).await;
+    assert_eq!(status["structuredContent"]["id"], id);
+    let recursive = json!({"name":"deviceforge.call_tool","arguments":{}});
+    assert_eq!(
+        compact_call(&router, "deviceforge.call_tool", recursive).await["isError"],
+        true
+    );
+    plugins.unload("test".into()).await.unwrap();
+    assert_eq!(list().await["result"]["tools"], *tools);
+    assert_eq!(compact_call(&router, search, next).await["isError"], true);
+    assert_eq!(
+        compact_call(&router, "deviceforge.call_tool", payload).await["isError"],
+        true
+    );
+    shutdown.cancel();
+    app.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn compact_mode_keeps_auth_and_local_debug_checks() {
+    let (app, _, router, shutdown) = setup("required");
+    let denied = request_at(&router, COMPACT, "tools/list", json!({}), "").await;
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+    let params = json!({"name":"deviceforge.call_tool", "arguments":{"name":"deviceforge.debug_guide", "arguments":{}}});
+    let response =
+        json_result(request_at(&router, COMPACT, "tools/call", params, "required").await).await;
+    assert_eq!(
+        response["result"]["structuredContent"]["code"],
+        "debugger_local_only"
+    );
+    shutdown.cancel();
+    app.shutdown().await.unwrap();
+}
+
 #[tokio::test]
 async fn dynamic_contributions_notify_and_invalidate_old_pagination() {
     let (app, plugins, router, shutdown) = setup("");

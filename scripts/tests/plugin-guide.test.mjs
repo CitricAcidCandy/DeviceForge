@@ -19,8 +19,12 @@ const execute = promisify(execFile);
 let guideSource;
 async function publicGuideSource() {
   guideSource ??= (async () => {
+    // 检查当前宿主实际使用的指南，离线运行不要求其他平台的 Cargo 缓存。
+    const rustc = await execute('rustc', ['-vV'], { cwd: root, windowsHide: true });
+    const host = /^host: (\S+)/m.exec(rustc.stdout)?.[1];
+    assert.ok(host, '无法确定 Rust 宿主平台');
     const { stdout } = await execute('cargo', ['metadata', '--locked', '--offline', '--format-version', '1',
-      '--manifest-path', join(root, 'backend/Cargo.toml')], {
+      '--filter-platform', host, '--manifest-path', join(root, 'backend/Cargo.toml')], {
       cwd: root, windowsHide: true, timeout: 30000, maxBuffer: 32 * 1024 * 1024,
     });
     const metadata = JSON.parse(stdout);
@@ -142,7 +146,7 @@ test('MCP 维护说明与实际指南版本、支持格式和主题保持同步'
   const { version } = await publicGuideSource();
   assert.match(query, /"guide_version":\s*deviceforge_plugin_guide::GUIDE_VERSION/,
     '指南响应必须复用公开库的知识版本');
-  assert.equal(version, 5, '远端指南升级须使用第五版知识');
+  assert.equal(version, 6, '宿主须固定到包含画布工具契约的第六版知识');
   assert.ok(maintenance.includes(`guide_version=${version}`), '维护说明中的知识版本已过期');
   for (const field of ['release_format_versions', 'release_host_api_versions']) {
     const supported = query.match(new RegExp(`"${field}":\\s*(\\[[\\d,\\s]+\\])`));
@@ -160,13 +164,13 @@ test('MCP 维护说明与实际指南版本、支持格式和主题保持同步'
 
 test('MCP 发行知识直接提供公开SDK、工具、CLI和固定Rust依赖，不要求本机相邻仓库', async () => {
   const packaging = await readFile(join(await guideDirectory('frontend'), 'packaging.md'), 'utf8');
-  const release = 'https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/';
-  for (const filename of ['deviceforge-plugin-sdk-0.1.0.tgz', 'deviceforge-plugin-tools-0.1.1.tgz',
-    'deviceforge-contracts-0.1.0.tgz', 'deviceforge-cli-0.1.0.tgz']) {
-    assert.ok(packaging.includes(release + filename), `公开指南缺少实际发行直链 ${filename}`);
+  const downloads = 'https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/';
+  for (const asset of ['v0.1.0/deviceforge-plugin-sdk-0.1.0.tgz', 'v0.1.0/deviceforge-plugin-tools-0.1.1.tgz',
+    'contracts-v0.1.1/deviceforge-contracts-0.1.1.tgz', 'v0.1.0/deviceforge-cli-0.1.0.tgz']) {
+    assert.ok(packaging.includes(downloads + asset), `公开指南缺少实际发行直链 ${asset}`);
   }
   const backend = await readFile(join(await guideDirectory('backend'), 'sdk.md'), 'utf8');
-  assert.ok(backend.includes(release + 'deviceforge-sdk-sources-0.1.0.zip'),
+  assert.ok(backend.includes(downloads + 'v0.1.0/deviceforge-sdk-sources-0.1.0.zip'),
     'Rust指南必须给出实际独立源码发行直链');
   assert.match(backend, /git\s*=\s*"https:\/\/github\.com\/CitricAcidCandy\/DeviceForge-SDK(?:\.git)?"/,
     'Rust例子必须从公开仓库取得SDK');
