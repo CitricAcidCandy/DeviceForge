@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 mod compact;
 pub(crate) mod ingress;
+pub(crate) mod result_store;
 
 pub use rmcp::transport::streamable_http_server::StreamableHttpServerConfig;
 #[derive(Clone)]
@@ -33,6 +34,8 @@ pub(crate) struct McpAdapter {
     logging: Option<deviceforge_observability::LogMetrics>,
     notifications: Arc<crate::mcp_notifications::CatalogNotifications>,
     guides: Arc<apk_application::plugin_guides::GuideService>,
+    instance_id: String,
+    pub(crate) results: Arc<result_store::ResultStore>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,6 +64,7 @@ impl McpAdapter {
         guide_store: Option<Arc<dyn apk_domain::plugin_guides::GuideStore>>,
     ) -> Self {
         let guides = crate::plugin_guide::service(guide_store, shutdown.child_token());
+        let short_id = uuid::Uuid::new_v4().simple().to_string();
         Self {
             debugger: Arc::new(apk_application::debugger::DebuggerService::default()),
             app,
@@ -74,6 +78,8 @@ impl McpAdapter {
                 shutdown,
             )),
             guides,
+            instance_id: format!("forge-{}", &short_id[..6]),
+            results: Arc::new(result_store::ResultStore::default()),
         }
     }
     fn plugin_service(&self) -> Result<&Arc<PluginService>> {
@@ -150,6 +156,22 @@ impl McpAdapter {
             "deviceforge.job_events" => {
                 let input: EventInput = decode(input)?;
                 encode(self.app.events_async(input.id, input.after).await?)
+            }
+            "deviceforge.instance_info" => {
+                if input != json!({}) {
+                    return Err(Error::Invalid("此工具不接收参数".into()));
+                }
+                Ok(self.instance_info(None))
+            }
+            "deviceforge.read_result" => {
+                let query: result_store::ResultReadQuery = decode(input)?;
+                self.read_result(query, None)
+                    .map_err(|e| Error::Invalid(e.1.message))
+            }
+            "deviceforge.release_result" => {
+                let input: result_store::ResultReleaseInput = decode(input)?;
+                let released = self.results.release(&input.result_id);
+                Ok(json!({"result_id": input.result_id, "released": released}))
             }
             "deviceforge.list_plugins" => {
                 if input != json!({}) {
@@ -342,17 +364,157 @@ impl McpAdapter {
             .await
     }
 
+    fn loopback_host_url(parts: Option<&axum::http::request::Parts>) -> Option<String> {
+        let host = parts?
+            .headers
+            .get(axum::http::header::HOST)?
+            .to_str()
+            .ok()?
+            .trim();
+        let host_only = host
+            .rsplit_once(':')
+            .filter(|(h, port)| !h.contains(']') && port.chars().all(|c| c.is_ascii_digit()))
+            .map_or(host, |(h, _)| h)
+            .trim_start_matches('[')
+            .trim_end_matches(']');
+        let is_loopback = host_only.eq_ignore_ascii_case("localhost")
+            || host_only
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback());
+        is_loopback.then(|| format!("http://{host}"))
+    }
+
+    fn instance_info(&self, parts: Option<&axum::http::request::Parts>) -> Value {
+        let catalog_revision = *self.app.subscribe_contributions().borrow();
+        let plugin_count = self.plugins.as_ref().map(|p| p.list().len()).unwrap_or(0);
+        let local_request = parts.is_some_and(|p| crate::debugger::check(p).is_ok());
+        let web_url = local_request
+            .then(|| Self::loopback_host_url(parts))
+            .flatten();
+        let debugger = if local_request {
+            let instance_count = self.debugger.instances().map(|v| v.len()).unwrap_or(0);
+            let target_count = self.debugger.targets().map(|v| v.len()).unwrap_or(0);
+            let connected = instance_count > 0;
+            let hint = if connected {
+                "当前实例已检测到本机浏览器，可直接调用 deviceforge.ui_snapshot 查看工作台界面。"
+            } else {
+                "当前实例未检测到已注册的本机工作台浏览器。请确认已在对应本机回环地址打开工作台且未禁用内置调试器。"
+            };
+            json!({
+                "local_request": true,
+                "available": true,
+                "browser_connected": connected,
+                "browser_instance_count": instance_count,
+                "browser_target_count": target_count,
+                "hint": hint,
+            })
+        } else {
+            json!({
+                "local_request": false,
+                "available": false,
+                "browser_connected": null,
+                "hint": "调试连接诊断仅对本机回环 HTTP MCP 请求开放。",
+            })
+        };
+        json!({
+            "instance_id": self.instance_id,
+            "version": env!("CARGO_PKG_VERSION"),
+            "web_url": web_url,
+            "catalog_revision": catalog_revision,
+            "plugin_count": plugin_count,
+            "debugger": debugger,
+        })
+    }
+
+    fn read_result(
+        &self,
+        query: result_store::ResultReadQuery,
+        parts: Option<&axum::http::request::Parts>,
+    ) -> std::result::Result<Value, crate::ApiError> {
+        let meta = self.results.get_meta(&query.result_id).ok_or_else(|| {
+            crate::ApiError::new(
+                axum::http::StatusCode::NOT_FOUND,
+                "result_not_found",
+                "结果引用不存在、已过期或已释放，请重新执行原查询",
+            )
+        })?;
+        if meta.instance_id != self.instance_id {
+            return Err(crate::ApiError::new(
+                axum::http::StatusCode::FORBIDDEN,
+                "result_wrong_instance",
+                "结果引用不属于当前实例",
+            ));
+        }
+        if meta.requires_local_debugger {
+            match parts {
+                Some(parts) => crate::debugger::check(parts)?,
+                None => {
+                    return Err(crate::ApiError::new(
+                        axum::http::StatusCode::FORBIDDEN,
+                        "debugger_connection_unknown",
+                        "无法核实当前 MCP 的本机连接，拒绝读取调试结果快照",
+                    ));
+                }
+            }
+        }
+        if self.get_tool(&meta.origin_tool).is_none() {
+            let _ = self.results.release(&query.result_id);
+            return Err(crate::ApiError::new(
+                axum::http::StatusCode::GONE,
+                "result_origin_unavailable",
+                "原工具已卸载或不可用，关联结果快照已失效",
+            ));
+        }
+        let revision = *self.app.subscribe_contributions().borrow();
+        self.results.read(&query, revision).map_err(|msg| {
+            crate::ApiError::new(
+                axum::http::StatusCode::BAD_REQUEST,
+                "result_read_invalid",
+                msg,
+            )
+        })
+    }
+
     async fn dispatch_http(
         &self,
         name: &str,
         input: Value,
         parts: Option<&axum::http::request::Parts>,
     ) -> std::result::Result<Value, crate::ApiError> {
+        self.dispatch_http_with_result(name, input, parts, None)
+            .await
+    }
+
+    async fn dispatch_http_with_result(
+        &self,
+        name: &str,
+        input: Value,
+        parts: Option<&axum::http::request::Parts>,
+        result_control: Option<&result_store::ResultControl>,
+    ) -> std::result::Result<Value, crate::ApiError> {
+        if name == "deviceforge.instance_info" {
+            if input != json!({}) {
+                return Err(crate::ApiError::from(Error::Invalid(
+                    "此工具不接收参数".into(),
+                )));
+            }
+            return Ok(self.instance_info(parts));
+        }
+        if name == "deviceforge.read_result" {
+            let query: result_store::ResultReadQuery = decode(input)?;
+            return self.read_result(query, parts);
+        }
+        if name == "deviceforge.release_result" {
+            let req: result_store::ResultReleaseInput = decode(input)?;
+            let released = self.results.release(&req.result_id);
+            return Ok(json!({"result_id": req.result_id, "released": released}));
+        }
         let diagnostics = self
             .logging
             .as_ref()
             .map(|logging| crate::debugger::PersistentDiagnostics(logging.clone()));
-        if crate::debugger::manages(name) {
+        let requires_local_debugger = crate::debugger::manages(name);
+        let value = if requires_local_debugger {
             match parts {
                 Some(parts) => match crate::debugger::check(parts) {
                     Ok(()) => {
@@ -382,6 +544,23 @@ impl McpAdapter {
             self.invoke(name, input)
                 .await
                 .map_err(crate::ApiError::from)
+        }?;
+        if result_control.is_some() {
+            let catalog_revision = *self.app.subscribe_contributions().borrow();
+            let ctx = result_store::ResultContext {
+                instance_id: self.instance_id.clone(),
+                origin_tool: name.to_owned(),
+                catalog_revision,
+                requires_local_debugger,
+            };
+            Ok(result_store::project_value(
+                value,
+                result_control,
+                &self.results,
+                &ctx,
+            ))
+        } else {
+            Ok(value)
         }
     }
 }

@@ -368,9 +368,32 @@ impl Gateway {
                         "工具目录已变化，请重新检索",
                     ));
                 }
+                if name == "deviceforge.read_result"
+                    && let Some(result_id) = expected.arguments["result_id"].as_str()
+                    && let Some(meta) = self.adapter.results.get_meta(result_id)
+                    && !binding.allows(&meta.origin_tool)
+                {
+                    return Err(denied());
+                }
+                let result_control: Option<super::result_store::ResultControl> =
+                    match args.get("result") {
+                        None | Some(Value::Null) => None,
+                        Some(raw) => Some(serde_json::from_value(raw.clone()).map_err(|_| {
+                            ApiError::new(
+                                StatusCode::BAD_REQUEST,
+                                "invalid_result_control",
+                                "result 视图控制参数无效",
+                            )
+                        })?),
+                    };
                 tracing::info!(target_id=name,adapter=%binding.executable,revision,"接入插件调用宿主能力");
                 self.adapter
-                    .dispatch_http(name, expected.arguments, Some(parts))
+                    .dispatch_http_with_result(
+                        name,
+                        expected.arguments,
+                        Some(parts),
+                        result_control.as_ref(),
+                    )
                     .await
             }
             _ => Err(denied()),

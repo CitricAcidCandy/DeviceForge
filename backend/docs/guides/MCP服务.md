@@ -24,7 +24,15 @@
 {"name":"deviceforge.execute","arguments":{"id":"deviceforge.list_devices","arguments":{}}}
 ```
 
-已知参数可直接执行。建议把检索结果的 `revision` 一并放进 execute 的外层 arguments。修订失效或插件卸载后重新检索。任务提交成功后用同一个 execute 调用 `deviceforge.get_job`，内层参数为 `{"id":"任务 ID"}`，确认终态。响应中断时先查任务或日志，避免重复提交。索引按修订缓存摘要，变更后下一次按需重读摘要快照，按 ID 单独取 Schema。业务工具的结果仍可能很长。
+已知参数可直接执行。建议把检索结果的 `revision` 一并放进 execute 的外层 arguments。修订失效或插件卸载后重新检索。任务提交成功后用同一个 execute 调用 `deviceforge.get_job`，内层参数为 `{"id":"任务 ID"}`，确认终态。响应中断时先查任务或日志，避免重复提交。索引按修订缓存摘要，变更后下一次按需重读摘要快照，按 ID 单独取 Schema。
+
+### 第二阶段上下文治理能力
+
+- **通用结果控制（`result`）**：`deviceforge.execute` 外层可选携带 `result: {"fields":[...],"detail":"summary|standard|full","limit":10,"offset":0,"max_chars":8000}`；业务插件无需任何适配。Index 模式默认附带 `max_chars: 8000` 预算保护。超预算结果自动保存为宿主内存快照（默认上限 64 条 / 32 MiB / 单条 4 MiB / TTL 300s），返回摘要、`result_id` 与续读指引；关键字段（`job_id`/`status`/`state`/`error`/`code`/`message`/`warnings`/`revision` 等）永不静默丢弃。
+- **结果快照读取与释放**：宿主提供 `deviceforge.read_result`（支持 `path`/`fields`/`offset`/`limit`/`detail`/`max_chars`，纯快照读取不重放业务操作，并校验授权、本机回环与原工具存活）和 `deviceforge.release_result`。
+- **源头范围裁剪**：`deviceforge.debug_targets` 保持无参数 `{}` 全量兼容，新增可选 `scope`（`all` / `browser` / `server`）与 `detail`（`summary` / `full`）。查浏览器目标时传 `{"scope":"browser"}` 可跳过拉取全部服务端插件。
+- **实例身份与只读工作台快照**：新增 `deviceforge.instance_info` 返回短 `instance_id`、公开本机 `web_url`、目录修订与调试器连接诊断；新增受本机回环保护的只读工具 `deviceforge.ui_snapshot`，自动管理临时调试会话并在 0 连接或多候选时返回明确诊断。
+- **双语搜索与大型 Schema 渐进式披露**：Index 插件内置 ASCII 标识符拆分、中文 2-gram 与中英同义词表，零命中返回 `suggestedCategories`；按 `id` 查详情支持 `view`（`summary`/`usage`/`schema`）和 `action` 分支切片，超过 4,000 字符的大 Schema 默认返回 `usage` 与可用动作列表，传 `action` 获取单动作完整约束（无法安全切片时回退完整 Schema）。
 
 ## 安装和替换接入插件
 
