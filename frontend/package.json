@@ -25,7 +25,7 @@
   "dependencies": {
     "@deviceforge/browser-debugger": "file:../examples/browser-debugger",
     "@deviceforge/plugin-manifest": "file:../cli/src/plugin-authoring/core",
-    "@deviceforge/plugin-sdk": "https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-plugin-sdk-0.1.0.tgz",
+    "@deviceforge/plugin-sdk": "file:../sdk-artifacts/deviceforge-plugin-sdk-0.2.0.tgz",
     "@noble/hashes": "2.0.1",
     "@radix-ui/react-icons": "1.3.2",
     "@xterm/addon-fit": "0.11.0",
