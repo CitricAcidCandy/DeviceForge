@@ -248,6 +248,7 @@ function createHarnessRoot() {
     cancelJob: async () => { throw new Error('unused'); },
   };
   const ownerCtx = ext.attach('deviceforge_devices', 1, baseHost, (r) => r);
+  registerLayoutProbe = () => mountLayoutProbe(ext.attach('acme.layouts', 1, baseHost, release => release));
   ownerCtx.extensions?.points?.define({
     ...DEVICE_CANVAS_TOOLS_POINT,
     title: '设备画布工具',
@@ -610,6 +611,41 @@ export const measure = (canvasId = 'canvas-a'): CanvasMetrics => {
   };
 };
 export const refs = { devA, devB };
+export let registerLayoutProbe: () => void;
+
+function mountLayoutProbe(context: HostContext) {
+  const surfaces = context.extensions!.surfaces!;
+  const root = document.createElement('section');
+  root.id = 'layout-probe';
+  root.style.cssText = 'position:fixed;bottom:6px;left:6px;width:280px;z-index:99;background:white';
+  document.body.append(root);
+  context.signal.addEventListener('abort', () => root.remove(), { once: true });
+  const view = { pluginId: 'acme.layouts', viewId: 'acme.layouts.view' };
+  context.ui!.register({ views: [{ id: view.viewId, title: '测试视图', async mount(target) {
+    const button = document.createElement('button');
+    button.textContent = '测试视图';
+    button.style.pointerEvents = 'auto';
+    target.append(button);
+    return () => button.remove();
+  } }] });
+  for (const layout of ['tabs', 'inline', 'overlay', 'menu'] as const) {
+    const anchor = document.createElement('div');
+    anchor.dataset.probe = layout;
+    anchor.style.cssText = 'height:48px;position:relative;overflow:hidden';
+    root.append(anchor);
+    const surface = { id: 'acme.layouts.' + layout, version: '1' };
+    surfaces.define!({ ...surface, title: layout, features: [...surfaces.features], contextSchema: true,
+      accepts: [{ kind: layout === 'menu' ? 'action' : 'view', dataSchema: true }] });
+    for (const title of ['alpha', 'beta']) {
+      const item = { id: surface.id + '.' + title, surface, title, data: null };
+      if (layout === 'menu') surfaces.contribute({ ...item, kind: 'action', key: 'test',
+        priority: title === 'alpha' ? 10 : 0, run() { root.dataset.action = title; return null; } });
+      else surfaces.contribute({ ...item, kind: 'view', view });
+    }
+    surfaces.present(surface, { anchor, layout, context: {}, signal: context.signal });
+  }
+}
+
 export const registerDirectSurfaceTool = () => {
   directSurfaceController?.abort();
   const controller = new AbortController();

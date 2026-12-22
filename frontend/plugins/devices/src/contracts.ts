@@ -47,6 +47,19 @@ export type FrameRequest = (signal: AbortSignal, streaming?: boolean) => Promise
 export type ScreenPoint = Pick<PointerEvent, 'clientX' | 'clientY' | 'timeStamp'>;
 /** 画布只需要可同步绘制的图像及显示尺寸。HTTP 页面可能没有 WebCodecs。 */
 export type ScreenVideoFrame = CanvasImageSource & { readonly displayWidth: number; readonly displayHeight: number };
+export interface ScreenAppInstaller {
+  readonly formats: string;
+  readonly mimeTypes: readonly string[];
+  /** 文件选择输入框的 accept 属性（如 ".hap"），未提供时按 mimeTypes/formats 退化。 */
+  readonly accept?: string;
+  accepts(file: File): boolean;
+  install(target: DeviceRef, file: File, signal: AbortSignal, progress: (step: string, percent?: number) => void): Promise<unknown>;
+}
+export interface ScreenAppIconProvider {
+  enrich?(target: DeviceRef, list: import('@deviceforge/business-kit/device').AppList): import('@deviceforge/business-kit/device').AppList;
+  load?(target: DeviceRef, identifiers: readonly string[], signal: AbortSignal, onUpdate: (icons: ReadonlyMap<string, string>) => void): void;
+  forget?(target: DeviceRef, identifier: string): void;
+}
 export interface DeviceScreenSource {
   readonly capture: FrameRequest;
   /** draw 同步使用帧，资源始终由适配插件持有，signal 撤销时停止会话。 */
@@ -56,10 +69,22 @@ export interface DeviceScreenSource {
   readonly focusedText?: (text: string) => FrameRequest;
   readonly gesture?: (bounds: DOMRect, size: { width: number; height: number },
     start: ScreenPoint, end: ScreenPoint) => FrameRequest | null;
+  readonly installer?: ScreenAppInstaller;
+  readonly appIcons?: ScreenAppIconProvider;
+  /** 默认支持对实时流开启分享/录屏，来源可显式关闭。 */
+  readonly shareable?: boolean;
+  readonly recordable?: boolean;
+}
+export interface StreamShareSource {
+  readonly kind: 'stream-viewer';
+  readonly version: 1;
+  readonly signal: AbortSignal;
+  render(share: { readonly deviceId: string; readonly control: boolean }, signal: AbortSignal): import('react').ReactNode;
 }
 
-/** 原有帧来源继续按 capture/stream 工作，交互式会话按 kind 和 version 协商。 */
+/** 原有帧来源继续按 capture/stream 工作，交互式会话和只读直播观看按 kind 和 version 协商。 */
 export type ScreenSource = DeviceScreenSource | import('@deviceforge/business-kit/media').SessionScreenSource;
+export type SharedScreenSource = import('@deviceforge/business-kit/media').SessionScreenSource | StreamShareSource;
 export const SHARED_SCREEN_SOURCES: PointRef = { id: 'deviceforge_device_views.share-sources', version: '1' };
 
 export const DEVICE_SCREEN_VIEW: WorkspaceViewRef = {

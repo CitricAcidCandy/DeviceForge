@@ -16,6 +16,9 @@ import {
   normalizeDefinition, resolveEntries, sameRef,
 } from './model.ts';
 import type { NormalizedContribution, NormalizedDefinition, RawContribution, ResolvedEntry } from './model.ts';
+import type { MountedView, SurfaceWindowSnapshot, SurfaceWindowState } from './renderer-contract.ts';
+export type { MountedView, SurfaceWindowSnapshot, SurfaceWindowState, SurfaceController } from './renderer-contract.ts';
+
 type RendererModule = typeof import('./renderer.tsx');
 let rendererModule: Promise<RendererModule> | null = null;
 let rendererUsed = false;
@@ -46,27 +49,6 @@ export interface PresentationRecord {
   lastError: string | null;
   readonly cleanup: () => void;
 }
-export type SurfaceWindowState = 'open' | 'minimized';
-export interface SurfaceWindowSnapshot {
-  readonly id: string;
-  readonly presentationId: string;
-  readonly contributionId: string;
-  readonly title: string;
-  readonly description: string | null;
-  readonly icon: string | null;
-  readonly state: SurfaceWindowState;
-  readonly collapsed: boolean;
-  readonly rect: Rect | null;
-  readonly cell: Rect | null;
-  readonly minimum: { width: number; height: number };
-  readonly maximum: { width: number; height: number };
-  readonly resizable: boolean;
-  readonly fit: 'content' | 'scroll' | 'fill';
-  readonly z: number;
-  readonly view: { readonly pluginId: string; readonly viewId: string };
-  readonly target: JsonValue | null;
-  readonly targetSignature: string;
-}
 interface WindowRecord {
   readonly id: string;
   readonly presentationId: string;
@@ -83,10 +65,6 @@ interface WindowRecord {
   userSized: boolean;
   interacting: boolean;
   z: number;
-}
-export interface MountedView {
-  readonly release: Dispose;
-  readonly setTarget: (target: JsonValue) => void;
 }
 export interface SurfaceViewRequest {
   readonly windowId: string;
@@ -465,14 +443,17 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     if (input.bounds !== undefined && !(input.bounds instanceof HTMLElement)) throw new Error('窗口活动范围必须是元素');
     if (input.signal.aborted) throw new HostError('cancelled', 'surface_present_cancelled', '扩展面呈现已取消');
     const id = `surface-presentation-${++presentationSequence}`;
+    const cancellation = new AbortController();
     const record: PresentationRecord = {
       id, owner, layout, surface: Object.freeze({ ...ref }), context, anchor: input.anchor,
-      protectedRegions: Object.freeze(regions), bounds: input.bounds ?? null, signal: input.signal, lastError: null,
+      protectedRegions: Object.freeze(regions), bounds: input.bounds ?? null,
+      signal: AbortSignal.any([input.signal, owner.signal, cancellation.signal]), lastError: null,
       cleanup: () => {},
     };
     presentations.set(id, record);
     let unmount: (() => void) | null = null;
-    const abort = () => disposePresentation(id);
+    let tracked: Dispose = () => {};
+    const abort = () => { void tracked(); };
     input.signal.addEventListener('abort', abort, { once: true });
     let observer: ResizeObserver | null = null;
     try {
@@ -489,16 +470,21 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     };
     (record as { cleanup: () => void }).cleanup = () => {
       released = true;
+      void tracked();
+      cancellation.abort();
       input.signal.removeEventListener('abort', abort);
       observer?.disconnect();
       try { unmount?.(); } catch { /* 锚点可能已经随所属 DOM 移除。 */ }
     };
-    const tracked = ownerTracked(owner, remove);
+    tracked = ownerTracked(owner, remove);
     const handle: SurfacePresentationHandle = Object.freeze({
       updateContext(next: JsonValue) {
         check(); ensureOwner(owner);
         if (released) throw new HostError('cancelled', 'surface_present_released', '扩展面呈现已释放');
-        record.context = snapshotJson(next) as JsonValue;
+        const snapshot = snapshotJson(next) as JsonValue;
+        if (deepEqual(record.context, snapshot)) return;
+        record.context = snapshot;
+        record.lastError = null;
         invalidate();
       },
       refresh() {
@@ -834,4 +820,3 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
   return controller;
 }
 export type SurfaceRegistry = ReturnType<typeof createSurfaceRegistry>;
-export type SurfaceController = SurfaceRegistry;

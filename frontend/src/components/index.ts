@@ -1,3 +1,4 @@
+export { StudioIcon, StudioPrimaryButton, StudioSearch, StudioSegments, StudioStatus, StudioTab, StudioTag } from './StudioControls/index.tsx';
 export { Alert, AlertTitle, AlertDescription } from './Alert/index.tsx';
 export { Button, buttonVariants } from './Button/index.tsx';
 export { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from './Card/index.tsx';
@@ -85,7 +86,7 @@ export {
   TableCell,
   TableCaption,
 } from './Table/index.tsx';
-export { Tabs, TabsList, TabsTrigger, TabsContent, tabsListVariants } from './Tabs/index.tsx';
+export { Tabs, TabsList, TabsTrigger, TabsContent, StudioTabsTrigger, tabsListVariants } from './Tabs/index.tsx';
 export { Textarea } from './Textarea/index.tsx';
 export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from './Tooltip/index.tsx';
 export { PageTitle } from './PageTitle/index.tsx';

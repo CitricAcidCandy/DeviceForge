@@ -1,3 +1,5 @@
+import { describeTargets, pluginGroups } from '../../examples/browser-debugger/src/plugin-groups.ts';
+import { localReport } from '../../examples/browser-debugger/src/report.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ExtensionAccess, HostContext, JsonValue } from '../src/plugin-sdk/index.ts';
@@ -398,5 +400,62 @@ test('无树的数据和活动快照重连后仍过期，旧代晚到冲突不�
     await writing;
     assert.equal(controller.snapshot().target?.pluginId, 'second');
     assert.equal(controller.snapshot().dataConflict, false); assert.equal(controller.snapshot().dataNotice, null);
+  } finally { await controller.dispose(); }
+});
+
+test('插件按登记关系聚合，优先当前窗口，同名独立插件不合并，缺少名称不展示 ID', () => {
+  const server: Target = { ...second, kind: 'server', instanceId: null };
+  const sources = describeTargets([server, target, { ...target, instanceId: 'other' }, second, { ...target, pluginId: 'legacy' }],
+    [{ id: 'release', name: '设备工坊', version: '3', components: [{ kind: 'browser', id: 'example' }, { kind: 'server', id: 'second' }] }],
+    [{ id: 'second', title: '设备工坊' }]);
+  const groups = pluginGroups(sources, 'window');
+  assert.equal(groups.length, 3);
+  const group = groups[0]; assert.ok(group);
+  assert.equal(group.name, '设备工坊'); assert.equal(group.version, '3');
+  assert.deepEqual(group.members(group.preferred).map(item => [item.kind, item.instanceId]), [['browser', 'window'], ['server', null]]);
+  assert.equal(pluginGroups(sources, null)[0]?.preferred, null);
+  assert.equal(groups[1]?.name, '设备工坊'); assert.match(groups[2]?.name ?? '', /^未命名插件/);
+});
+
+test('整包联调按来源读取回执、翻页、事件与公开调用，报告隔离其他插件，关闭释放全部会话', async () => {
+  const ui = { ...target, installationId: 'release', name: '设备工坊' };
+  const server: Target = { ...ui, kind: 'server', instanceId: null, pluginId: 'service' };
+  const sources = [ui, server, second];
+  let unavailable = false;
+  const { requests, controller } = fixture(({ name, input }) => {
+    const index = Number(text(input.session_id).split('-')[1]) - 1;
+    const source = sources[index]; if (!source) return;
+    if (name === 'deviceforge.debug_inspect') return receipt(index === 1 ? { operations: [{ id: 'connect' }] } : { catalog: { commands: [{ id: 'show' }] } });
+    if (name === 'deviceforge.debug_invoke') return receipt({ accepted: true });
+    if (name === 'deviceforge.debug_events') return { events: [{ sequence: index + 1, kind: 'event' }], next_after: index + 1 };
+    if (name !== 'deviceforge.debug_activity') return;
+    if (unavailable && index === 1) throw new Error('后端暂不可读');
+    if (input.before) return agentPage([], source);
+    return agentPage([agentActivity('cmd-' + index, 100 + index, 'invoke')], source, index < 2 ? 90 + index : null);
+  });
+  try {
+    await controller.open(); await controller.selectMany([...sources, ui]);
+    const state = controller.snapshot();
+    assert.equal(state.observers.length, 3);
+    assert.deepEqual(state.activity?.items.map(row => row.sequence), [102, 101, 100]);
+    await controller.selectActivity('cmd-1');
+    assert.equal(requests.at(-1)?.input.session_id, 'session-2');
+    assert.equal(controller.snapshot().activityDetail?.source?.kind, 'server');
+    const report = JSON.stringify(localReport(controller.snapshot()));
+    assert.match(report, /cmd-1/); assert.match(report, /cmd-0/); assert.doesNotMatch(report, /cmd-2/);
+    await controller.refreshActivity(91);
+    assert.deepEqual(requests.filter(row => row.input.before).map(row => row.input.before), [90, 91]);
+    await controller.events(); await controller.events();
+    assert.deepEqual(requests.filter(row => row.name.endsWith('_events')).map(row => row.input.after), [0, 0, 0, 1, 2, 3]);
+    assert.deepEqual(state.entries.map(entry => entry.id), ['show', 'connect']);
+    const operation = state.entries[1]; assert.ok(operation);
+    await controller.invoke(operation, {}, true, true);
+    assert.equal(requests.at(-1)?.name, 'deviceforge.debug_invoke'); assert.equal(requests.at(-1)?.input.session_id, 'session-2');
+    assert.equal(controller.snapshot().events.at(-1)?.target?.kind, 'server');
+    await controller.followLatestActivity(); unavailable = true;
+    await controller.refreshActivity(); assert.ok(controller.snapshot().observers[1]?.issue);
+    assert.equal(controller.snapshot().activityDetail?.commandId, 'cmd-2');
+    await controller.close();
+    assert.deepEqual(requests.filter(row => row.input.action === 'close').map(row => row.input.session_id), ['session-1', 'session-2', 'session-3']);
   } finally { await controller.dispose(); }
 });

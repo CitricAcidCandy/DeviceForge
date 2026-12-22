@@ -15,7 +15,7 @@
 | `/mcp?mode=compact` | 5 个 | 已迁移的精简客户端 |
 | `/mcp?mode=index` | `deviceforge.search` 和 `deviceforge.execute` | 新 Agent 按需检索，需启用 index 绑定 |
 
-下列示例是 MCP `tools/call` 的 params。先按分类或关键词搜索，每页最多 10 条。翻页时保持筛选条件并传入 `cursor`，值取上一页的 `nextCursor`。精确 ID 默认返回单条 Schema。关键词搜索加 `includeSchema` 后，只有唯一命中才会携带 Schema。
+下列示例是 MCP `tools/call` 的 params。先按分类或关键词搜索，每页最多 10 条。翻页时保持筛选条件并传入 `cursor`，值取上一页的 `nextCursor`。按 ID 查详情时，小型输入 Schema 直接返回，超过 4,000 字符默认给出用法。需要完整定义时指定 `view="schema"` 或 `includeSchema=true`。关键词搜索仅在唯一命中时展开详情。
 
 ```jsonl
 {"name":"deviceforge.search","arguments":{"categories":true}}
@@ -26,13 +26,25 @@
 
 已知参数可直接执行。建议把检索结果的 `revision` 一并放进 execute 的外层 arguments。修订失效或插件卸载后重新检索。任务提交成功后用同一个 execute 调用 `deviceforge.get_job`，内层参数为 `{"id":"任务 ID"}`，确认终态。响应中断时先查任务或日志，避免重复提交。索引按修订缓存摘要，变更后下一次按需重读摘要快照，按 ID 单独取 Schema。
 
-### 第二阶段上下文治理能力
+### 控制返回内容和续读快照
 
-- **通用结果控制（`result`）**：`deviceforge.execute` 外层可选携带 `result: {"fields":[...],"detail":"summary|standard|full","limit":10,"offset":0,"max_chars":8000}`；业务插件无需任何适配。Index 模式默认附带 `max_chars: 8000` 预算保护。超预算结果自动保存为宿主内存快照（默认上限 64 条 / 32 MiB / 单条 4 MiB / TTL 300s），返回摘要、`result_id` 与续读指引；关键字段（`job_id`/`status`/`state`/`error`/`code`/`message`/`warnings`/`revision` 等）永不静默丢弃。
-- **结果快照读取与释放**：宿主提供 `deviceforge.read_result`（支持 `path`/`fields`/`offset`/`limit`/`detail`/`max_chars`，纯快照读取不重放业务操作，并校验授权、本机回环与原工具存活）和 `deviceforge.release_result`。
-- **源头范围裁剪**：`deviceforge.debug_targets` 保持无参数 `{}` 全量兼容，新增可选 `scope`（`all` / `browser` / `server`）与 `detail`（`summary` / `full`）。查浏览器目标时传 `{"scope":"browser"}` 可跳过拉取全部服务端插件。
-- **实例身份与只读工作台快照**：新增 `deviceforge.instance_info` 返回短 `instance_id`、公开本机 `web_url`、目录修订与调试器连接诊断；新增受本机回环保护的只读工具 `deviceforge.ui_snapshot`，自动管理临时调试会话并在 0 连接或多候选时返回明确诊断。
-- **双语搜索与大型 Schema 渐进式披露**：Index 插件内置 ASCII 标识符拆分、中文 2-gram 与中英同义词表，零命中返回 `suggestedCategories`；按 `id` 查详情支持 `view`（`summary`/`usage`/`schema`）和 `action` 分支切片，超过 4,000 字符的大 Schema 默认返回 `usage` 与可用动作列表，传 `action` 获取单动作完整约束（无法安全切片时回退完整 Schema）。
+Index 将 `result` 放在 `id`、`arguments` 同一层，由宿主处理。业务插件继续接收原参数，已有业务插件无需改动。按需使用 `fields`、`offset`、`limit`、`detail` 和 `max_chars`。默认软预算为 8,000 个 JSON 字符，指定字段或分页仍保留默认预算。任务 ID、状态、错误、警告等重要字段及返回元数据可能使总长度超出预算。字符数和模型 token 数不同。
+
+```jsonl
+{"name":"deviceforge.execute","arguments":{"id":"deviceforge.list_operations","arguments":{},"result":{"limit":2}}}
+{"name":"deviceforge.execute","arguments":{"id":"deviceforge.read_result","arguments":{"result_id":"res_替换为返回值","offset":2,"limit":2}}}
+{"name":"deviceforge.execute","arguments":{"id":"deviceforge.release_result","arguments":{"result_id":"res_替换为返回值"}}}
+```
+
+- 返回 `data_kind="snapshot"` 时，可将 `next` 作为下一次 execute 的参数模板，按需要调整路径、字段和偏移。续读参数放在 read_result 的内层 `arguments`，支持用点分隔的 `path`。续读只查内存，不重复执行业务操作。首次请求和续读均可用 `detail="full"` 取消默认预算，显式 `max_chars` 和其他筛选条件仍生效。
+- 宿主最多保留 64 条快照，总量约 32 MiB，单条约 4 MiB，有效期 300 秒，可能提前淘汰。超限无法保存时返回 `data_kind="summary"`，不提供续读引用。快照不可用时先查原任务或产物，避免重复提交写操作。裁剪时业务自带的 `result_id` 以 `origin_result_id` 返回。
+- 续读和释放使用相同宿主实例、来源 IP 和入口类型（Index 与兼容入口分开），均复核原工具权限与本机调试限制。插件目录修订改变后，插件工具快照失效。共享来源 IP 的多个 Agent 可分别设置稳定的 `x-deviceforge-result-scope` 请求头，每次请求保持一致。宿主仅保存该值的摘要。相同来源、入口和 scope 共享信任域，scope 不能代替用户认证。
+
+### 查找界面和工具参数
+
+- 本机先调用 `deviceforge.instance_info` 核对 `instance_id`、`web_url`、`mcp_url` 和浏览器连接状态。CLI 向受管后端通告工作台和 MCP 地址。独立宿主可用 `DEVICEFORGE_WEB_URL` 与 `DEVICEFORGE_MCP_URL` 指定地址。没有通告或非本机请求时地址为空。
+- 只查浏览器时给 `deviceforge.debug_targets` 传 `{"scope":"browser","detail":"summary"}`，避免加载服务端插件列表。原有空参数仍可用。只读的 `deviceforge.ui_snapshot` 默认查 `deviceforge_shell` 外壳。其他浏览器插件请传 `scope="browser_plugin"` 和 `plugin_id`，多个窗口用 `instance_id` 指定。遇到 `root_required` 时从候选中选择 `root_id`。树的覆盖范围和截断标记以回执为准。
+- 搜索支持中英文关键词和同义词。零命中时参考 `suggestedCategories`。可用 `view="summary"` 或 `view="usage"` 查用法，再传 `action` 获取动作分支。无法唯一判别或无法保留约束时返回完整 Schema，请检查 `sliced`。
 
 ## 安装和替换接入插件
 

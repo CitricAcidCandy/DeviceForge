@@ -1,5 +1,6 @@
 import type { DeviceRef, HostContext } from '@deviceforge/plugin-sdk';
 import type { SessionScreenSource } from '@deviceforge/business-kit/media';
+import type { ScreenAppIconProvider, ScreenAppInstaller } from '@deviceforge/devices/model';
 import { isRecord } from '@deviceforge/business-kit/api';
 import { installationSource } from './features/plugin-installations/index.ts';
 
@@ -29,4 +30,7 @@ export function createScreenServices(context: HostContext, source: SessionScreen
 }
 export type ScreenServices = ReturnType<typeof createScreenServices>;
 
-export type LauncherServices = Pick<ScreenServices, 'context' | 'devices' | 'operations' | 'artifacts' | 'installer' | 'deviceLogs'>;
+export type LauncherServices = Pick<ScreenServices, 'context' | 'devices' | 'operations' | 'artifacts' | 'deviceLogs'> & {
+  readonly installer?: ScreenAppInstaller;
+  readonly appIcons?: ScreenAppIconProvider;
+};

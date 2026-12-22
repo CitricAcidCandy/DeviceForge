@@ -160,7 +160,9 @@ async fn debug_targets_scoping_and_instance_info_and_ui_snapshot() {
     .await;
     let info_sc = &local_info["result"]["structuredContent"];
     assert!(info_sc["instance_id"].as_str().unwrap().starts_with("forge-"));
-    assert_eq!(info_sc["web_url"], "http://127.0.0.1:7031");
+    // 直接调用 Rust 路由时没有 CLI 公告的工作台或独立 MCP 端口。
+    assert!(info_sc["web_url"].is_null());
+    assert!(info_sc["mcp_url"].is_null());
     assert_eq!(info_sc["debugger"]["local_request"], true);
     assert_eq!(info_sc["debugger"]["browser_connected"], false);
 
@@ -176,6 +178,7 @@ async fn debug_targets_scoping_and_instance_info_and_ui_snapshot() {
     assert_eq!(remote_sc["debugger"]["local_request"], false);
     assert_eq!(remote_sc["debugger"]["available"], false);
     assert!(remote_sc["web_url"].is_null());
+    assert!(remote_sc["mcp_url"].is_null());
 
     // 5. ui_snapshot：0 浏览器直接诊断；非本机拒绝
     let (_, _, snap_local) = mcp_call(

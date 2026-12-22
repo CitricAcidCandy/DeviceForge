@@ -4,6 +4,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { inside } from './paths.mjs';
+import { frameShares } from './frame-share.mjs';
 
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -45,8 +46,11 @@ function failure(response, status, message) {
 }
 
 // 仅反向代理固定回环后端，不接收调用方指定的地址，也不替调用方注入令牌。
-function proxy(request, response, backendPort) {
+function proxy(request, response, backendPort, isMcp) {
   const forwarded = headers(request.headers);
+  // 始终覆盖客户端同名头，后端按原始连接判断本机调试和快照归属。
+  if (isMcp) forwarded['x-deviceforge-peer'] = request.socket.remoteAddress ?? '';
+  else delete forwarded['x-deviceforge-peer'];
   forwarded.host = `127.0.0.1:${backendPort}`;
   const upstream = upstreamRequest(
     {
@@ -173,6 +177,7 @@ export async function startWebServer({
   shareOrigins = [],
   bootstrapStatus,
 }) {
+  const live = frameShares();
   const server = createServer((request, response) => {
     // 允许实际网卡地址；仍拒绝与监听端点无关的 Host。
     if (!allowedHosts.includes(request.headers.host)) {
@@ -191,10 +196,11 @@ export async function startWebServer({
       return;
     }
     if (mcpOnly) {
-      if (url.pathname === '/mcp') proxy(request, response, backendPort);
+      if (url.pathname === '/mcp') proxy(request, response, backendPort, true);
       else failure(response, 404, '此端口仅提供 /mcp');
       return;
     }
+    if (live.handle(request, response, url.pathname)) return;
     if (url.pathname === '/__deviceforge/share-origins') {
       if (request.method !== 'GET' || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress)) {
         failure(response, 403, '仅本机可查询分享地址');
@@ -214,7 +220,7 @@ export async function startWebServer({
       return;
     }
     if (url.pathname === '/mcp' || url.pathname.startsWith('/api/'))
-      proxy(request, response, backendPort);
+      proxy(request, response, backendPort, url.pathname === '/mcp');
     else
       staticFile(request, response, web, url.pathname).catch(() =>
         failure(response, 500, '静态资源读取失败'),
@@ -234,6 +240,7 @@ export async function startWebServer({
   return {
     server,
     close: async () => {
+      live.close();
       const closed = new Promise((resolve) => server.close(resolve));
       for (const socket of sockets) socket.destroy();
       await closed;

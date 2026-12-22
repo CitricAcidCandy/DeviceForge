@@ -48,6 +48,9 @@ export function bounded<T>(task: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 export interface Target {
+  readonly name?: string;
+  readonly installationId?: string;
+  readonly installationVersion?: string;
   readonly kind: 'browser' | 'server';
   readonly instanceId: string | null;
   readonly pluginId: string;
@@ -65,6 +68,7 @@ export function decodeTarget(value: unknown, instanceId: string | null = null): 
   if (!pluginId) return null;
   return { kind: item.target_kind === 'server' ? 'server' : 'browser',
     instanceId: text(item.instance_id) || instanceId, pluginId,
+    ...(text(item.name) && { name: text(item.name) }),
     generation: text(item.generation) || null, version: text(item.version) || null };
 }
 export function decodeDirectory(value: unknown): Target[] {
@@ -83,7 +87,8 @@ export function decodeDirectory(value: unknown): Target[] {
   for (const raw of array(data.server_plugins)) {
     const item = object(raw);
     const pluginId = text(item.id);
-    if (pluginId) targets.push({ kind: 'server', instanceId: null, pluginId,
+    const name = text(object(item.metadata).name) || text(item.name);
+    if (pluginId) targets.push({ kind: 'server', instanceId: null, pluginId, ...(name && { name }),
       generation: text(item.generation) || null, version: text(item.version) || null });
   }
   return [...new Map(targets.map((target) => [targetKey(target), target])).values()];
@@ -123,6 +128,8 @@ export function isJsonObject(value: JsonValue): value is JsonObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 export interface Invocation {
+  readonly ownerSession?: string;
+  readonly ownerKind?: Target['kind'];
   readonly key: string;
   readonly kind: 'command' | 'service' | 'operation';
   readonly id: string;
@@ -138,6 +145,7 @@ export interface ActivityStep {
   readonly label: string | null;
 }
 export interface ActivityItem {
+  readonly source?: Target;
   readonly sequence: number;
   readonly commandId: string;
   readonly tool: string;

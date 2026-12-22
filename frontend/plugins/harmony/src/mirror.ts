@@ -6,6 +6,20 @@ import { videoSink } from './video.ts';
 import { hasMirrorStatus, mirrorStatus } from './status.ts';
 import type { HarmonyDebug } from './debug.ts';
 
+import type { Gesture } from './gesture.ts';
+
+export type TouchSender = (action: Gesture, signal: AbortSignal) => Promise<null>;
+export type TouchChannel = { send?: TouchSender };
+
+// 与桥接端约定 5 个大端 u16。手势为独立消息，不跨请求持有按下状态。
+export function touchBytes(action: Gesture) {
+  const fields = action.kind === 'tap' ? [action.x, action.y, action.x, action.y, 0] : [
+    action.x1, action.y1, action.x2, action.y2,
+    Math.max(16, Math.min(750, Math.round(Math.hypot(action.x2 - action.x1, action.y2 - action.y1) * 1000 / action.velocity_pps))),
+  ];
+  return fields.flatMap(value => [value >>> 8, value & 255]);
+}
+
 const operation = 'plugin.harmony-device.mirror';
 const sessions = '/api/v2/sessions';
 type Identity = { id: string; generation: string };
@@ -26,7 +40,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export async function mirror(context: HostContext, reference: DeviceRef, draw: (frame: ScreenVideoFrame) => void, stop: AbortSignal, debug?: HarmonyDebug) {
+export async function mirror(context: HostContext, reference: DeviceRef, draw: (frame: ScreenVideoFrame) => void, stop: AbortSignal, debug?: HarmonyDebug, channel?: TouchChannel) {
   const report = debug?.(reference);
   const start = performance.now();
   let received = false;
@@ -38,7 +52,7 @@ export async function mirror(context: HostContext, reference: DeviceRef, draw: (
         received = true;
         report?.({ stream: '播放中', firstFrame: Math.round(performance.now() - start) + ' ms' });
       }
-    }, stop, debug);
+    }, stop, debug, channel);
     report?.({ stream: '已停止' });
   } catch (error) {
     if (!stop.aborted && !context.signal.aborted) {
@@ -54,7 +68,7 @@ export async function mirror(context: HostContext, reference: DeviceRef, draw: (
   }
 }
 
-async function stream(context: HostContext, reference: DeviceRef, draw: (frame: ScreenVideoFrame) => void, stop: AbortSignal, debug?: HarmonyDebug) {
+async function stream(context: HostContext, reference: DeviceRef, draw: (frame: ScreenVideoFrame) => void, stop: AbortSignal, debug?: HarmonyDebug, channel?: TouchChannel) {
   const { transport, devices, onCleanup } = context;
   if (!transport || !devices || !onCleanup) throw new Error('当前宿主缺少投屏会话能力');
   const cancel = new AbortController();
@@ -62,9 +76,12 @@ async function stream(context: HostContext, reference: DeviceRef, draw: (frame: 
   const current = () => sameDevice(harmonyTarget(devices.snapshot())?.reference ?? null, reference);
   active.throwIfAborted();
   if (!current()) throw new Error('投屏设备已变化');
+  let touch = false;
   // 旧服务端没有只读检查，沿用原来的直接打开协议。
   if (hasMirrorStatus(devices.snapshot(), reference)) {
-    const status = await mirrorStatus(context, reference, active, debug);
+    const status = await mirrorStatus(context, reference, active, debug, () => {
+      touch = !!channel && !!harmonyTarget(devices.snapshot())?.input;
+    });
     active.throwIfAborted();
     if (!current()) throw new Error('投屏设备已变化');
     if (status.ready !== true) throw new Error(status.reason ?? '鸿蒙投屏依赖尚未就绪');
@@ -78,7 +95,7 @@ async function stream(context: HostContext, reference: DeviceRef, draw: (frame: 
   // 切换设备时仍等待已经提交的打开回执，按精确会话身份释放，避免误关其他窗口。
   const opening = Promise.resolve().then(async () => {
     active.throwIfAborted();
-    const { data } = await transport.request({ path: sessions, method: 'POST', body: { operation, input: { device_id: reference.localId } } },
+    const { data } = await transport.request({ path: sessions, method: 'POST', body: { operation, input: { device_id: reference.localId, ...(touch ? { touch: true } : {}) } } },
       AbortSignal.timeout(12000));
     if (!isRecord(data) || data.status !== 'opening' || data.output_sequence !== 0) throw new Error('投屏打开回执无效');
     return session(data);
@@ -95,8 +112,24 @@ async function stream(context: HostContext, reference: DeviceRef, draw: (frame: 
     if (info.status === 'finished' && (!isRecord(info.completion) || info.completion.cleanup !== 'complete' || !info.completion.process_exited))
       throw new Error('投屏进程未确认退出');
   });
+  let sender: TouchSender | undefined;
   try {
     const accepted = await opening;
+    if (touch && channel) {
+      sender = async (gesture, signal) => {
+        const target = harmonyTarget(devices.snapshot());
+        const sending = AbortSignal.any([signal, active, AbortSignal.timeout(1500)]);
+        sending.throwIfAborted();
+        if (channel.send !== sender || !target?.input || !sameDevice(target.reference, reference)) throw new Error('投屏设备或触控权限已变化');
+        // 送达状态未知时绝不重发，避免同一次点击执行两遍。
+        const { data } = await transport.request({ path: sessions + '/' + accepted.id + '/input', method: 'POST',
+          body: { bytes: touchBytes(gesture) } }, sending);
+        sending.throwIfAborted();
+        if (!isRecord(data) || data.id !== accepted.id || data.accepted !== true) throw new Error('投屏未确认接收手势，请核对画面');
+        return null;
+      };
+      channel.send = sender;
+    }
     let after = 0;
     while (true) {
       active.throwIfAborted();
@@ -116,11 +149,12 @@ async function stream(context: HostContext, reference: DeviceRef, draw: (frame: 
         const outcome = isRecord(info.completion) && info.completion.outcome;
         throw new Error(isRecord(outcome) && typeof outcome.error === 'string' ? outcome.error : 'HOScrcpy 投屏已结束');
       }
-      if (data.chunks.length < 64) await pause(data.chunks.length ? 12 : 30, active);
+      if (data.chunks.length < 64) await pause(data.chunks.length ? 4 : 16, active);
     }
   } catch (error) {
     if (!stop.aborted && !context.signal.aborted) throw cancel.signal.reason ?? error;
   } finally {
+    if (channel && channel.send === sender) delete channel.send;
     clearTimeout(startup);
     sink.close();
     await unsubscribe();

@@ -19,7 +19,8 @@ export function defineTaskSurfaces(context: HostContext, pluginId: string) {
     const definition = surfaces.define({
       ...refs[kind], title: kind === 'actions' ? '单任务操作' : '任务结果',
       accepts: [{ kind: kind === 'actions' ? 'action' : 'view', dataSchema: true }],
-      contextSchema, features: [...surfaces.features],
+      contextSchema, features: kind !== 'actions' && !surfaces.features.includes('surface.layouts@1')
+        ? [...surfaces.features] : surfaces.features.filter(feature => !feature.startsWith('surface.presentation.')),
     });
     context.onDispose(definition.dispose);
   }

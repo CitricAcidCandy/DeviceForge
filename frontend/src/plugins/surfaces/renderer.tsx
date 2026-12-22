@@ -8,7 +8,7 @@ import {
 import type { SurfaceContributionInfo } from '../../plugin-sdk/index.ts';
 import { moveWithin, resizeWithin } from './geometry.ts';
 import type { Rect, ResizeDirection } from './geometry.ts';
-import type { MountedView, SurfaceController, SurfaceWindowSnapshot } from './controller.ts';
+import type { MountedView, SurfaceController, SurfaceWindowSnapshot } from './renderer-contract.ts';
 const cn = (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(' ');
 
 const ICONS: Record<string, typeof Zap> = {
@@ -51,13 +51,20 @@ export function attachDock(controller: SurfaceController, presentationId: string
   const presentation = controller.presentationInfo(presentationId);
   if (!presentation) return () => {};
   if (presentation.layout === 'toolbar' || presentation.layout === 'menu') ensureOverlay(controller, presentation.anchor.ownerDocument);
-  const root = createRoot(presentation.anchor);
+  // 独立子节点让新旧挂载互不覆盖，避免父组件提交期间同步卸载。
+  const container = presentation.anchor.ownerDocument.createElement('div');
+  container.style.display = 'contents';
+  presentation.anchor.append(container);
+  const root = createRoot(container);
   root.render(<SurfaceDock controller={controller} presentationId={presentationId} />);
   let disposed = false;
   return () => {
     if (disposed) return;
     disposed = true;
-    try { root.unmount(); } catch { /* 宿主窗口或锚点已经随插件 DOM 移除。 */ }
+    container.remove();
+    queueMicrotask(() => {
+      try { root.unmount(); } catch { /* 锚点可能已随插件 DOM 移除。 */ }
+    });
   };
 }
 
@@ -70,6 +77,7 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
   const subscribe = useCallback((listener: () => void) => controller.subscribe(listener), [controller]);
   const revision = useSyncExternalStore(subscribe, controller.revision, controller.revision);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const [menuOpen, setMenuOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -94,6 +102,35 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
     if (!items.length || (presentation?.layout !== 'menu' && items.length <= 6)) setMenuOpen(false);
   }, [items.length, presentation?.layout]);
 
+  // 操作区经常位于滚动抽屉或裁剪容器，菜单进入浏览器顶层并跟随触发器。
+  useLayoutEffect(() => {
+    const panel = menu.current;
+    const trigger = toolbarRef.current?.querySelector<HTMLElement>('[data-surface-more]');
+    if (!menuOpen || !panel || !trigger) return;
+    const viewport = panel.ownerDocument.defaultView;
+    if (!viewport) return;
+    if (panel.showPopover) panel.showPopover();
+    function position() {
+      if (!trigger || !panel || !viewport) return;
+      const rect = trigger.getBoundingClientRect();
+      const below = viewport.innerHeight - rect.bottom - 10;
+      const above = rect.top - 10;
+      const flip = below < panel.scrollHeight && above > below;
+      panel.style.maxHeight = Math.max(0, flip ? above : below) + 'px';
+      panel.style.left = Math.max(6, Math.min(viewport.innerWidth - panel.offsetWidth - 6, rect.right - panel.offsetWidth)) + 'px';
+      panel.style.top = Math.max(4, flip ? rect.top - panel.offsetHeight - 4 : rect.bottom + 4) + 'px';
+    }
+    position();
+    panel.querySelector<HTMLElement>('[role=menuitem]')?.focus({ preventScroll: true });
+    viewport.addEventListener('resize', position);
+    viewport.addEventListener('scroll', position, true);
+    return () => {
+      viewport.removeEventListener('resize', position);
+      viewport.removeEventListener('scroll', position, true);
+      if (panel.isConnected && panel.hidePopover) panel.hidePopover();
+    };
+  }, [menuOpen, items.length]);
+
   useEffect(() => {
     if (!menuOpen) return;
     const outside = (event: globalThis.PointerEvent) => {
@@ -114,7 +151,8 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
     };
   }, [menuOpen]);
 
-  if (!presentation || !items.length) return null;
+  if (!presentation) return null;
+  if (!items.length) return presentation.layout === 'toolbar' ? <div hidden data-surface-toolbar={presentation.surface.id} /> : null;
   const { layout, surface } = presentation;
   const title = controller.title(surface);
   const choices = items.filter(item => item.key && all.some(other => other.key === item.key && other.state === 'suppressed')).map(item => {
@@ -196,7 +234,7 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && menuOpen) {
           setMenuOpen(false);
-          buttons.current.get([...buttons.current.keys()].at(-1) ?? '')?.focus({ preventScroll: true });
+          toolbarRef.current?.querySelector<HTMLButtonElement>('[data-surface-more]')?.focus({ preventScroll: true });
         }
       }}
     >
@@ -217,8 +255,16 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
             <Command aria-hidden="true" className="size-4" />
           </button>
           {menuOpen && (
-            <div role="menu" aria-label={title}
-              className="absolute right-0 top-full z-20 mt-2 flex min-w-[180px] flex-col gap-0.5 rounded-2xl border border-hairline bg-card p-1.5 text-xs shadow-lg">
+            <div ref={menu} role="menu" aria-label={title} popover="manual"
+              onKeyDown={event => {
+                if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+                const children = [...event.currentTarget.querySelectorAll<HTMLElement>('[role=menuitem]')];
+                const index = children.findIndex(child => child === event.target);
+                const next = event.key === 'Home' ? 0 : event.key === 'End' ? children.length - 1 :
+                  (index + (event.key === 'ArrowDown' ? 1 : -1) + children.length) % children.length;
+                event.preventDefault(); children[next]?.focus();
+              }}
+              className="fixed inset-auto z-[450] m-0 flex min-w-[180px] max-w-[calc(100vw-12px)] flex-col gap-0.5 overflow-y-auto rounded-2xl border border-hairline bg-card p-1.5 text-xs shadow-lg">
               {overflow.map((item) => renderItem(item, true))}
             </div>
           )}

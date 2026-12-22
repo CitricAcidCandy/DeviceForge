@@ -3,16 +3,21 @@ import { registerMirrorStatus, registerScreenSource } from '@deviceforge/devices
 import type { DeviceScreenSource, FrameRequest } from '@deviceforge/devices/model';
 import { capture, harmonyTarget, keys, type Input } from './control.ts';
 import { harmonyGesture } from './gesture.ts';
-import { mirror } from './mirror.ts';
+import { mirror, type TouchChannel } from './mirror.ts';
 import { mirrorStatus } from './status.ts';
 import { attachHarmonyDebug, type HarmonyDebug } from './debug.ts';
+import { createHapInstaller } from './hap-installer.ts';
+import { createHapIconProvider } from './hap-icon.ts';
 
 function screenSource(context: HostContext, target: NonNullable<ReturnType<typeof harmonyTarget>>, lifetime: AbortSignal, debug: HarmonyDebug): DeviceScreenSource {
+  const channel: TouchChannel = {};
   const request = (input?: Input): FrameRequest => async (signal, live) => {
     const report = debug?.(target.reference);
     const active = AbortSignal.any([signal, lifetime]);
     try {
-      const data = await capture(context, target.reference, active, input, live);
+      const data = live && channel.send && (input?.kind === 'tap' || input?.kind === 'swipe')
+        ? await channel.send(input, active)
+        : await capture(context, target.reference, active, input, live);
       if (!active.aborted) report?.({ capture: input ? '输入成功' : '截图成功' });
       return data;
     } catch (error) {
@@ -20,9 +25,14 @@ function screenSource(context: HostContext, target: NonNullable<ReturnType<typeo
       throw error;
     }
   };
-  const source: DeviceScreenSource = { capture: request(),
+  const source: DeviceScreenSource = {
+    capture: request(),
+    appIcons: createHapIconProvider(context),
+    ...(target.install && context.listOperations && context.subscribeOperations
+      ? { installer: createHapInstaller(context, lifetime) }
+      : {}),
     ...(context.transport && context.onCleanup ? {
-      stream: (draw, signal) => mirror(context, target.reference, draw, AbortSignal.any([signal, lifetime]), debug),
+      stream: (draw, signal) => mirror(context, target.reference, draw, AbortSignal.any([signal, lifetime]), debug, channel),
     } : {}),
   };
   if (!target.input) return source;
@@ -50,7 +60,7 @@ export default function createHarmonyPlugin(identity: Pick<WebPlugin, 'id' | 've
         (reference, signal) => mirrorStatus(context, reference, signal, debug));
       registerScreenSource(context, identity.id + '.screen', snapshot => {
         const target = harmonyTarget(snapshot);
-        return target && { reference: target.reference, revision: String(target.input),
+        return target && { reference: target.reference, revision: `${target.input}:${target.install}`,
           create: signal => screenSource(context, target, signal, debug) };
       });
     },

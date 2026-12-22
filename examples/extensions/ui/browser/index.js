@@ -92,6 +92,40 @@ export default function createExtensionUi(identity) {
       }));
 
       if (surfaces) {
+        if (surfaces.features.includes('surface.layouts@1')) {
+          const summaryId = prefix + '.summary';
+          context.onDispose(ui.register({ views: [{
+            id: summaryId, title: '扩展摘要',
+            async mount(target, host, instance) {
+              const label = document.createElement('output');
+              label.dataset.extensionSummary = '';
+              const render = () => {
+                const value = instance.snapshot().target;
+                if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+                const data = value.context;
+                if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+                label.textContent = [data.filename, data.mediaType, data.operation, data.status, data.workspaceId]
+                  .filter(item => typeof item === 'string').join(' · ');
+              };
+              target.append(label);
+              render();
+              const stop = host.ui?.subscribe(render);
+              return () => { void stop?.(); label.remove(); };
+            },
+          }] }));
+          for (const [id, title] of [
+            ['deviceforge_files.artifact.preview', '文件摘要'],
+            ['deviceforge_tasks.job.result', '任务摘要'],
+            ['deviceforge_shell.workspace-panels', '工作区标识'],
+          ]) {
+            if (!id || !title) continue;
+            context.onDispose(surfaces.contribute({
+              id: prefix + '.' + id, surface: { id, version: '1' }, title, kind: 'view',
+              view: { pluginId: prefix, viewId: summaryId }, data: null,
+              ...(id === 'deviceforge_shell.workspace-panels' ? { when: [{ path: '/context/pageId', equals: pageId }] } : {}),
+            }).dispose);
+          }
+        }
         // 提前登记，画面插件稍后安装或恢复时由宿主重新解析。
         const canvas = surfaces.features.includes('surface.layouts@1') ? 'deviceforge_device_views.canvas-tools' : 'host.device-canvas';
         if (surfaces.features.includes('surface.dedupe@1')) {

@@ -19,7 +19,7 @@ const SDK_NAME: &str = "hosScrcpy-1.0.18-beta.jar";
 
 pub(super) struct Bridge {
     pub video: ChildStdout,
-    child: Child,
+    pub(super) child: Child,
     directory: tempfile::TempDir,
     pub hdc: String,
     pub serial: String,
@@ -256,7 +256,10 @@ pub(crate) async fn status(context: &InvocationContext) -> deviceforge_plugin_ru
         context
             .check()
             .map_err(|e| e.to_string())
-            .map(|_| json!({"ready":reason.is_none(),"reason":reason}).into()),
+            .map(|_| match reason {
+                None => json!({"ready":true,"reason":null,"touch_protocol":1}).into(),
+                Some(reason) => json!({"ready":false,"reason":reason}).into(),
+            }),
     )
 }
 

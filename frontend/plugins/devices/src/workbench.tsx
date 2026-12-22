@@ -125,7 +125,7 @@ export function DeviceWorkbench({ context, instance, children, controls }: {
   return <section data-product-page="devices" aria-label="设备工作台" className="@container/device relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-card text-ink">
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col @min-[840px]/device:flex-row">
     {reference ? <DeviceInspector actionRef={actionRef} context={context} devices={devices} reference={reference} selected={selected} provider={provider} instance={instance}
-        controls={bridge} expanded={expanded} toggle={toggle} close={close} discover={discover} openCapabilities={() => setCapabilitiesOpen(true)} />
+        controls={bridge} visible={visible} expanded={expanded} toggle={toggle} close={close} discover={discover} openCapabilities={() => setCapabilitiesOpen(true)} />
       : <DeviceSwitcher context={context} devices={devices} reference={null} controls={bridge} instance={instance} close={close}
           discover={discover} expanded={visible} search={search} connect={context.devices ? () => setConnectionOpen(true) : undefined}
           observation={observation} refresh={refresh} />}

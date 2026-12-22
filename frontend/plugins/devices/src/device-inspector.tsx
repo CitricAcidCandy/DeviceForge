@@ -20,7 +20,7 @@ function DeviceTools() {
   </nav>;
 }
 
-export function DeviceInspector({ context, devices, reference, selected, provider, instance, controls, expanded, toggle, close, discover, openCapabilities, actionRef }: {
+export function DeviceInspector({ context, devices, reference, selected, provider, instance, controls, visible, expanded, toggle, close, discover, openCapabilities, actionRef }: {
   readonly context: HostContext;
   readonly devices: DeviceSnapshot;
   readonly reference: DeviceRef;
@@ -29,6 +29,7 @@ export function DeviceInspector({ context, devices, reference, selected, provide
   readonly instance: WorkspaceViewContext;
   readonly controls: WorkbenchControls;
   readonly expanded: boolean;
+  readonly visible: boolean;
   readonly toggle: (origin: HTMLButtonElement) => void;
   readonly close: () => void;
   readonly discover: () => void;
@@ -46,7 +47,7 @@ export function DeviceInspector({ context, devices, reference, selected, provide
       <div className={cn('h-8 min-w-0 items-center gap-2', expanded ? 'hidden' : 'flex')}>
         {ordinal > 0 && <span title="当前目录序号" className="rounded bg-studio-black px-1.5 font-mono text-xs leading-5 text-studio-white">#{String(ordinal).padStart(2, '0')}</span>}
         <span className="flex-1 truncate text-sm font-medium leading-6 @min-[840px]/device:text-[17px]" title={provider?.definition.platform}>{provider?.definition.platform || reference.providerId}</span>
-        {!expanded && selected && provider && <DeviceEntryActions context={context} reference={reference} signal={instance.signal} />}
+        {visible && !expanded && selected && provider && <DeviceEntryActions context={context} reference={reference} signal={instance.signal} />}
         {!expanded && <DeviceTools />}
       </div>
       <div className="flex min-w-0 items-center justify-between gap-2">

@@ -13,11 +13,11 @@ export function harmonyTarget({ selection, selected, providers }: DeviceSnapshot
   if (!selection || selected?.state !== 'online' || !sameDevice(selection, selected.reference)) return null;
   const provider = providers.find(p => p.id === selection.providerId && p.generation === selection.generation);
   if (provider?.definition.platform !== 'harmony') return null;
-  const available = (id: 'screenshot' | 'input') => provider?.definition.capabilities.some(c =>
+  const available = (id: 'screenshot' | 'input' | 'app.install') => provider?.definition.capabilities.some(c =>
     c.scope === 'device' && c.access === 'write' && c.id === id && c.version === 1 && c.operation === 'plugin.harmony-device.' + id) &&
     selected.capabilities.some(c => c.id === id && c.version === 1 && c.available);
   if (!available('screenshot')) return null;
-  return { reference: selection, input: !!available('input') };
+  return { reference: selection, input: !!available('input'), install: !!available('app.install') };
 }
 
 export async function invokeHarmony(context: HostContext, reference: DeviceRef, active: AbortSignal,

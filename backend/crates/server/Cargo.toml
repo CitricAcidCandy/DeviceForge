@@ -23,6 +23,7 @@ uuid.workspace = true
 schemars = "1"
 sha2 = "0.10"
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 async-trait.workspace = true
 tokio-util.workspace = true
 tower.workspace = true

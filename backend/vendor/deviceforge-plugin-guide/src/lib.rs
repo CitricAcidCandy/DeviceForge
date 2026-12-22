@@ -1,7 +1,7 @@
 //! 公开插件开发知识的编译期正文；不读取运行时路径、环境变量或网络。
 
 /// 知识版本独立于浏览器SDK、任务协议和离线包格式。
-pub const GUIDE_VERSION: u32 = 7;
+pub const GUIDE_VERSION: u32 = 8;
 
 /// 浏览器插件的八个公开主题。
 pub mod frontend {

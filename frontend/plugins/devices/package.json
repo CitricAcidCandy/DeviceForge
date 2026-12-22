@@ -20,7 +20,7 @@
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
-    "@deviceforge/plugin-sdk": "file:../../sdk-artifacts/deviceforge-plugin-sdk-0.2.0.tgz"
+    "@deviceforge/plugin-sdk": "file:../../sdk-artifacts/deviceforge-plugin-sdk-0.3.0.tgz"
   },
   "dependencies": {
     "@deviceforge/business-kit": "file:../business-kit"

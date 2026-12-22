@@ -20,7 +20,9 @@ impl SchemaView {
             "summary" => Ok(Self::Summary),
             "usage" => Ok(Self::Usage),
             "schema" | "full" => Ok(Self::Schema),
-            other => Err(format!("view 必须是 summary、usage 或 schema，收到: {other}")),
+            other => Err(format!(
+                "view 必须是 summary、usage 或 schema，收到: {other}"
+            )),
         }
     }
 }
@@ -217,34 +219,40 @@ fn find_discriminator(root: &Value) -> Option<DiscriminatorSite> {
 
 fn slice_node_for_action(root: &Value, node: &Value, target_action: &str) -> Option<Value> {
     let n = deref(root, node);
-    for keyword in ["oneOf", "anyOf"] {
-        let Some(variants) = n.get(keyword).and_then(Value::as_array) else {
-            continue;
-        };
-        let matched: Vec<Value> = variants
-            .iter()
-            .filter(|v| {
-                branch_discriminator(root, v)
-                    .is_some_and(|(_, val)| val.eq_ignore_ascii_case(target_action))
-            })
-            .cloned()
-            .collect();
-        if matched.len() == 1 {
-            let mut obj = n.as_object()?.clone();
-            obj.remove("oneOf");
-            obj.remove("anyOf");
-            let branch = deref(root, &matched[0]).clone();
-            if let Value::Object(branch_map) = branch {
-                for (k, v) in branch_map {
-                    obj.insert(k, v);
-                }
-            } else {
-                return Some(matched[0].clone());
-            }
-            return Some(Value::Object(obj));
+    let (key, variants) = match (n.get("oneOf"), n.get("anyOf")) {
+        (Some(one), None) => ("oneOf", one.as_array()?),
+        (None, Some(any)) => ("anyOf", any.as_array()?),
+        _ => return None,
+    };
+    // 只有所有分支都以同一必填字段唯一判别时才缩减联合。
+    let mut discriminator = None;
+    let mut values = BTreeSet::new();
+    let mut selected = None;
+    for variant in variants {
+        let (field, value) = branch_discriminator(root, variant)?;
+        if discriminator.as_ref().is_some_and(|k| k != &field)
+            || !deref(root, variant)
+                .get("required")?
+                .as_array()?
+                .iter()
+                .any(|v| v == &field)
+            || !values.insert(value.to_ascii_lowercase())
+        {
+            return None;
+        }
+        discriminator = Some(field);
+        if value.eq_ignore_ascii_case(target_action) {
+            selected = Some(variant);
         }
     }
-    None
+    let branch = selected?;
+    if n.as_object()?.len() == 1 {
+        return Some(branch.clone());
+    }
+    // 保留联合外层 required、properties、allOf 和条件约束，不与分支同名字段合并。
+    let mut out = n.clone();
+    out[key] = json!([branch]);
+    Some(out)
 }
 
 fn replace_at_path(root: &Value, path: &str, target_action: &str) -> Option<Value> {
@@ -298,7 +306,34 @@ fn replace_at_path(root: &Value, path: &str, target_action: &str) -> Option<Valu
 
 /// 按指定动作/分支名安全切片 Schema，并剪枝未引用的 $defs / definitions。
 /// 返回 (sliced_schema, sliced_ok)。无法安全切片时返回原 Schema 且 sliced_ok=false。
+fn can_slice(root: &Value, node: &Value) -> bool {
+    match node {
+        Value::Object(map) => {
+            if let Some(reference) = map.get("$ref") {
+                let Some(r) = reference.as_str() else {
+                    return false;
+                };
+                let Some(name) = r
+                    .strip_prefix("#/$defs/")
+                    .or_else(|| r.strip_prefix("#/definitions/"))
+                else {
+                    return false;
+                };
+                return map.len() == 1
+                    && !name.contains(['/', '~'])
+                    && resolve_ref(root, r).is_some();
+            }
+            !map.contains_key("$dynamicRef") && map.values().all(|child| can_slice(root, child))
+        }
+        Value::Array(items) => items.iter().all(|child| can_slice(root, child)),
+        _ => true,
+    }
+}
+
 pub(crate) fn slice_for_action(root: &Value, action: &str) -> (Value, bool, Option<String>) {
+    if !can_slice(root, root) {
+        return (root.clone(), false, None);
+    }
     let Some(site) = find_discriminator(root) else {
         return (root.clone(), false, None);
     };
@@ -436,7 +471,8 @@ pub(crate) fn apply_view_to_entry(
             entry["required"] = json!(required);
             entry["optional"] = json!(optional);
             entry["fullSchemaChars"] = json!(full_chars);
-            entry["hint"] = json!("传入 view=\"usage\" 获取最小调用示例，或 view=\"schema\" 获取完整 Schema。");
+            entry["hint"] =
+                json!("传入 view=\"usage\" 获取最小调用示例，或 view=\"schema\" 获取完整 Schema。");
         }
         SchemaView::Usage => {
             let site = find_discriminator(&full_schema);
@@ -528,6 +564,31 @@ mod tests {
         assert!(sliced["$defs"].get("NodeRef").is_some());
         assert!(sliced["$defs"].get("UnusedHeavy").is_none());
         assert!(schema_char_len(&sliced) < schema_char_len(&schema) / 4);
+    }
+
+    #[test]
+    fn keep_parent_constraints_and_reject_ambiguous_or_unresolved_branches() {
+        let mut root = sample_action_schema();
+        let path = "/properties/parameters/properties/action";
+        root.pointer_mut(path).unwrap()["required"] = json!(["session_guard"]);
+        let (slice, ok, _) = slice_for_action(&root, "click");
+        assert!(ok);
+        let node = slice.pointer(path).unwrap();
+        assert_eq!(node["required"], json!(["session_guard"]));
+        assert_eq!(
+            node["oneOf"][0]["required"],
+            json!(["type", "target", "confirmed"])
+        );
+        for replacement in [
+            json!({"properties":{"type":{"const":"other"}}}),
+            json!({"$ref":"#/$defs/missing"}),
+            json!({"$ref":"#/$defs/NodeRef","required":["x"]}),
+        ] {
+            root.pointer_mut(path).unwrap()["oneOf"][1] = replacement;
+            let (slice, ok, _) = slice_for_action(&root, "click");
+            assert!(!ok);
+            assert_eq!(slice, root);
+        }
     }
 
     #[test]

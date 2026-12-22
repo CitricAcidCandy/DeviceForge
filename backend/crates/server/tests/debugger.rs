@@ -229,6 +229,99 @@ async fn mcp(router: &Router, name: &str, arguments: Value, peer: Option<&str>) 
 }
 
 #[tokio::test]
+async fn snapshot_selects_shell_and_decodes_browser_tree_and_root_diagnostics() {
+    let router = router();
+    let peer = Some("127.0.0.1:1000");
+    let (_, registered) = http(
+        &router,
+        "/api/v2/debugger/bridge/register",
+        Some(json!({"plugins":[
+            {"plugin_id":"deviceforge_shell","generation":"1"},
+            {"plugin_id":"example","generation":"1"}
+        ]})),
+        peer,
+        None,
+    )
+    .await;
+    let instance = &registered["data"]["instance_id"];
+    assert!(instance.is_string());
+    for (scope, plugin, reply, expected) in [
+        (
+            "workbench",
+            "deviceforge_shell",
+            json!({"root_id":"r1", "tree":{
+            "revision":9, "page":{"nextOffset":500}, "nodes":[
+                {"id":"n1","role":"button","name":"选择设备","visible":"yes"},
+                {"id":"n2","role":"button","name":"隐藏","visible":"no"}
+            ]}}),
+            "ok",
+        ),
+        (
+            "browser_plugin",
+            "example",
+            json!({"status":"root_required","roots":[{"root_id":"r2"},{"root_id":"r3"}]}),
+            "root_required",
+        ),
+        (
+            "browser_plugin",
+            "example",
+            json!({"status":"not_instantiated"}),
+            "not_instantiated",
+        ),
+        (
+            "workbench",
+            "deviceforge_shell",
+            json!({"unexpected":true}),
+            "tree_unavailable",
+        ),
+    ] {
+        let r = router.clone();
+        let waiting = tokio::spawn(async move {
+            mcp(&r, "deviceforge.ui_snapshot", json!({"scope":scope}), peer).await
+        });
+        let command = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let (_, page) = http(
+                    &router,
+                    "/api/v2/debugger/bridge/poll",
+                    Some(json!({"instance_id":instance})),
+                    peer,
+                    None,
+                )
+                .await;
+                if let Some(cmd) = page["data"]["commands"].get(0) {
+                    break cmd.clone();
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(command["target"]["plugin_id"], plugin);
+        let (status, _) = http(
+            &router,
+            "/api/v2/debugger/bridge/ack",
+            Some(json!({
+                "instance_id":instance,"command_id":command["command_id"],"plugin_id":plugin,
+                "generation":"1","success":true,"response":reply
+            })),
+            peer,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let response = waiting.await.unwrap();
+        let sc = &response["result"]["structuredContent"];
+        assert_eq!(sc["status"], expected, "{response}");
+        if expected == "ok" {
+            assert_eq!(sc["elements"], json!([["n1", "button", "选择设备"]]));
+            assert_eq!(sc["revision"], 9);
+            assert_eq!(sc["truncated"], true);
+        }
+    }
+}
+
+#[tokio::test]
 async fn mcp_uses_same_targets_and_rejects_unverified_connections() {
     let router = router();
     let (_, registered) = http(

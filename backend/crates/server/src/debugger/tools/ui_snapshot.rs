@@ -89,24 +89,21 @@ fn compact_node_arrays(
         let Some(obj) = node.as_object() else {
             continue;
         };
-        if visible_only && obj.get("hidden").and_then(Value::as_str) == Some("yes") {
+        if visible_only && (node["hidden"] == "yes" || node["visible"] == "no") {
             continue;
         }
-        let role = obj
-            .get("role")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown");
+        let role = obj.get("role").and_then(Value::as_str).unwrap_or("unknown");
         let name = obj
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or_default()
             .trim();
-        let id = obj
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+        let id = obj.get("id").and_then(Value::as_str).unwrap_or_default();
 
-        if role.eq_ignore_ascii_case("dialog") && !name.is_empty() && !dialogs.contains(&name.to_owned()) {
+        if role.eq_ignore_ascii_case("dialog")
+            && !name.is_empty()
+            && !dialogs.contains(&name.to_owned())
+        {
             dialogs.push(name.to_owned());
         }
         if matches!(role, "tab" | "link" | "menuitem")
@@ -128,25 +125,37 @@ fn compact_node_arrays(
     (elements, navigation, dialogs, total_matching, truncated)
 }
 
-fn project_ui_tree(
-    raw: &Value,
-    input: &UiSnapshotInput,
-    target: &DebugTarget,
-) -> Value {
+fn project_ui_tree(raw: &Value, input: &UiSnapshotInput, target: &DebugTarget) -> Value {
     let payload = raw.get("response").unwrap_or(raw);
-    let nodes = payload
+    if payload.get("error").is_some() || raw.get("state").is_some_and(|s| s != "succeeded") {
+        return json!({"status":"capture_failed", "state":raw["state"],"error":payload["error"]});
+    }
+    if matches!(
+        payload["status"].as_str(),
+        Some("root_required" | "not_instantiated")
+    ) {
+        return json!({"status":payload["status"],"reason":payload["reason"],"roots":payload["roots"],"target":target});
+    }
+    // 浏览器桥返回 {root_id, tree: {nodes, page, coverage, revision}}。兼容早期平铺回执。
+    let tree = payload.get("tree").unwrap_or(payload);
+    let Some(nodes) = tree
         .get("nodes")
-        .or_else(|| payload.get("items"))
+        .or_else(|| tree.get("items"))
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
+    else {
+        return json!({"status":"tree_unavailable", "reason":"回执缺少 UI 节点，无法判断界面是否为空"});
+    };
+    let incomplete = !tree["page"]["nextOffset"].is_null()
+        || tree["coverage"]["truncation"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty());
     let workspace = payload
         .get("title")
         .or_else(|| payload.get("workspace"))
         .or_else(|| payload.get("root_id"))
         .and_then(Value::as_str)
         .unwrap_or("DeviceForge 工作台");
-    let revision = payload
+    let revision = tree
         .get("revision")
         .or_else(|| raw.get("revision"))
         .cloned()
@@ -178,7 +187,9 @@ fn project_ui_tree(
         "dialogs": dialogs,
         "revision": revision,
         "total_elements": total_matching,
-        "truncated": truncated,
+        "root_id":payload["root_id"],
+        "truncated": truncated || incomplete,
+        "coverage":tree["coverage"],
     });
     if input.view == SnapshotView::Elements || !elements.is_empty() {
         out["elements"] = Value::Array(elements);
@@ -211,7 +222,7 @@ pub(super) async fn snapshot(
         SnapshotScope::BrowserPlugin => "browser_plugin",
     };
 
-    if instances.is_empty() || targets.is_empty() {
+    if instances.is_empty() {
         return Ok(json!({
             "status": "no_browser_connected",
             "scope": scope_str,
@@ -225,10 +236,13 @@ pub(super) async fn snapshot(
     let mut candidates: Vec<DebugTarget> = targets
         .into_iter()
         .filter(|t| {
-            query
-                .instance_id
-                .as_deref()
-                .is_none_or(|id| t.instance_id.as_deref() == Some(id))
+            // 默认外壳负责工作台；内置调试器本身是另一项浏览器插件。
+            let shell = t.plugin_id == "deviceforge_shell";
+            (shell == (query.scope == SnapshotScope::Workbench))
+                && query
+                    .instance_id
+                    .as_deref()
+                    .is_none_or(|id| t.instance_id.as_deref() == Some(id))
                 && query
                     .plugin_id
                     .as_deref()
@@ -240,20 +254,8 @@ pub(super) async fn snapshot(
         return Ok(json!({
             "status": "target_not_found",
             "scope": scope_str,
-            "hint": "指定的 instance_id 或 plugin_id 未匹配到当前已注册的浏览器目标；请调用 deviceforge.debug_targets {\"scope\":\"browser\"} 查看候选。",
+            "hint": "当前范围内没有匹配目标。用 debug_targets(scope=browser) 查看候选。workbench 仅匹配默认外壳，其他浏览器插件请指定 scope=browser_plugin 和 plugin_id。",
         }));
-    }
-
-    // 工作台范围优先匹配内置调试器目标（仅在多候选时做明确消歧提示）
-    if query.scope == SnapshotScope::Workbench && query.plugin_id.is_none() && candidates.len() > 1 {
-        let bundled: Vec<DebugTarget> = candidates
-            .iter()
-            .filter(|t| t.plugin_id == "deviceforge_debugger")
-            .cloned()
-            .collect();
-        if bundled.len() == 1 {
-            candidates = bundled;
-        }
     }
 
     if candidates.len() > 1 {
@@ -281,20 +283,25 @@ pub(super) async fn snapshot(
             target: target.clone(),
         })
         .map_err(error)?;
-    let session_id = session.session_id;
-    let mut params = json!({"limit": query.limit.clamp(1, 200)});
+    // 请求被取消时也关闭短期观察会话。
+    struct TemporarySession<'a>(&'a DebuggerService, String);
+    impl Drop for TemporarySession<'_> {
+        fn drop(&mut self) {
+            let _ = self.0.close_session(&self.1);
+        }
+    }
+    let session = TemporarySession(debugger, session.session_id);
+    let mut params = json!({"limit": 500});
     if let Some(root_id) = &query.root_id {
         params["root_id"] = json!(root_id);
     }
     let result = debugger
         .execute(DebugCommandRequest {
-            session_id: session_id.clone(),
+            session_id: session.1.clone(),
             tool: DebugTool::UiTree,
             parameters: params,
         })
         .await;
-    // 无论采集成功或失败，必须回收临时只读会话，避免占满会话配额。
-    let _ = debugger.close_session(&session_id);
     let raw = encode(result.map_err(error)?)?;
     Ok(project_ui_tree(&raw, &query, &target))
 }
@@ -319,7 +326,7 @@ mod tests {
     async fn reports_ambiguous_target_when_multiple_instances_exist() {
         let debugger = Arc::new(DebuggerService::new());
         let p = BridgePlugin {
-            plugin_id: "deviceforge_debugger".into(),
+            plugin_id: "deviceforge_shell".into(),
             generation: Some("g1".into()),
             version: Some("0.1.1".into()),
         };
@@ -356,7 +363,7 @@ mod tests {
         let target = DebugTarget {
             target_kind: apk_application::debugger::TargetKind::Browser,
             instance_id: Some("inst-1".into()),
-            plugin_id: "deviceforge_debugger".into(),
+            plugin_id: "deviceforge_shell".into(),
             generation: Some("g1".into()),
             version: None,
         };
@@ -373,7 +380,10 @@ mod tests {
         let out = project_ui_tree(&raw, &input, &target);
         assert_eq!(out["workspace"], "设备工作台");
         assert_eq!(out["revision"], 32);
-        assert_eq!(out["elements"], json!([["n0", "tab", "设备"], ["n1", "button", "截图"]]));
+        assert_eq!(
+            out["elements"],
+            json!([["n0", "tab", "设备"], ["n1", "button", "截图"]])
+        );
         assert_eq!(out["navigation"], json!(["设备"]));
         assert_eq!(out["dialogs"], json!(["确认操作"]));
     }

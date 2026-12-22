@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { HostContext } from '@deviceforge/plugin-sdk';
+import type { HostContext, SurfaceRef } from '@deviceforge/plugin-sdk';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@deviceforge/business-kit/sheet';
 import type { ShellController } from './controller.ts';
 import type { MountPool } from './mount-pool.ts';
@@ -7,11 +7,13 @@ import { normalizeRoute } from './controller.ts';
 import { instancesIn, tabTitles } from './layout.ts';
 import { ViewFrame, LayoutNode, FloatingView, titleFor } from './view.tsx';
 import { ChromeAddons } from './addons.tsx';
+import { WorkspacePanels } from './workspace-panels.tsx';
 import { StorageStatus } from './storage.tsx';
 import { ShellHeader, ShellNavigation, ShellNavigationLinks, ShellStatus } from './chrome.tsx';
 import { useShellConnection } from './connection.ts';
 import { useShellFacts } from './use-facts.ts';
-export function Shell({ context, controller, pool }: {
+export function Shell({ context, controller, pool, panels }: {
+  readonly panels?: SurfaceRef | undefined;
   readonly context: HostContext; readonly controller: ShellController; readonly pool: MountPool;
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot, controller.snapshot);
@@ -25,7 +27,8 @@ export function Shell({ context, controller, pool }: {
     const element = root.current;
     if (!element) return;
     const invoke = (event: Event) => {
-      const action = (event as CustomEvent<string>).detail;
+      if (!('detail' in event) || typeof event.detail !== 'string') return;
+      const action = event.detail;
       if (action === 'focus') setFocused((value) => !value);
       else if (action === 'search' && searchInput.current) {
         searchInput.current.focus();
@@ -115,6 +118,8 @@ export function Shell({ context, controller, pool }: {
         {!compactContent && layout?.floating.map((view) => <FloatingView {...viewProps} key={view.instanceId} view={view} overlay={false} />)}
         {!compactContent && layout?.overlays.map((view) => <FloatingView {...viewProps} key={view.instanceId} view={view} overlay />)}
       </div>
+      {panels && page && state.available && !focused && <WorkspacePanels surface={panels} key={page.page.id} context={context}
+        pageId={page.page.id} workspaceId={page.workspaceId} />}
     </main>
     <ShellStatus state={state} connection={connectionState} facts={facts.snapshot}>
       <div aria-label="任务与通知" className={`min-h-0 min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-1 empty:hidden ${focused ? 'hidden' : 'flex'}`}>

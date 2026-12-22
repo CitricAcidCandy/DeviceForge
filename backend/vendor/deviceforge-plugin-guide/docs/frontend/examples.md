@@ -444,7 +444,7 @@ export async function executeShortcut(
 
 以下四种工程只依赖公开 SDK 类型和协议，不导入宿主源码，不要求宿主为插件 ID、Lua、设备平台或流程名称加分支：
 
-1. **界面**：浏览器组件在 `activate` 中 `ui.register` 一个页面、一个工作区和两个并发视图实例；页面在自己的 DOM 中调用公开 `ui.open/ui.mount`，返回时释放实例。宿主公布 `host.device-canvas@1` 时再调用 `surfaces.contribute` 添加动作，由宿主绘制工具组。该示例无需服务器进程。
+1. **界面**：浏览器组件在 `activate` 中 `ui.register` 一个页面、一个工作区和两个并发视图实例；页面在自己的 DOM 中调用公开 `ui.open/ui.mount`，返回时释放实例。探测到 `surface.layouts@1` 时，向画面插件的 `deviceforge_device_views.canvas-tools@1` 贡献动作，向文件预览、任务结果和本页面的工作区下方贡献摘要标签。摘要视图订阅实例目标变化，可先于业务插件安装。旧宿主支持扩展面时沿用 `host.device-canvas@1`。该示例无需服务器进程。
 2. **设备能力**：服务器组件按公开清单声明 `devices.api_version:3`、平台和一项写能力，Node 协议 1 的 `discover` 操作返回公开设备数组，`probe` 校验设备 ID 与业务输入并返回结果。浏览器只调用 `devices.refreshProviders/refreshProvider/invoke`，读取 `getJob` 终态；示例设备是插件进程的模拟终端，不代表真机。宿主自动把新平台暴露到设备目录和选择入口。
 3. **自动化流程**：服务器组件声明普通操作，浏览器用 `context.submit` 提交并轮询 `getJob`，显式 `cancelJob` 读取终态。流程状态在服务器任务，不绑定页面挂载或文件；关闭页面后仍可用同一作业标识查询/取消，结果未知不自动重发。示例用可配置的有限步骤和延时验证成功、失败、取消及超时行为，不提供通用工作流 DSL 或调度器。
 4. **递归扩展**：A 在 `surface.owner@1` 可用时定义 `A.board` 并在自有页面 `present`；B 向 A 贡献一个视图，B 的视图再定义并 `present` 自己的扩展面；C 向 B 贡献视图和动作。所有者没有安装时贡献保持等待，安装后自动出现；停用中间层只撤掉该层，A 页面与其他贡献不影响，重新启用后由宿主按新代次重建。所有层级复用同一宿主工具栏和浮窗，没有嵌套 iframe 或宿主插件名判断。

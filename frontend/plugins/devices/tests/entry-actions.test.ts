@@ -46,13 +46,18 @@ test('设备候选区只呈现一份操作，切换同名条目复用锚点，�
 
 test('没有布局特性时沿用默认工具栏，代次变化更新完整引用', async t => {
   const f = await entryFixture(t, 'deviceforge_devices', false);
+  const instance = new AbortController();
   const { DeviceEntryActions } = await import('../src/device-entry-actions.tsx');
   await f.contribute(true);
   const show = (generation: string) => act(async () => f.root.render(createElement(DeviceEntryActions, {
-    context: f.context, signal: f.context.signal, reference: { providerId: 'a', generation, localId: 'same' },
+    context: f.context, signal: instance.signal, reference: { providerId: 'a', generation, localId: 'same' },
   })));
   await show('1'); await show('1'); await show('2');
   assert.equal(f.calls.length, 1);
   assert.ok(!('layout' in f.calls[0]!.options));
   assert.deepEqual(f.calls[0]!.updates, [{ reference: { providerId: 'a', generation: '2', localId: 'same' } }]);
+  await act(async () => instance.abort());
+  assert.equal(f.listeners.size, 0);
+  assert.ok(f.calls[0]!.options.signal.aborted);
+  assert.ok(f.calls[0]!.disposed);
 });

@@ -343,3 +343,185 @@ test('宿主呈现真实 DOM：工具栏、非模态浮窗、视图挂载、布�
   await act(async () => { presentation!.dispose(); registry.dispose(); });
   await flush();
 });
+
+
+test('业务所有者控制挂载，旧引用等待并共享新目录，菜单选择回落后保留用户偏好', async () => {
+  const storage = new MemoryStorage();
+  const from = { id: 'host.old-tools', version: '1' }, to = { id: 'demo.tools', version: '1' };
+  const registry = createSurfaceRegistry({ storage, aliases: [{ from, to, owner: 'demo', title: '旧工具' }] });
+  const host = registry.access(owner(registry, 'demo'));
+  const addon = registry.access(owner(registry, 'addon'));
+  const anchor = document.createElement('div');
+  const signal = new AbortController().signal;
+  document.body.append(anchor);
+  const calls: string[] = [];
+  const add = (id: string, priority: number) => addon.contribute({ id, title: id, kind: 'action', data: {},
+    surface: priority ? to : from, priority, key: 'tools', run() { calls.push(id); } });
+  let old = add('addon.old', 0);
+  add('addon.new', 10);
+  assert.equal(host.catalog().definitions.length, 0);
+  assert.equal(host.list(from)[0]?.state, 'waiting');
+  const definition = host.define!({ ...to, title: '工具', accepts: [{ kind: 'action', dataSchema: true }],
+    contextSchema: true, features: [...host.features] });
+  assert.throws(() => addon.present(to, { anchor, context: {}, signal }), /所有者/);
+  assert.throws(() => host.present(to, { anchor, context: {}, layout: 'tabs', signal }), /只接受视图/);
+  await act(async () => { host.present(to, { anchor, signal, context: { key: 'private-value' }, layout: 'menu' }); });
+  await flush();
+  assert.equal(host.list(to).find(x => x.state === 'active')?.id, 'addon.new');
+  assert.doesNotMatch(JSON.stringify(host.catalog().presentations), /private-value/);
+  const pick = anchor.querySelector('select')!;
+  await act(async () => { pick.value = 'addon.old'; pick.dispatchEvent(new Event('change', { bubbles: true })); });
+  assert.equal(storage.length, 1);
+  await act(async () => anchor.querySelector<HTMLButtonElement>('[data-surface-more]')!.click());
+  await act(async () => anchor.querySelector<HTMLButtonElement>('[role=menuitem]')!.click());
+  assert.deepEqual(calls, ['addon.old']);
+  await act(async () => { void old.dispose(); });
+  assert.equal(host.list(from).find(x => x.state === 'active')?.id, 'addon.new');
+  await act(async () => { old = add('addon.old', 0); });
+  assert.equal(host.list(to).find(x => x.state === 'active')?.id, 'addon.old');
+  await act(async () => { void definition.dispose(); });
+  assert.equal(anchor.childElementCount, 0);
+  assert.equal(host.list(from)[0]?.state, 'waiting');
+  await act(async () => { registry.dispose(); });
+  anchor.remove();
+});
+
+test('内嵌、标签和只读覆盖层按视图生命周期切换目标，撤销后释放', async () => {
+  let mounts = 0, releases = 0;
+  const registry = createSurfaceRegistry({ storage: null, mountView: async request => {
+    mounts++;
+    const { targetElement } = request;
+    targetElement.textContent = request.view.viewId;
+    return { release() { releases++; }, setTarget(value) { targetElement.textContent = JSON.stringify(value); } };
+  } });
+  registry.setViewAvailability(() => true);
+  const ownerAccess = registry.access(owner(registry, 'demo'));
+  const addon = registry.access(owner(registry, 'addon'));
+  const ref = { id: 'demo.result', version: '1' };
+  ownerAccess.define!({ ...ref, title: '任务详情', accepts: [{ kind: 'view', dataSchema: true }],
+    contextSchema: { type: 'object' }, features: [...ownerAccess.features] });
+  for (const name of ['first', 'second']) addon.contribute({ kind: 'view', surface: ref, data: null,
+    id: 'addon.' + name, title: name, view: { pluginId: 'addon', viewId: name } });
+  for (const layout of ['tabs', 'inline', 'overlay'] as const) {
+    const anchor = document.createElement('div');
+    document.body.append(anchor);
+    const signal = new AbortController();
+    let handle!: ReturnType<SurfaceAccess['present']>;
+    await act(async () => { handle = ownerAccess.present(ref, { layout, context: { id: 1 }, anchor, signal: signal.signal }); });
+    await flush();
+    assert.equal(anchor.querySelectorAll('[data-surface-embedded]').length, layout === 'tabs' ? 1 : 2);
+    if (layout === 'tabs') {
+      await act(async () => anchor.querySelectorAll<HTMLButtonElement>('[role=tab]')[1]!.click());
+      assert.equal(anchor.querySelector('[role=tabpanel]')?.textContent, 'second');
+    }
+    if (layout === 'overlay') assert.equal(anchor.querySelector<HTMLElement>('[data-surface-embedded] > div')!.inert, true);
+    const count = mounts;
+    await act(async () => handle.updateContext({ id: 2 }));
+    assert.match(anchor.textContent!, /"id":2/);
+    assert.equal(mounts, count);
+    await act(async () => signal.abort());
+    assert.equal(mounts, releases);
+    assert.equal(anchor.childElementCount, 0);
+    anchor.remove();
+  }
+  assert.equal(registry.allWindows().length, 0);
+  await act(async () => registry.dispose());
+});
+
+
+test('公开示例早于文件插件加载，真实工作区在切换产物、卸载和恢复时正确挂载', async () => {
+  const { createPlatformRuntime } = await import('../src/app/platform-runtime.ts');
+  const { createElement } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { defineFileSurfaces } = await import('../plugins/files/src/surfaces.ts');
+  const { ArtifactSurface } = await import('../plugins/files/src/artifact-surface.ts');
+  const path = '../../examples/extensions/ui/browser/index.js';
+  const { default: example } = await import(path);
+  const runtime = createPlatformRuntime({ baseUrl: 'http://localhost', panelTarget: () => null,
+    workspaceStorage: null, transport: async () => { throw new Error('挂载预览不应访问后端'); } });
+  const node = document.createElement('div');
+  document.body.append(node);
+  const root = createRoot(node);
+  let host!: import('../src/plugin-sdk/index.ts').HostContext;
+  const plugin = example({ id: 'extension_ui_demo', version: '1.0.0', apiVersion: 2 });
+  runtime.webPlugins.register({ id: plugin.id, trusted: true, plugin });
+  runtime.webPlugins.register({ id: 'deviceforge_files', trusted: true, plugin: {
+    id: 'deviceforge_files', version: '1.0.0', apiVersion: 2, panels: [],
+    async activate(context) { host = context; defineFileSurfaces(context); },
+  } });
+  const render = (name: string) => act(async () => {
+    root.render(createElement(ArtifactSurface, { host, kind: 'preview', metadata: { id: name, filename: name,
+      mediaType: 'text/plain', size: 1, createdAt: 1, sha256: '0'.repeat(64) } }));
+  });
+  try {
+    await runtime.webPlugins.load(plugin.id);
+    const ref = { id: 'deviceforge_files.artifact.preview', version: '1' };
+    assert.equal(runtime.host.extensions?.surfaces?.list(ref)[0]?.state, 'waiting');
+    await runtime.webPlugins.load('deviceforge_files');
+    await render('first.txt'); await flush();
+    assert.equal(node.querySelector('[data-extension-summary]')?.textContent, 'first.txt · text/plain');
+    await render('next.txt'); await flush();
+    assert.equal(node.querySelectorAll('[data-extension-summary]').length, 1);
+    assert.equal(node.querySelector('[data-extension-summary]')?.textContent, 'next.txt · text/plain');
+    await act(async () => { await runtime.webPlugins.unload(plugin.id); });
+    await flush();
+    assert.equal(node.childElementCount, 0);
+    assert.equal(runtime.host.ui?.snapshot().instances.filter(x => x.workspaceId === 'host.surfaces').length, 0);
+    await act(async () => { await runtime.webPlugins.load(plugin.id); });
+    await flush();
+    assert.equal(node.querySelector('[data-extension-summary]')?.textContent, 'next.txt · text/plain');
+  } finally {
+    await act(async () => { root.unmount(); await runtime.dispose(); });
+    node.remove();
+  }
+});
+
+test('三级公开示例倒序安装，中间插件撤销与重载只影响下游挂载', async () => {
+  const { createPlatformRuntime } = await import('../src/app/platform-runtime.ts');
+  const runtime = createPlatformRuntime({ baseUrl: 'http://localhost', panelTarget: () => null,
+    workspaceStorage: null, transport: async () => { throw new Error('递归扩展不应访问后端'); } });
+  const { webPlugins, host } = runtime;
+  const node = document.createElement('div');
+  document.body.append(node);
+  const controls = { id: 'extension_middle_demo.controls', version: '1' };
+  const states = () => host.extensions!.surfaces!.list(controls).map(item => item.state);
+  const click = async (title: string) => {
+    const button = document.querySelector<HTMLButtonElement>('[data-surface-item][aria-label="' + title + '"]');
+    assert.ok(button, title);
+    await act(async () => button.click());
+    await flush();
+  };
+  const signal = new AbortController();
+  try {
+    for (const name of ['leaf', 'middle', 'owner']) {
+      const id = 'extension_' + name + '_demo';
+      const factory = (await import('../../examples/extensions/recursive-' + name + '/browser/index.js')).default;
+      webPlugins.register({ id, trusted: true, plugin: factory({ id, version: '0.1.0', apiVersion: 2 }) });
+      await webPlugins.load(id);
+      if (name === 'leaf') assert.deepEqual(states(), ['waiting', 'waiting']);
+    }
+    assert.deepEqual(states(), ['active', 'active']);
+    const ui = host.ui!;
+    ui.open({ instanceId: 'host.test-page', workspaceId: 'host.test', visible: true, transient: true,
+      provider: { pluginId: 'extension_owner_demo', viewId: 'extension_owner_demo.page' }, target: null });
+    await act(async () => { await ui.mount!('host.test-page', node, signal.signal); });
+    await flush();
+    const page = node.querySelector('[data-extension-owner-demo]');
+    assert.ok(page);
+    await click('打开中层面板');
+    await click('叶子视图');
+    assert.ok(document.querySelector('[data-extension-leaf-demo]'));
+    await act(async () => { await webPlugins.unload('extension_middle_demo'); });
+    await flush();
+    assert.ok(node.contains(page));
+    assert.equal(document.querySelector('[data-extension-middle-demo],[data-extension-leaf-demo]'), null);
+    assert.deepEqual(states(), ['waiting', 'waiting']);
+    await act(async () => { await webPlugins.load('extension_middle_demo'); });
+    await click('打开中层面板');
+    await click('叶子视图');
+    assert.equal(document.querySelectorAll('[data-extension-leaf-demo]').length, 1);
+  } finally {
+    await act(async () => { signal.abort(); await runtime.dispose(); });
+    node.remove();
+  }
+});

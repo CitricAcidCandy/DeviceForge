@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { RefObject } from 'react';
-import { CircleStop, FileDown, Info, PackagePlus, RefreshCw, RotateCcw, Search, Settings, Trash2, X } from 'lucide-react';
+import { Calculator, CalendarDays, Camera, Clock, Contact, Folder, Image, Mail, MapPin, MessageSquare, Music, Phone, Video, CircleStop, FileDown, Info, PackagePlus, RefreshCw, RotateCcw, Search, Settings, Trash2, X } from 'lucide-react';
 import type { LaunchSampling, StudioControls } from './StudioStage.tsx';
 import { RecentTasks, type RecentHandle } from './RecentTasks.tsx';
 import { Switch } from '../../../ui.tsx';
@@ -59,15 +59,21 @@ interface LauncherProps {
 
 const colors = ['#426ab0', '#8470bc', '#26817d', '#b55b79', '#b16a3e', '#486285'];
 
+const systemIcons: Record<string, typeof Settings> = {
+  设置: Settings, 电话: Phone, 联系人: Contact, 信息: MessageSquare, 短信: MessageSquare, 相机: Camera, 图库: Image,
+  日历: CalendarDays, 时钟: Clock, 计算器: Calculator, 文件管理: Folder, 音乐: Music, 视频: Video, 地图: MapPin, 邮件: Mail,
+};
+
 function AppIcon({ app }: { app: Application }) {
   const { label, icon, identifier } = app;
   const [failed, setFailed] = useState(false);
   if (icon && !failed) return <img src={icon} alt="" draggable={false} onError={() => setFailed(true)} className="size-[52px] object-contain drop-shadow-sm" />;
   const name = label.split('.').pop() || label;
+  const Glyph = Object.hasOwn(systemIcons, label) ? systemIcons[label] : undefined;
   const color = Array.from(identifier).reduce((sum, char) => sum + char.charCodeAt(0), 0) % colors.length;
   return <span aria-hidden="true" style={{ backgroundColor: colors[color] }}
     className="grid size-12 place-items-center rounded-[15px] bg-linear-to-b from-white/20 to-transparent text-xl font-semibold text-white shadow-sm">
-    {Array.from(name)[0]?.toUpperCase()}
+    {Glyph ? <Glyph className="size-6" /> : Array.from(name)[0]?.toUpperCase()}
   </span>;
 }
 
@@ -189,10 +195,32 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
           record('invalid', 0, result.data.unrecognized.length);
           throw new AppListFormatError('设备返回的应用列表格式异常，请刷新或更新设备插件');
         }
-        const next = { list: result.data, loadedAt: Date.now(), key };
+        const list = target && services.appIcons?.enrich
+          ? services.appIcons.enrich(target, result.data) : result.data;
+        const next = { list, loadedAt: Date.now(), key };
         lastLists.set(services, next);
         setCache(next);
         record('ready', result.data.identifiers.length);
+        if (target && services.appIcons?.load && !signal.aborted) {
+          services.appIcons.load(target, list.identifiers, signal, updates => {
+            if (signal.aborted || !updates.size) return;
+            setCache(current => {
+              if (!current || current.key !== key) return current;
+              const details = new Map(current.list.applications?.map(app => [app.identifier, app]));
+              const applications = current.list.identifiers.map(identifier => {
+                const item = details.get(identifier);
+                return {
+                  identifier,
+                  label: item?.label ?? identifier,
+                  icon: updates.get(identifier) ?? item?.icon,
+                };
+              });
+              const updated = { ...current, list: { ...current.list, applications } };
+              lastLists.set(services, updated);
+              return updated;
+            });
+          });
+        }
       } catch (error) {
         if (!signal.aborted && !(error instanceof AppListFormatError)) record('failed');
         throw error;
@@ -214,6 +242,7 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
   }, [open, operation, rich, installed]);
 
   function removeApp(identifier: string) {
+    if (target) services.appIcons?.forget?.(target, identifier);
     // 卸载前发起的后台刷新可能仍带有旧图标。
     cancel();
     lastLists.delete(services);
@@ -246,7 +275,7 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
         throw error;
       }
       if (signal.aborted) return;
-      setStep('');
+      setStep(services.installer ? '已安装 · ' + file.name : '');
       cancel();
       lastLists.delete(services);
       setCache(null);
@@ -271,7 +300,7 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
   </div>;
   return <>
     {progress && (props.progressTarget ? createPortal(progress, props.progressTarget)
-      : <div className="absolute inset-x-1 top-full mt-1 text-left">{progress}</div>)}
+      : <div className="absolute inset-x-1 top-1 z-50 text-left">{progress}</div>)}
     {props.frame && target && props.recents.capability && props.actions['app.start'].capability &&
       <RecentTasks ref={recentTasks} services={services} frame={props.frame} landscape={props.landscape} screen={props.screen} target={target}
         loadApps={() => { if (!cache?.list.applications && rich && !pending && !error) refresh(true); }}
@@ -314,6 +343,7 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
   dragging, installing, drop, autoSample, toggleSample, launched, sampleOnLaunch,
   settings, configure, beforeLaunch, list, pending, error, refresh, removeApp }: PanelProps) {
   const [configuring, setConfiguring] = useState(false);
+  const packageFile = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLUListElement>(null);
   const hoverTimer = useRef<number | undefined>(undefined);
@@ -456,6 +486,17 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
         onChange={(event) => configure({ ...settings, duration_secs: Number(event.target.value) * 60 })}>
         {durations.map((n) => <option key={n} value={n}>{n} 分钟</option>)}
       </select></label>
+    </div>}
+    {services.installer?.accept && <div className="mx-1 mb-2 flex justify-end">
+      <input hidden ref={packageFile} type="file" accept={services.installer.accept} aria-label={`选择 ${services.installer.formats} 文件`} onChange={event => {
+        const files = event.currentTarget.files;
+        if (files?.length) drop(files);
+        event.currentTarget.value = '';
+      }} />
+      <button type="button" className="inline-flex items-center gap-1 rounded-lg bg-card px-3 py-1.5 text-xs font-medium hover:bg-studio-selected disabled:opacity-50"
+        disabled={installing || catalogPending || task.pending} onClick={() => packageFile.current?.click()}>
+        <PackagePlus className="size-4" />安装 {services.installer.formats}
+      </button>
     </div>}
     <label className="mx-1 mb-3 flex h-10 shrink-0 items-center gap-2 rounded-[14px] bg-card px-3 shadow-sm ring-1 ring-black/5 focus-within:ring-studio-black/30">
         <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />

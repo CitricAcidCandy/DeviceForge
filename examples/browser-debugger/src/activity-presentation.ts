@@ -79,7 +79,7 @@ export function presentStep(value: JsonValue, pending = false): PresentedStep {
   const step = object(value), result = object(step.result), error = object(step.error ?? result.error);
   const tool = text(step.tool), status = text(step.status);
   let state = '调用完成', tone: PresentedStep['tone'] = 'neutral';
-  let detail = text(result.reason) || text(error.message);
+  let detail = text(result.reason) || text(error.message) || (status === 'failed' ? text(result.message) : '');
   const job = tool === 'invoke' ? jobObservation(result) : null;
   if (pending) { state = '等待最终回执'; detail = '整段计划仍在执行，暂未取得此步骤的最终结果。'; }
   else if (status === 'skipped') state = '未执行';
@@ -98,7 +98,7 @@ export function presentStep(value: JsonValue, pending = false): PresentedStep {
     detail ||= '调用回执不代表业务操作完成，请通过明确检查核对实际状态。';
   }
   return { id: text(step.id), label: text(step.label) || toolLabel(tool), tool, status: state, tone,
-    result: json(step.result ?? null), detail, logId: job?.logId || text(step.log_id) || text(result.logId) || null };
+    result: json(step.result ?? null), detail, logId: job?.logId || text(step.log_id) || text(result.logId) || text(result.log_id) || text(error.log_id) || null };
 }
 
 export function activitySteps(value: JsonValue): readonly PresentedStep[] {

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { createFrontendRuntime } from '../src/app/runtime.ts';
 import { isDebuggerBatch } from '../src/services/api/debugger.ts';
-import { success } from './fixtures.ts';
+import { failure, success } from './fixtures.ts';
 import ts from 'typescript';
 import { fileURLToPath } from 'node:url';
 
@@ -36,7 +36,7 @@ test('桥接解码接收新增数据工具和三十秒自动调试预算，继�
 test('Agent桥运行装配及新增接口类型严格检查，仅检查本功能入口', () => {
   const program = ts.createProgram([fileURLToPath(import.meta.url)], {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
-    strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true, noEmit: true,
+    jsx: ts.JsxEmit.ReactJSX, strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true, noEmit: true,
     skipLibCheck: true, allowImportingTsExtensions: true, esModuleInterop: true,
     lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'], types: ['node'],
   });
@@ -52,6 +52,7 @@ test('真实运行装配将自动调试桥命令逐步接到同代数据源，�
   const runtime = createFrontendRuntime({ baseUrl: 'http://127.0.0.1:7031', panelTarget: () => null,
     debugger: { document }, transport: async (input, init) => {
       const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+      if (path === '/api/v2/realtime/capabilities') return failure('not_found', 404);
       if (path.endsWith('/register')) return success({ instance_id: instance, plugins: [], active_sessions: 0, idle_ttl_ms: 60000 });
       if (path.endsWith('/heartbeat')) return success({ instance_id: instance, active_sessions: [session], targets: [target] });
       if (path.endsWith('/poll')) {

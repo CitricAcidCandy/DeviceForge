@@ -160,6 +160,10 @@ export async function copyFrontendForRelease(root, destination) {
     'frontend',
     'examples/browser-debugger',
     'cli/src/plugin-authoring/core',
+    // Vite 配置与正式宿主共用直播中继，旧版工程没有该模块。
+    ...((await lstat(join(root, 'cli/src/frame-share.mjs'), { throwIfNoEntry: false }).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    })) ? ['cli/src/frame-share.mjs', 'cli/src/frame-share.d.mts'] : []),
     ...[...dependencies]
       .filter(
         (directory) =>

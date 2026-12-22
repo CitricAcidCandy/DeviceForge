@@ -17,7 +17,8 @@ export function defineFileSurfaces(context: HostContext) {
     const definition = surfaces.define({
       ...fileSurfaces[kind], title: kind === 'actions' ? '选中产物操作' : '产物预览',
       accepts: [{ kind: kind === 'actions' ? 'action' : 'view', dataSchema: true }],
-      contextSchema, features: [...surfaces.features],
+      contextSchema, features: kind !== 'actions' && !surfaces.features.includes('surface.layouts@1')
+        ? [...surfaces.features] : surfaces.features.filter(feature => !feature.startsWith('surface.presentation.')),
     });
     context.onDispose(definition.dispose);
   }

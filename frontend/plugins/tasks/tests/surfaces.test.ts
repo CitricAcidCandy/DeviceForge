@@ -19,7 +19,7 @@ test('单任务扩展面跟随清单身份，只注册操作与结果各自允�
   const host = {
     ui: { register() {}, readLayout: () => null }, onDispose: (release: Dispose) => cleanup.push(release),
     extensions: { surfaces: {
-      features, define(definition: SurfaceDefinition) {
+      features: [...features, 'surface.presentation.floating@1', 'surface.presentation.content-fit@1'], define(definition: SurfaceDefinition) {
         definitions.push(definition);
         return { dispose() { removed.push(definition.id); } };
       },

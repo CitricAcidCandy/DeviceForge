@@ -11,11 +11,11 @@ export function hasMirrorStatus(snapshot: DeviceSnapshot, reference: DeviceRef) 
       c.access === 'read' && c.operation === 'plugin.harmony-device.mirror.status'));
 }
 
-export async function mirrorStatus(context: HostContext, reference: DeviceRef, signal: AbortSignal, debug?: HarmonyDebug): Promise<MirrorStatus> {
+export async function mirrorStatus(context: HostContext, reference: DeviceRef, signal: AbortSignal, debug?: HarmonyDebug, onTouchSupport?: () => void): Promise<MirrorStatus> {
   const report = debug?.(reference);
   report?.({ dependencies: '检查中' });
   try {
-    const status = await checkStatus(context, reference, signal);
+    const status = await checkStatus(context, reference, signal, onTouchSupport);
     report?.({ dependencies: status.ready === true ? '已就绪' : status.ready === false ? '不可用' : '未声明' });
     return status;
   } catch (error) {
@@ -24,7 +24,7 @@ export async function mirrorStatus(context: HostContext, reference: DeviceRef, s
   }
 }
 
-async function checkStatus(context: HostContext, reference: DeviceRef, signal: AbortSignal): Promise<MirrorStatus> {
+async function checkStatus(context: HostContext, reference: DeviceRef, signal: AbortSignal, onTouchSupport?: () => void): Promise<MirrorStatus> {
   const { devices, transport } = context;
   if (!devices) throw new Error('设备服务不可用');
   const revoked = new AbortController();
@@ -53,6 +53,7 @@ async function checkStatus(context: HostContext, reference: DeviceRef, signal: A
     if (artifacts.length || !isRecord(result) || typeof result.ready !== 'boolean' ||
       (result.ready ? result.reason !== null : typeof result.reason !== 'string' || !result.reason.trim()))
       throw new Error('鸿蒙投屏依赖检查结果无效');
+    if (result.ready && result.touch_protocol === 1) onTouchSupport?.();
     return result.ready ? { ready: true, reason: null } : { ready: false, reason: String(result.reason) };
   } finally { await unsubscribe(); }
 }

@@ -53,7 +53,8 @@ export default function createDevicesPlugin(
       if (!ui) throw new Error('设备插件需要公开工作区能力');
       const surfaces = context.extensions?.surfaces;
       const actions = surfaces?.define?.({
-        ...DEVICE_ENTRY_ACTIONS, title: '设备条目操作', features: [...surfaces.features],
+        ...DEVICE_ENTRY_ACTIONS, title: '设备条目操作',
+        features: surfaces.features.filter(feature => !feature.startsWith('surface.presentation.')),
         accepts: [{ kind: 'action', dataSchema: true }],
         contextSchema: {
           type: 'object', additionalProperties: false, required: ['reference'],

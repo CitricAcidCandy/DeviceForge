@@ -11,6 +11,7 @@ import { workspacePluginPackages } from '../scripts/workspace-plugin-packages.ts
 import type { Dispose, HostContext, JsonValue, UiAccess, WorkspaceMount } from '../src/plugin-sdk/index.ts';
 import { createWorkspaceRegistry } from '../src/plugins/workspace/index.ts';
 import { createPointRegistry } from '../src/plugins/points/index.ts';
+import { createSurfaceRegistry } from '../src/plugins/surfaces/controller.ts';
 import { createOperationState } from '../src/features/operations/models/state.ts';
 import type { OperationDto } from '../src/services/api/index.ts';
 import type { SessionScreenSource } from '@deviceforge/business-kit/media';
@@ -116,6 +117,7 @@ async function fixture(appsMount?: WorkspaceMount, inputAvailable = false) {
   const releases: Dispose[] = [];
   const registry = createWorkspaceRegistry();
   const points = createPointRegistry();
+  const surfaces = createSurfaceRegistry({ storage: null });
   let directoryContext: HostContext | undefined;
   const baseExtensions = (() => {
     const value = services.runtime.host.extensions;
@@ -123,7 +125,8 @@ async function fixture(appsMount?: WorkspaceMount, inputAvailable = false) {
     return value;
   })();
   function extensions(pluginId: string, generation: number, signal: AbortSignal) {
-    return { ...baseExtensions, points: points.access({ pluginId, generation, signal, track: (release) => release }) };
+    const scope = { pluginId, generation, signal, track: (release: Dispose) => release };
+    return { ...baseExtensions, points: points.access(scope), surfaces: surfaces.access(scope) };
   }
   const context: HostContext = {
     ...services.runtime.host,
@@ -208,6 +211,7 @@ async function fixture(appsMount?: WorkspaceMount, inputAvailable = false) {
     await releasePublicUi();
     registry.dispose();
     points.dispose();
+    await act(async () => { surfaces.dispose(); });
     browser.window.document.body.replaceChildren();
   }
   return { actions, androidOwner, stopAndroid, activateAndroid, services, requests, initialRequests: [...requests], registry, consumer, context, open, mounted, cleanup,
@@ -235,7 +239,9 @@ async function fixture(appsMount?: WorkspaceMount, inputAvailable = false) {
   };
 }
 
-after(() => {
+after(async () => {
+  // 等待 React 已排队的根清理完成，再释放共用的浏览器全局对象。
+  await act(async () => { await new Promise(resolve => setImmediate(resolve)); });
   loader.deregister();
   browser.window.close();
   for (const [key, descriptor] of previous) {

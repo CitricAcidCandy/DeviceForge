@@ -58,6 +58,7 @@ fn installation_rejects_non_hap_or_bad_metadata_before_io() {
 #[test]
 fn non_install_actions_reject_artifact_inputs() {
     let input = Input::Packages {
+        launcher: false,
         device_id: "serial".into(),
     };
     assert!(validate_context(&request(), &input).is_err());

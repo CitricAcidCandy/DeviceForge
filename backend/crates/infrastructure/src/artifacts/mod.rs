@@ -104,7 +104,7 @@ pub(crate) fn media_type(filename: &str) -> Result<&'static str> {
 }
 fn is_install_package(filename: &str) -> bool {
     filename.rsplit_once('.').is_some_and(|(_, ext)| {
-        ["apk", "apks", "aab"]
+        ["apk", "apks", "aab", "hap"]
             .iter()
             .any(|suffix| ext.eq_ignore_ascii_case(suffix))
     })

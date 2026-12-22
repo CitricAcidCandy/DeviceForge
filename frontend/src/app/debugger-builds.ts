@@ -22,7 +22,7 @@ export function createDebuggerBuildDirectory(client: ApiClient, running: () => r
     signal.throwIfAborted();
     const builds = running();
     return { logId: installed.logId, data: {
-      installations: installed.data.map(item => ({ id: item.id, version: item.version,
+      installations: installed.data.map(item => ({ id: item.id, name: item.name, version: item.version,
         revision: item.revision, enabled: item.enabled, status: item.status,
         components: item.components.map(component => {
           const loaded = component.kind === 'browser' ? builds.find(build => build.pluginId === component.id) : undefined;

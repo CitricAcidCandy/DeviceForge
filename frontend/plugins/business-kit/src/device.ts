@@ -224,6 +224,14 @@ export function decodeDeviceBusinessResult(
     );
   return { result, artifacts: value['artifacts'] };
 }
+function decodeAppIcon(icon: unknown): string | undefined {
+  if (typeof icon !== 'string') return undefined;
+  const dataUri = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(icon);
+  if (dataUri) return icon.length <= 32792 ? icon : undefined;
+  if (icon.length > 32768 || !/^[A-Za-z0-9+/]+={0,2}$/.test(icon)) return undefined;
+  const mime = icon.startsWith('iVBORw0KGgo') ? 'png' : icon.startsWith('/9j/') ? 'jpeg' : 'webp';
+  return `data:image/${mime};base64,${icon}`;
+}
 export function decodeAppList(value: unknown, logId: string | null): AppList {
   const business = decodeDeviceBusinessResult(value, logId).result;
   if (!jsonObject(business) || typeof business['output'] !== 'string')
@@ -282,8 +290,7 @@ export function decodeAppList(value: unknown, logId: string | null): AppList {
     return [{
       identifier: item['identifier'],
       label: label || item['identifier'],
-      icon: typeof icon === 'string' && icon.length <= 32768 && /^[A-Za-z0-9+/]+={0,2}$/.test(icon)
-        ? `data:image/webp;base64,${icon}` : undefined,
+      icon: decodeAppIcon(icon),
     }];
   });
   return { ...list, applications };

@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom';
 import { createFrontendRuntime } from '../src/app/runtime.ts';
 import { createNamedSlotAdapter } from '../src/plugins/index.ts';
 import type { DebugAccess } from '../src/plugin-sdk/index.ts';
-import { success } from './fixtures.ts';
+import { failure, success } from './fixtures.ts';
 
 const instanceId = '4d6fb332-4b01-4bbc-a655-a753ac092f91';
 const signal = () => new AbortController().signal;
@@ -67,6 +67,7 @@ test('显式启动后登记当前实例，关闭释放桥且非回环宿主不�
   const runtime = createFrontendRuntime({ baseUrl: 'http://127.0.0.1:7031', panelTarget: () => null,
     debugger: { document }, transport: async (input) => {
       const url = new URL(input instanceof Request ? input.url : String(input)); paths.push(url.pathname);
+      if (url.pathname === '/api/v2/realtime/capabilities') return failure('not_found', 404);
       if (url.pathname.endsWith('/register')) return success({ instance_id: instanceId, plugins: [], active_sessions: 0, idle_ttl_ms: 60000 });
       if (url.pathname.endsWith('/heartbeat')) return success({ instance_id: instanceId, active_sessions: [], targets: [] });
       if (url.pathname.endsWith('/disconnect')) return success({ disconnected: true });

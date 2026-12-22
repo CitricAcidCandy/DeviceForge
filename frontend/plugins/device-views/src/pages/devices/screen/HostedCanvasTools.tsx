@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { CANVAS_TOOLS_SURFACE, supportsCanvasLayouts } from '../../../canvas-surfaces.ts';
+import { HOST_DEVICE_CANVAS_SURFACE } from '@deviceforge/plugin-sdk';
 import type {
   DeviceRef, HostContext, JsonValue, SurfaceCondition, SurfaceContributionHandle,
   SurfaceActionContribution, SurfaceActionInput, SurfacePresentationHandle, SurfaceViewContribution,
@@ -95,6 +96,7 @@ export function useCanvasHostSurface(input: {
   const [failed, setFailed] = useState<CanvasToolsController | null>(null);
   const surfaces = access?.define && failed !== input.controller ? access : undefined;
   const available = surfaces !== undefined;
+  const surface = surfaces && supportsCanvasLayouts(surfaces) ? CANVAS_TOOLS_SURFACE : HOST_DEVICE_CANVAS_SURFACE;
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const presentationRef = useRef<SurfacePresentationHandle | null>(null);
   const contributionsRef = useRef(new Map<string, {
@@ -127,7 +129,7 @@ export function useCanvasHostSurface(input: {
     try {
       const bounds = input.stage.current ?? anchor.closest<HTMLElement>('[data-product-workspace]');
       const elements = protectedElements();
-      handle = surfaces.present(CANVAS_TOOLS_SURFACE, {
+      handle = surfaces.present(surface, {
         ...(supportsCanvasLayouts(surfaces) ? { layout: 'toolbar' } : {}),
         anchor, context: contextValue,
         ...(elements.length ? { protectedRegions: elements } : {}),
@@ -160,7 +162,7 @@ export function useCanvasHostSurface(input: {
   const buildContribution = (item: CanvasToolItem): SurfaceActionContribution | SurfaceViewContribution => {
       const { data, provider } = item;
       const common = {
-        id: contributionId(input.canvasId, item.id), surface: CANVAS_TOOLS_SURFACE,
+        id: contributionId(input.canvasId, item.id), surface,
         title: data.title, icon: data.icon, order: item.order,
         key: `${data.kind}:${data.kind === 'command' ? data.commandId : data.viewId}`,
         priority: 0, when: legacyConditions(input.canvasId, data), data: data as unknown as JsonValue,

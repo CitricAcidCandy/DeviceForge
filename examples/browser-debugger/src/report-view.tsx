@@ -1,3 +1,4 @@
+import { pluginName } from './plugin-groups.ts';
 import * as React from 'react';
 import type { HostContext } from '../../../frontend/src/plugin-sdk/index.ts';
 import type { DebuggerController, DebuggerState } from './controller.ts';
@@ -57,7 +58,7 @@ export function ReportView({ state, controller, context }: { state: DebuggerStat
       {state.installation !== null && <div className="space-y-3">
         {array(installation.installations).map((raw, index) => {
           const item = object(raw); return <article key={index} className="rounded-md border border-[var(--hairline)] p-3">
-            <h3 className="break-all text-sm font-medium">{text(item.id)} · {text(item.version)}</h3><p className="my-2 break-all text-xs text-[color:var(--text-muted)]">安装修订 {text(item.revision, '未知')} · {text(item.status)}</p>
+            <h3 className="break-all text-sm font-medium">{text(item.name, '未命名插件')} · {text(item.version)}</h3><p className="my-2 break-all text-xs text-[color:var(--text-muted)]">安装修订 {text(item.revision, '未知')} · {text(item.status)}</p>
             {array(item.components).map((rawComponent, componentIndex) => { const component = object(rawComponent); return <div key={componentIndex} className="flex flex-wrap items-center gap-2 border-t border-[var(--hairline)] py-2 text-[13px]">
               <code className="break-all">{text(component.id)}</code><Badge>{text(component.kind)}</Badge><Badge warning={component.build_state !== 'current'}>{component.build_state === 'current' ? '运行修订已核对' : component.build_state === 'refresh_required' ? '需更新运行实例' : '尚未观测构建'}</Badge>
               <span className="break-all text-xs text-[color:var(--text-muted)]">运行代次 {text(component.running_generation, '未知')} · 运行修订 {text(component.running_revision, '未知')}</span>
@@ -72,9 +73,9 @@ export function ReportView({ state, controller, context }: { state: DebuggerStat
         <JsonDetails value={installation.running} label="当前运行代次清单" />
       </div>}
     </section>
-    <section className="space-y-3 rounded-lg border border-[var(--hairline)] p-4"><h2 className="text-[15px] font-semibold">重载明确选定插件</h2>
+    <section className="space-y-3 rounded-lg border border-[var(--hairline)] p-4"><h2 className="text-[15px] font-semibold">重载当前运行实例</h2>
       <p className="text-[13px] text-[color:var(--warning)]">重载当前浏览器插件运行实例会卸载其界面与资源。取消等待可能留下未确认结果，请先查询，不自动重复重载。</p>
-      <p className="break-all text-[13px]">选定：<code>{state.target?.pluginId ?? '未选择'}</code> · 代次 <code>{state.target?.generation ?? '未知'}</code></p>
+      <p className="break-all text-[13px]">选定：{state.target?.kind === 'server' ? '后端' : '前端'} · <code>{state.target ? pluginName(state.target) : '未选择'}</code> · 代次 <code>{state.target?.generation ?? '未知'}</code></p>
       <Check checked={confirmed} onChange={setConfirmed}>确认只重载上述插件和代次，随后核对新代次</Check>
       <Button disabled={!state.sessionId || state.stale || Boolean(state.busy) || !confirmed}
         onClick={() => { void controller.reload(confirmed); setConfirmed(false); }}>重载此插件一次</Button>

@@ -21,10 +21,11 @@ const loader = registerHooks({ resolve(specifier, context, nextResolve) {
     } }).outputText };
   return nextLoad(url, context);
 } });
+const { TargetsView } = await import('../../examples/browser-debugger/src/targets-view.tsx');
 const { ActivityView } = await import('../../examples/browser-debugger/src/activity-view.tsx');
 test.after(() => loader.deregister());
 
-const server: Target = { kind: 'server', pluginId: 'data_manager.server', instanceId: null, generation: '1', version: '1' };
+const server: Target = { kind: 'server', name: '数据管理', pluginId: 'data_manager.server', instanceId: null, generation: '1', version: '1' };
 const names = new Map([[106, '测试系统证书'], [105, '读取数据库能力'], [104, '测试错误端口'],
   [103, '测试直连模式'], [102, '读取连接目录'], [101, '保存连接配置']]);
 function row(sequence: number): ActivityItem {
@@ -84,7 +85,9 @@ test('多记录界面：宽窗常驻多条记录，未查询任务的行只显�
       assert.equal(rows.length, 6, '其他调用不能再藏在折叠区');
       assert.equal(rows.some(button => button.closest('details') !== null), false);
       const newer = rows.find(button => button.getAttribute('aria-label')?.includes('106')); assert.ok(newer);
-      assert.match(newer.textContent ?? '', /测试系统证书/);
+      assert.match(newer.textContent ?? '', /后端测试系统证书数据管理/);
+      assert.doesNotMatch(newer.textContent ?? '', /data_manager/);
+      assert.equal(newer.querySelector('[data-slot="studio-tag"]')?.tagName, 'SPAN');
       assert.match(newer.textContent ?? '', /已提交/);
       assert.doesNotMatch(newer.textContent ?? '', /任务.*成功|任务.*执行中|页面检查通过/);
       const selected = rows.find(button => button.getAttribute('aria-pressed') === 'true'); assert.ok(selected);
@@ -125,5 +128,26 @@ test('多记录界面：窄窗在所属记录下展开，切换等待读取不�
       const later = root.querySelector<HTMLButtonElement>('button[aria-label^="查看第 101 条调用"]'); assert.ok(later);
       assert.ok(waiting.compareDocumentPosition(later) & 4, '等待时后续记录仍保持可到达');
     } finally { await fixture.base.dispose(); }
+  });
+});
+
+test('选择插件只显示名称，勾选整包显示准备调试，启动时带入两端且排除其他窗口', async () => {
+  await withDom(async ({ root, render }) => {
+    const base = createDebuggerController({ signal: new AbortController().signal });
+    const backend = { ...server, installationId: 'release' };
+    const ui: Target = { ...backend, kind: 'browser', instanceId: 'here', pluginId: 'data_manager' };
+    const selected: Target[] = [];
+    const controller: DebuggerController = { ...base, selectMany: async targets => { selected.push(...targets); } };
+    const state = { ...base.snapshot(), instanceId: 'here', targets: [backend, ui, { ...ui, instanceId: 'other' }] };
+    try {
+      await render(createElement(TargetsView, { state, controller, narrow: false }));
+      assert.equal(root.querySelectorAll('article').length, 1);
+      assert.doesNotMatch(root.textContent ?? '', /前端|后端|data_manager/);
+      const checkbox = root.querySelector<HTMLInputElement>('[aria-label="选择 数据管理"]'); assert.ok(checkbox);
+      await act(async () => checkbox.click());
+      assert.match(root.textContent ?? '', /准备调试/);
+      const start = [...root.querySelectorAll('button')].find(button => button.textContent?.includes('开始调试 (1)')); assert.ok(start);
+      await act(async () => start.click()); assert.deepEqual(selected, [ui, backend]);
+    } finally { await base.dispose(); }
   });
 });

@@ -74,6 +74,7 @@ impl InvocationFiles {
             "plugin.android-device.app.install" => Some(".apk"),
             "plugin.android-device.app.install_apks" => Some(".apks"),
             "plugin.android-packages.build_apks" => Some(".aab"),
+            "plugin.harmony-device.app.install" => Some(".hap"),
             _ => None,
         }
         .filter(|_| selected.len() == 1);

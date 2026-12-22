@@ -8,7 +8,8 @@ use std::{
 
 pub const ARTIFACT_ID: &str = "d0da1b1b-919c-40a8-9c71-fbb56614e488";
 pub const DISPLAY_NAME: &str = "独立 测试.HAP";
-pub const FILE_LIMIT: usize = 64 * 1024 * 1024;
+pub const FILE_LIMIT: usize = 4 * 1024 * 1024 * 1024;
+pub const LARGE_HAP_SAMPLE: usize = 64 * 1024 * 1024 + 1024;
 
 pub fn configure_scratch(fixture: &mut Fixture) -> PathBuf {
     let root = fixture.root.join("scratch");

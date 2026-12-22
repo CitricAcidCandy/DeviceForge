@@ -1,5 +1,5 @@
 {
-  "metadata_version": 1, "id": "harmony-device", "kind": "plugin", "version": "0.1.8",
+  "metadata_version": 1, "id": "harmony-device", "kind": "plugin", "version": "0.1.9",
   "name": "Harmony 设备", "summary": "通过 HDC 管理设备和应用，支持应用性能采集、HOScrcpy 实时投屏、截图和原生控制。",
   "description": "提供设备发现与连接、应用安装和管理、截图及输入。自动绑定 HDC 和 HOScrcpy，优先复用本机 JDK 11 或更高版本，缺少时联网下载 JDK 17。",
   "keywords": ["Harmony", "HDC", "设备"], "categories": ["device"], "applies_to": ["deviceforge"],
