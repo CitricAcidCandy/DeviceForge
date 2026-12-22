@@ -186,4 +186,12 @@ test('无贡献不占位，布局按能力降级，选中滑动后通过公开�
     await device(true, { ...selection, localId: 'second' });
     assert.deepEqual(f.updated.at(-1), { ...result, historical: true });
     await click('编辑步骤 1');
-    co
+    const previous = f.presented.at(-1)!.context as { editId: string };
+    await device(false);
+    await assert.rejects(f.call({ editId: previous.editId, at_ms: 0 }));
+    assert.equal(f.listeners.size, 0);
+  } finally {
+    await act(async () => { await unmount?.(); root.unmount(); });
+    await f.close(); await reset();
+  }
+});
