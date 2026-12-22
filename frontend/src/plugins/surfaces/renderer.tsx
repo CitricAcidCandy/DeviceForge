@@ -50,7 +50,7 @@ export function disposeRenderer(controller: SurfaceController): void {
 export function attachDock(controller: SurfaceController, presentationId: string): () => void {
   const presentation = controller.presentationInfo(presentationId);
   if (!presentation) return () => {};
-  ensureOverlay(controller, presentation.anchor.ownerDocument);
+  if (presentation.layout === 'toolbar' || presentation.layout === 'menu') ensureOverlay(controller, presentation.anchor.ownerDocument);
   const root = createRoot(presentation.anchor);
   root.render(<SurfaceDock controller={controller} presentationId={presentationId} />);
   let disposed = false;
@@ -72,6 +72,7 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
   const toolbarRef = useRef<HTMLDivElement>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const [menuOpen, setMenuOpen] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
   const presentation = controller.presentationInfo(presentationId);
   // revision 是目录快照的订阅凭据；每次变化都重新读取按当前上下文解析的结果。
   void revision;
@@ -90,8 +91,8 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
   }, [controller, presentationId]);
 
   useEffect(() => {
-    if (items.length <= 6) setMenuOpen(false);
-  }, [items.length]);
+    if (!items.length || (presentation?.layout !== 'menu' && items.length <= 6)) setMenuOpen(false);
+  }, [items.length, presentation?.layout]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -113,9 +114,47 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
     };
   }, [menuOpen]);
 
-  if (!presentation) return null;
-  const direct = items.length > 6 ? items.slice(0, 5) : items;
-  const overflow = items.length > 6 ? items.slice(5) : [];
+  if (!presentation || !items.length) return null;
+  const { layout, surface } = presentation;
+  const title = controller.title(surface);
+  const choices = items.filter(item => item.key && all.some(other => other.key === item.key && other.state === 'suppressed')).map(item => {
+    const options = all.filter(other => other.key === item.key && ['active', 'suppressed'].includes(other.state));
+    const preferred = controller.preference(surface, item.key!);
+    return <select key={item.key} aria-label={item.title + ' · 选择提供者'} title="选择提供者"
+      className="max-w-36 rounded-md border border-hairline bg-card px-1 text-xs text-ink"
+      value={options.some(option => option.id === preferred) ? preferred! : ''}
+      onChange={event => controller.chooseProvider(presentationId, item.key!, event.currentTarget.value || null)}>
+      <option value="">自动选择</option>
+      {options.map(option => <option key={option.id} value={option.id}>{option.title} · {option.provider.pluginId}</option>)}
+    </select>;
+  });
+  if (layout === 'inline' || layout === 'tabs' || layout === 'overlay') {
+    const active = items.find(item => item.id === selected) ?? items[0]!;
+    const overlay = layout === 'overlay';
+    return <div data-surface-layout={layout} className={overlay ? 'pointer-events-none absolute inset-0 overflow-hidden' : 'min-w-0'}>
+      {!overlay && choices}
+      {layout === 'tabs' && <div role="tablist" aria-label={title} className="flex gap-1 overflow-x-auto">
+        {items.map((item, index) => <button type="button" key={item.id} role="tab" aria-selected={item === active}
+          id={presentationId + '-tab-' + index} aria-controls={presentationId + '-panel'} tabIndex={item === active ? 0 : -1}
+          className="shrink-0 rounded-md px-2 py-1 text-xs hover:bg-surface-hover aria-selected:bg-studio-selected"
+          onClick={() => setSelected(item.id)} onKeyDown={event => {
+            const next = event.key === 'ArrowRight' ? (index + 1) % items.length : event.key === 'ArrowLeft' ?
+              (index - 1 + items.length) % items.length : event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : -1;
+            if (next < 0) return;
+            event.preventDefault();
+            setSelected(items[next]!.id);
+            event.currentTarget.ownerDocument.getElementById(presentationId + '-tab-' + next)?.focus();
+          }}>{item.title}</button>)}
+      </div>}
+      <div {...(layout === 'tabs' ? { role: 'tabpanel', id: presentationId + '-panel',
+        'aria-labelledby': presentationId + '-tab-' + items.indexOf(active) } : {})}>
+        {(layout === 'tabs' ? [active] : items).map(item => <EmbeddedView key={item.id + ':' + item.provider.generation}
+          controller={controller} presentationId={presentationId} contributionId={item.id} overlay={overlay} />)}
+      </div>
+    </div>;
+  }
+  const direct = layout === 'menu' ? [] : items.length > 6 ? items.slice(0, 5) : items;
+  const overflow = items.slice(direct.length);
   const renderItem = (item: SurfaceContributionInfo, inMenu = false) => {
     const window = item.kind === 'view' ? controller.windowFor(presentationId, item.id) : null;
     const state = window?.state ?? null;
@@ -150,7 +189,7 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
     <div
       ref={toolbarRef}
       role="toolbar"
-      aria-label="设备画布工具"
+      aria-label={title}
       data-surface-toolbar={presentation.surface.id}
       data-surface-suppressed={suppressed}
       className="relative flex max-w-full shrink-0 flex-wrap items-center gap-1 rounded-full bg-card/90 px-1"
@@ -161,23 +200,24 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
         }
       }}
     >
+      {choices}
       {direct.map((item) => renderItem(item))}
       {overflow.length > 0 && (
         <div className="relative flex shrink-0">
           <button
             type="button"
             data-surface-more=""
-            aria-label="更多画布工具"
+            aria-label={layout === 'menu' ? title : '更多' + title}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            title="更多画布工具"
+            title={layout === 'menu' ? title : '更多' + title}
             onClick={() => setMenuOpen((open) => !open)}
             className="grid size-9 place-items-center rounded-full text-studio-black hover:bg-surface-hover aria-expanded:bg-studio-selected"
           >
             <Command aria-hidden="true" className="size-4" />
           </button>
           {menuOpen && (
-            <div role="menu" aria-label="更多画布工具列表"
+            <div role="menu" aria-label={title}
               className="absolute right-0 top-full z-20 mt-2 flex min-w-[180px] flex-col gap-0.5 rounded-2xl border border-hairline bg-card p-1.5 text-xs shadow-lg">
               {overflow.map((item) => renderItem(item, true))}
             </div>
@@ -201,6 +241,49 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
       </span>
     </div>
   );
+}
+
+function EmbeddedView({ controller, presentationId, contributionId, overlay }: {
+  controller: SurfaceController; presentationId: string; contributionId: string; overlay: boolean;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const binding = useRef<{ lease: MountedView; signature: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const view = controller.embeddedView(presentationId, contributionId);
+  const identity = view?.identity;
+  const valid = !!view && !view.error;
+  useLayoutEffect(() => {
+    if (!host.current || !valid) return;
+    const cancellation = new AbortController();
+    const element = host.current.ownerDocument.createElement('div');
+    if (overlay) { element.style.position = 'absolute'; element.style.inset = '0'; element.inert = true; }
+    host.current.append(element);
+    setError(null);
+    const release = async (lease: MountedView) => { try { await lease.release(); } catch { /* 隔离提供者释放错误。 */ } };
+    void controller.mountEmbedded(presentationId, contributionId, element, cancellation.signal).then(lease => {
+      const current = controller.embeddedView(presentationId, contributionId);
+      if (cancellation.signal.aborted || !current || current.error || current.identity !== identity) return release(lease);
+      binding.current = { lease, signature: current.signature };
+      if (current.signature !== view.signature) lease.setTarget(current.target);
+    }).catch(() => { if (!cancellation.signal.aborted) setError('扩展视图加载失败'); });
+    return () => {
+      cancellation.abort();
+      if (binding.current) void release(binding.current.lease);
+      binding.current = null;
+      element.remove();
+    };
+  }, [controller, presentationId, contributionId, identity, valid]);
+  useLayoutEffect(() => {
+    const linked = binding.current;
+    if (!linked || !view || view.error || linked.signature === view.signature) return;
+    try {
+      linked.signature = view.signature;
+      linked.lease.setTarget(view.target);
+      setError(null);
+    } catch { setError('扩展视图更新失败'); }
+  }, [view?.signature]);
+  return <>{!overlay && (error || view?.error) && <div role="alert">{error ?? view?.error}</div>}
+    <div ref={host} hidden={!!error} data-surface-embedded={contributionId} /></>;
 }
 
 function SurfaceOverlay({ controller }: { controller: SurfaceController }) {

@@ -36,15 +36,16 @@ import { createWorkspaceRegistry } from '../workspace/index.ts';
 import { createDataSourceRegistry } from '../data-sources/index.ts';
 import { createWorkspaceRendering } from '../workspace-rendering.ts';
 import { registerLegacyModulePages } from './legacy-modules.ts';
-import { createSurfaceRegistry } from '../surfaces/controller.ts';
+import { createSurfaceRegistry, type SurfaceRegistryOptions } from '../surfaces/controller.ts';
 
-export function createExtensionRegistry(themeAdapter?: ThemeAdapter) {
+export function createExtensionRegistry(themeAdapter?: ThemeAdapter, aliases: SurfaceRegistryOptions['aliases'] = []) {
   const points = createPointRegistry();
   const workspaces = createWorkspaceRegistry();
   const dataSources = createDataSourceRegistry();
   const workspaceRendering = createWorkspaceRendering();
   let surfaceInstance = 0;
   const surfaces = createSurfaceRegistry({
+    aliases,
     mountView: async ({ view, targetElement, target, signal }) => {
       const ui = workspaceRendering.access(workspaces.hostAccess());
       const instanceId = `host.surface.view.${++surfaceInstance}`;

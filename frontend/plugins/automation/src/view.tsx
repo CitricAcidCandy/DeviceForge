@@ -4,6 +4,8 @@ import type { HostContext, WorkspaceViewContext } from '@deviceforge/plugin-sdk'
 import { createAutomationServices } from './services.ts';
 const { Tabs, TabsList, TabsTrigger, TabsContent } = hostUi();
 import type { AutomationServices } from './services.ts';
+import type { AutomationExtensions } from './extensions.ts';
+import { AutomationSurface } from './AutomationSurface.tsx';
 import { DeviceAutomation, useAutomationDevice } from './components/DeviceAutomation/index.tsx';
 import { DesktopAutomation } from './components/DesktopAutomation/index.tsx';
 import { InputTraceAutomation } from './components/InputTraceAutomation/index.tsx';
@@ -39,6 +41,8 @@ export function AutomationPage({ services, instance }: { services: AutomationSer
             <TabsTrigger className={tabStyle} value="desktop">桌面操作</TabsTrigger>
             <TabsTrigger className={tabStyle} value="trace">输入录制与回放</TabsTrigger>
           </TabsList>
+          {visible && services.extensions && <AutomationSurface host={services.context}
+            surface={services.extensions.workspace} value={{ workspace }} layout="toolbar" />}
           {workspace === 'device' && (
             <div role="status" className="flex min-w-0 items-center gap-2 py-2 @min-[720px]/automation:gap-8 @min-[720px]/automation:pr-6">
               <span className="max-w-[26cqw] truncate font-mono text-[15px] font-bold text-studio-action-ink" title={selection?.localId}>
@@ -51,7 +55,7 @@ export function AutomationPage({ services, instance }: { services: AutomationSer
           )}
         </div>
         <TabsContent className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain data-[state=inactive]:hidden" value="device" forceMount hidden={workspace !== 'device'}>
-          <DeviceAutomation services={services} {...device} />
+          <DeviceAutomation services={services} {...device} visible={visible && workspace === 'device'} />
         </TabsContent>
         <TabsContent className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain data-[state=inactive]:hidden" value="desktop" forceMount hidden={workspace !== 'desktop'}>
           <DesktopAutomation services={services} visible={visible && workspace === 'desktop'} />
@@ -65,8 +69,8 @@ export function AutomationPage({ services, instance }: { services: AutomationSer
   );
 }
 
-export function mountAutomation(target: HTMLElement, context: HostContext, instance?: WorkspaceViewContext) {
-  const services = createAutomationServices(context);
+export function mountAutomation(target: HTMLElement, context: HostContext, instance?: WorkspaceViewContext, extensions?: AutomationExtensions) {
+  const services = createAutomationServices(context, extensions);
   try {
     const release = hostUi().mountReact(target, <AutomationPage services={services} {...(instance ? { instance } : {})} />);
     return async () => { try { await release(); } finally { services.dispose(); } };

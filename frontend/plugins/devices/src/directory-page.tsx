@@ -36,6 +36,7 @@ export function DirectoryPage({
   titleOf,
   onClose,
   feedback,
+  entryActions,
   initialQuery = '',
   initialSource = 'all',
   onQueryChange,
@@ -52,6 +53,7 @@ export function DirectoryPage({
   titleOf(operation: string): string;
   onClose(): void;
   feedback?: ReactNode;
+  entryActions?: ReactNode;
   initialQuery?: string;
   initialSource?: string;
   onQueryChange?: (value: string) => void;
@@ -419,6 +421,7 @@ export function DirectoryPage({
                     </span>
                   )}
                 </div>
+                {entryActions}
                 <Button className="h-10 w-full text-sm" onClick={onClose}>
                   进入工作台
                 </Button>

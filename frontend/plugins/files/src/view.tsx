@@ -4,6 +4,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from '@deviceforge/business-kit/dialog';
 import { createPublicFileBrowser } from './gateway.ts';
+import { ArtifactSurface } from './artifact-surface.ts';
 import type { FileBrowser } from './model/index.ts';
 
 function logId(value: unknown): string | null {
@@ -34,10 +35,10 @@ function FileField({ label, value, onChange, type = 'text', min, max, placeholde
 }
 
 export function FilesView({
-  browser, signal, documentRef, instance, canTransfer = true, canQuery = true,
+  browser, signal, documentRef, instance, host, canTransfer = true, canQuery = true,
 }: {
   browser: FileBrowser; signal?: AbortSignal; documentRef?: Document; instance?: WorkspaceViewContext;
-  canTransfer?: boolean; canQuery?: boolean;
+  host?: HostContext; canTransfer?: boolean; canQuery?: boolean;
 }) {
   const ui = hostUi();
   const { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } = ui.React;
@@ -180,6 +181,7 @@ export function FilesView({
                 <p className="text-studio-meta text-body">已选产物</p>
                 <h2 className="wrap-anywhere text-studio-section font-semibold">{metadata.filename}</h2>
               </div>
+              {visible && host && <ArtifactSurface host={host} metadata={metadata} kind="actions" />}
               {canTransfer && <ui.Button disabled={pending} onClick={() => { void run('下载原文件', `已交给浏览器下载：${metadata.filename}`, async (current) => {
                 const result = await browser.download(metadata.id, current);
                 if (!current.aborted) saveArtifact(result.data, metadata.filename, documentRef ?? document);
@@ -197,6 +199,7 @@ export function FilesView({
               <div><dt>发布于</dt><dd>{new Date(metadata.createdAt).toLocaleString()}</dd></div>
               <div className="col-span-full"><dt>SHA-256</dt><dd className="font-mono text-studio-meta">{metadata.sha256}</dd></div>
             </dl>
+            {visible && host && <ArtifactSurface host={host} metadata={metadata} kind="preview" />}
             {metadata.mediaType === 'application/zip' && canQuery ? <>
               <h3 className="mt-4 text-studio-section font-semibold">ZIP 目录预览</h3>
               <div className="my-3 grid grid-cols-2 items-end gap-2 @min-[440px]/files:grid-cols-[minmax(0,9rem)_minmax(0,9rem)_auto]">
@@ -267,7 +270,7 @@ export function FilesView({
 export function mountFiles(target: HTMLElement, context: HostContext, instance?: WorkspaceViewContext) {
   const browser = createPublicFileBrowser(context);
   const ui = hostUi();
-  const release = ui.mountReact(target, <FilesView browser={browser} signal={context.signal} documentRef={target.ownerDocument}
+  const release = ui.mountReact(target, <FilesView browser={browser} host={context} signal={context.signal} documentRef={target.ownerDocument}
     canTransfer={Boolean(context.artifacts)} canQuery={Boolean(context.transport)}
     {...(instance ? { instance } : {})} />);
   return () => { release(); browser.dispose(); };

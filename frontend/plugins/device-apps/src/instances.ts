@@ -30,7 +30,7 @@ export function createDeviceAppsInstances(context: HostContext, pluginId: string
     const previous = entries.get(instance.instanceId);
     if (previous?.generation === instance.generation && previous.target === identity) return previous.services;
     if (previous) { entries.delete(instance.instanceId); previous.services.dispose(); }
-    const services = createDeviceAppsServices(context, reference);
+    const services = createDeviceAppsServices(context, reference, pluginId);
     entries.set(instance.instanceId, { generation: instance.generation, target: identity, services });
     return services;
   }

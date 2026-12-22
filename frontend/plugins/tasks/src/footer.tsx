@@ -7,6 +7,7 @@ import { createTaskFooterModel, taskFooterCounts } from './footer-model.ts';
 import type { TaskFooterState } from './footer-model.ts';
 import { resolveTaskPage, taskPageJobs } from './drawer-rules.ts';
 import { TaskDrawer } from './task-drawer.tsx';
+import { TaskSurfaceOwner } from './job-surface.ts';
 
 const initial: TaskFooterState = { pending: false, jobs: [], updatedAt: null, error: null, logId: null };
 const emptyPages = Object.freeze([]);
@@ -65,6 +66,8 @@ function TaskFooterContent({ model, context, browser }: {
       id={drawerId} onRefresh={() => { void model.refresh(); }} />
   </div></Sheet>;
 }
-export function mountTaskFooter(target: HTMLElement, context: HostContext) {
-  return hostUi().mountReact(target, <TaskFooter context={context} browser={target.ownerDocument.defaultView} />);
+export function mountTaskFooter(target: HTMLElement, context: HostContext, pluginId = 'deviceforge_tasks') {
+  return hostUi().mountReact(target, <TaskSurfaceOwner.Provider value={{ pluginId }}>
+    <TaskFooter context={context} browser={target.ownerDocument.defaultView} />
+  </TaskSurfaceOwner.Provider>);
 }

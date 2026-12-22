@@ -20,6 +20,8 @@ SDK 开发依赖使用真实本地发行物 `../../sdk/dist/deviceforge-plugin-s
 
 每个挂载创建独立模型，提供上传、按 ID 查询、元数据、ZIP 分页、原字节下载及确认删除。范围和身份校验沿用原实现；取消、切换和卸载均隔离晚到结果。未知删除或上传结果不自动重放，界面保留日志并提供重新查询。
 
+已选产物提供版本 `1` 的两个扩展面。`deviceforge_files.artifact.actions` 接收 `action` 菜单项，`deviceforge_files.artifact.preview` 接收 `view` 预览标签。上下文仅包含 `artifactId`、`filename` 和 `mediaType`。预览插件可按自身权限读取产物。没有匹配贡献时不显示入口，不支持 `surface.layouts@1` 时使用默认工具栏。
+
 ## 插件加载即生效的工具
 
 公开 `deviceforge_files.tools@1` 只接受追加，贡献数据为 `{title,pluginId,viewId}`，视图由贡献插件先用公开工作区接口登记。提供者先加载时贡献等待；文件插件出现后自动建立临时实例和分栏，多工具放进同一工具页签组，不要求用户添加视图或编辑布局。

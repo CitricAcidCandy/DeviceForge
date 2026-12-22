@@ -1,18 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
 import type { Dispose, HistoricalJob, HostContext, HostResult, TaskHistoryAccess, TaskHistoryChange } from '@deviceforge/plugin-sdk';
-registerHooks({
-  resolve(specifier, context, next) {
-    return specifier === '@deviceforge/plugin-sdk'
-      ? { url: new URL('../../../src/plugin-sdk/index.ts', import.meta.url).href, shortCircuit: true }
-      : next(specifier, context);
-  },
-});
-const { createTaskFooterModel, taskFooterCounts } = await import('../src/footer-model.ts');
-const { createTasksPlugin } = await import('../src/index.ts');
-const { createWorkspaceRegistry } = await import('../../../src/plugins/workspace/index.ts');
-const { createPointRegistry } = await import('../../../src/plugins/points/index.ts');
+import { createTaskFooterModel, taskFooterCounts } from '../src/footer-model.ts';
+import { createTasksPlugin } from '../src/index.ts';
+import { createWorkspaceRegistry } from '../../../src/plugins/workspace/index.ts';
+import { createPointRegistry } from '../../../src/plugins/points/index.ts';
 function job(status: HistoricalJob['status']): HistoricalJob {
   return { id: `job-${status}`, operation: 'plugin.sample.run', status, result: null, error: null, input: {}, createdAt: 1 };
 }

@@ -8,6 +8,24 @@ import { StudioActions, StudioSample, type StudioControls } from './StudioStage.
 import type { HostContext } from '@deviceforge/plugin-sdk';
 import { useFrameApplications } from './FrameApplications.tsx';
 import { StudioDock } from './StudioDock.tsx';
+import { deviceIdentity } from '../../../contracts.ts';
+import { supportsCanvasLayouts } from '../../../canvas-surfaces.ts';
+import { CanvasOverlay } from './CanvasOverlay.tsx';
+import { useCanvasTools, type CanvasToolsProps } from './CanvasTools.tsx';
+import { canUseSourceInput } from './canvas-tools-model.ts';
+
+function SourceCanvasTools(props: Pick<CanvasToolsProps, 'context' | 'canvasId' | 'reference' | 'signal' | 'stage' | 'mode' | 'streaming'> & {
+  interactive: boolean;
+}) {
+  const { context, reference, signal, interactive } = props;
+  const tools = useCanvasTools({
+    ...props, active: true,
+    input: () => interactive && !signal.aborted && canUseSourceInput(context.devices?.snapshot(), reference),
+    // 帧来源能处理手势，不代表持有会话控制权。
+    control: () => false,
+  });
+  return tools.buttons;
+}
 
 export function SourceScreen({ context, screenInstanceId, source, studio, signal: lifetime, device }: {
   context: HostContext; screenInstanceId: string;
@@ -107,6 +125,10 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
   }
   const keyBlocked = busy ? '操作中' : live === 'playing' ? null : !url || error ? '请先截图或开始投屏' : null;
   const interactive = !keyBlocked && typeof source.gesture === 'function';
+  const surfaces = context.extensions?.surfaces;
+  const selection = surfaces?.define && supportsCanvasLayouts(surfaces) && !lifetime.aborted
+    ? context.devices?.snapshot().selection : null;
+  const reference = selection && deviceIdentity(selection) === device ? selection : null;
   const sendText = async () => {
     if (!source.focusedText || live !== 'playing' || !draft || busy || composing.current) return;
     if (await run(source.focusedText(draft))) setDraft(current => current === draft ? '' : current);
@@ -150,9 +172,12 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
       <div ref={stage} className={cn(stageClass(orientation), 'bg-studio-stage')}>
         <StudioActions shots={shots} target={studio.actionTarget} capture={capture} canCapture={canCapture}
           {...(source.stream ? { toggle } : {})} running={live !== 'off'} blocked={null} pending={live === 'stopping' || (live === 'off' && busy)} />
-        <div className="absolute inset-x-4 top-2 z-10 flex flex-wrap items-center gap-3 text-xs text-studio-legend">
+        <div data-source-actions="" className="absolute inset-x-4 top-2 z-10 flex flex-wrap items-center gap-3 text-xs text-studio-legend">
           {error && <span role="alert" className="text-danger">{error}</span>}
           {resolution}
+          {reference && <SourceCanvasTools context={context} canvasId={screenInstanceId} reference={reference}
+            stage={stage} signal={lifetime} interactive={interactive && !!size} streaming={live === 'playing'}
+            mode={live !== 'off' ? 'session' : url ? 'idle' : 'sample'} />}
           {live === 'playing' && source.focusedText && <div className="ml-auto flex min-w-0 items-center gap-2 rounded-full border border-hairline bg-card px-3 py-1 text-studio-black focus-within:ring-1 focus-within:ring-studio-action">
             <Keyboard size={16} aria-hidden="true" />
             <input ref={keyboard} aria-label="设备输入文本" placeholder="输入文字，回车推送" autoComplete="off" spellCheck={false}
@@ -176,6 +201,8 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
           {live === 'off' && (url ? <img {...gestures} key={url} src={url} alt="设备截图" draggable={false}
             onLoad={({ currentTarget }) => setSize({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
             onError={() => { reset(); setError('截图无法显示，请重新获取'); }} /> : <StudioSample />)}
+          {reference && size && (live === 'playing' || (live === 'off' && url)) &&
+            <CanvasOverlay context={context} canvasId={screenInstanceId} size={size} streaming={live === 'playing'} signal={lifetime} />}
         </MediaFrame>
         <StudioDock {...applications} active studio={studio} silver moreRef={moreRef} fullscreen={toggleFullscreen} resolution={resolution}
           {...(Object.keys(keys).length ? { keys } : {})} keyBlocked={keyBlocked} capture={capture} captureBlocked={canCapture ? null : '当前无法截图'} />

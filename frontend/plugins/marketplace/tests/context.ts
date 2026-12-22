@@ -5,15 +5,15 @@ export function marketContext(options: {
   call?: (input: JsonValue, signal: AbortSignal) => Promise<HostResult<JsonValue>>;
   upload?: NonNullable<HostContext['artifacts']>['upload'];
   debuggerAvailable?: boolean;
-} = {}): HostContext & { emitHostEvent(name: string): void; listenerCount(): number } {
+} = {}): HostContext & { emitHostEvent(name: string, data?: JsonValue): void; listenerCount(): number } {
   const unavailable = () => Promise.reject(new Error('本单元未提供此能力'));
   const events = new Map<string, Set<(event: HostEvent) => void>>();
   return {
     apiVersion: 2, signal: new AbortController().signal, onDispose: (release) => release,
     listOperations: unavailable, submit: unavailable, getJob: unavailable, cancelJob: unavailable,
     subscribeOperations: () => () => undefined,
-    emitHostEvent(name) {
-      for (const listener of events.get(name) ?? []) listener({ name, data: null, pluginId: 'host', generation: 0 });
+    emitHostEvent(name, data = null) {
+      for (const listener of events.get(name) ?? []) listener({ name, data, pluginId: 'host', generation: 0 });
     },
     listenerCount: () => [...events.values()].reduce((total, set) => total + set.size, 0),
     extensions: {

@@ -12,6 +12,18 @@ import { useDraft } from './draft-state.ts';
 import { appIdentifierInput, capabilityGate, decodeAppList, decodeDeviceBusinessResult, deviceAction, deviceKey, executeDeviceTask, sameDevice } from '@deviceforge/business-kit/device';
 import type { AppCapability } from '@deviceforge/business-kit/device';
 import { ApiError } from '@deviceforge/business-kit/api';
+import { useEntryActions } from '@deviceforge/devices/model';
+
+function AppEntryActions({ services, reference, identifier }: {
+  services: DeviceAppsServices; reference: DeviceRef; identifier: string;
+}) {
+  const { providerId, generation, localId } = reference;
+  const target = useMemo(() => ({ reference: { providerId, generation, localId }, identifier }),
+    [providerId, generation, localId, identifier]);
+  // 已在行菜单内，直接展示操作，避免嵌套弹层。
+  const anchor = useEntryActions(services.context, services.entryActions, target, 'toolbar');
+  return anchor && <div ref={anchor} className="min-w-0 empty:hidden" />;
+}
 
 type RowAction = 'app.start' | 'app.stop' | 'app.uninstall' | 'app.detail' | 'app.reset';
 /** 行菜单的顺序：能做的在上面，破坏性的沉底并用分隔线隔开。 */
@@ -103,11 +115,14 @@ export function AppsPage({
   ) ?? [];
   const rows = filtered.slice(0, visible);
   const rest = filtered.length - rows.length;
-  useEffect(() => { if (!active) setRowMenu(null); }, [active]);
+  useEffect(() => {
+    if (rowMenu !== null && (!active || !rows.includes(rowMenu))) setRowMenu(null);
+  }, [active, rowMenu, rows]);
   const previousKey = useRef(key);
   useEffect(() => {
     if (previousKey.current === key) return;
     previousKey.current = key;
+    setRowMenu(null);
     reading.cancel();
     action.cancel();
     upload.cancel();
@@ -348,6 +363,9 @@ export function AppsPage({
                       <DropdownMenuLabel className="max-w-[260px] px-2 py-1 font-mono text-xs text-studio-legend [overflow-wrap:anywhere]">
                         {identifier}
                       </DropdownMenuLabel>
+                      {active && rowMenu === identifier && reference && (
+                        <AppEntryActions services={services} reference={reference} identifier={identifier} />
+                      )}
                       <DropdownMenuSeparator />
                       {rowActions.map((item) => {
                         const supported = gate(item.id);

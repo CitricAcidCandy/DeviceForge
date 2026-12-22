@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { installPublicUi } from '../src/app/public-ui.ts';
 import { createExtensionRegistry } from '../src/plugins/extensions/registry.ts';
+import { legacySurfaceAliases } from '../src/app/composition/legacy-surface-aliases.ts';
+import { defineCanvasSurfaces } from '../plugins/device-views/src/canvas-surfaces.ts';
 import { DEVICE_CANVAS_TOOLS_POINT, canvasToolSchema } from '../plugins/devices/src/contracts.ts';
 import { DeviceScreen } from '../plugins/device-views/src/pages/devices/screen/index.tsx';
 import { createProductServices } from '../src/app/product/services.ts';
@@ -254,6 +256,7 @@ function createHarnessRoot() {
   });
 
   const viewerRaw = ext.attach('deviceforge_device_views', 1, { ...baseHost, signal: viewerController.signal }, (r) => r);
+  defineCanvasSurfaces(viewerRaw);
   const deviceListenersRef = deviceListeners;
   void deviceListenersRef;
   // 调试追踪：记录画布组件何时触发卸载
@@ -487,7 +490,7 @@ async function registerPlugin(spec: {
 export async function mount() {
   releaseUi = installPublicUi();
   rootAbort = new AbortController();
-  extensions = createExtensionRegistry();
+  extensions = createExtensionRegistry(undefined, legacySurfaceAliases);
   productServices = createProductServices({
     baseUrl: 'http://127.0.0.1:1',
     panelTarget: () => null,

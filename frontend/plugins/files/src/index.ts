@@ -2,9 +2,10 @@ import type {
   HostContext, WebPlugin, WorkspaceLayout, WorkspaceLayoutNode, WorkspaceViewContext,
 } from '@deviceforge/plugin-sdk';
 import { registerFilesTools } from './tools.ts';
+import { defineFileSurfaces, FILES_PLUGIN_ID } from './surfaces.ts';
+export { FILES_PLUGIN_ID } from './surfaces.ts';
 export { FILES_TOOLS_POINT } from './tools.ts';
 
-export const FILES_PLUGIN_ID = 'deviceforge_files';
 export const FILES_WORKSPACE_ID = 'deviceforge_files.workspace';
 export const FILES_VIEW_ID = 'deviceforge_files.browser';
 export const FILES_INSTANCE_ID = 'deviceforge_files.browser.main';
@@ -37,6 +38,7 @@ return {
   async activate(context) {
     const ui = context.ui;
     if (!ui) throw new Error('文件插件需要支持公开工作区的宿主');
+    defineFileSurfaces(context);
     ui.register({
       workspaces: [{
         id: FILES_WORKSPACE_ID, title: '服务器文件',

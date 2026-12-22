@@ -1,4 +1,5 @@
 import type { HostContext, WebPlugin, WorkspaceLayoutNode, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
+import { defineTaskSurfaces } from './surfaces.ts';
 
 export interface TasksPluginIdentity { readonly id: string; readonly version: string }
 
@@ -17,13 +18,14 @@ export function createTasksPlugin(identity: TasksPluginIdentity): WebPlugin {
   async function mount(target: HTMLElement, context: HostContext, instance: WorkspaceViewContext) {
     const view = await import('./view.tsx');
     context.signal.throwIfAborted();
-    return view.mountTasks(target, context, pointId, instance);
+    return view.mountTasks(target, context, pointId, instance, identity.id);
   }
   return {
     ...identity, apiVersion: 2, panels: [],
     async activate(context) {
       const ui = context.ui;
       if (!ui) throw new Error('任务插件需要支持公开工作区的宿主');
+      defineTaskSurfaces(context, identity.id);
       ui.register({
         workspaces: [{
           id: workspaceId, title: '任务工作区',
@@ -35,7 +37,7 @@ export function createTasksPlugin(identity: TasksPluginIdentity): WebPlugin {
           { id: viewId, title: '任务与日志', provides: ['tasks.history'], mount },
           {
             id: `${identity.id}.footer`, title: '最近任务状态', provides: ['tasks.status'],
-            mount: async (target, host) => (await import('./footer.tsx')).mountTaskFooter(target, host),
+            mount: async (target, host) => (await import('./footer.tsx')).mountTaskFooter(target, host, identity.id),
           },
         ],
         pages: [{

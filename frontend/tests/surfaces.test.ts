@@ -176,7 +176,7 @@ test('插件自有扩展面：他人贡献、所有者换代回落与恢复、�
   assert.equal(typeof a.define, 'function');
   const definition = {
     id: 'acme.owner.panel', version: '1', title: '所有者的扩展面',
-    accepts: [{ kind: 'action', dataSchema: true }],
+    accepts: [{ kind: 'action' as const, dataSchema: true }],
     contextSchema: { type: 'object', properties: { mode: { type: 'string' } } },
     features: ['surface.conditions@1', 'surface.dedupe@1', 'surface.presentation.floating@1'] as const,
   };
@@ -297,9 +297,9 @@ test('宿主呈现真实 DOM：工具栏、非模态浮窗、视图挂载、布�
   const windowId = windowElement!.getAttribute('data-surface-window')!;
   // 模拟预览不写盘，完成后才保存，并且只写该工具的一条记录。
   registry.beginWindowInteraction(windowId);
-  registry.previewWindowRect(windowId, { ...rect, x: rect.x - 20, y: rect.y + 10 });
+  await act(async () => registry.previewWindowRect(windowId, { ...rect, x: rect.x - 20, y: rect.y + 10 }));
   assert.equal(storage.data.size, 0);
-  registry.commitWindowRect(windowId, { ...rect, x: rect.x - 20, y: rect.y + 10 });
+  await act(async () => registry.commitWindowRect(windowId, { ...rect, x: rect.x - 20, y: rect.y + 10 }));
   assert.equal(storage.data.size, 1);
   const savedKey = [...storage.data.keys()][0]!;
   const saved = storage.data.get(savedKey)!;
@@ -340,7 +340,6 @@ test('宿主呈现真实 DOM：工具栏、非模态浮窗、视图挂载、布�
   await act(async () => { contributorSignal.abort(); });
   await flush();
   assert.equal(anchor.querySelector('[data-surface-contribution="acme.view.late"]'), null);
-  presentation!.dispose();
-  registry.dispose();
+  await act(async () => { presentation!.dispose(); registry.dispose(); });
   await flush();
 });

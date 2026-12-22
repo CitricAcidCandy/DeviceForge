@@ -1,5 +1,5 @@
 import type { ValidateFunction } from 'ajv';
-import { HOST_DEVICE_CANVAS_SURFACE, SURFACE_FEATURES } from '../../plugin-sdk/index.ts';
+import { SURFACE_FEATURES } from '../../plugin-sdk/index.ts';
 import type {
   JsonValue, SurfaceAcceptedContribution, SurfaceCondition, SurfaceContribution,
   SurfaceContributionInfo, SurfaceDefinition, SurfaceDefinitionInfo, SurfaceFeature,
@@ -9,7 +9,6 @@ import { compileServiceSchema } from '../extensions/service-schema.ts';
 import { snapshotJson } from '../points/rules.ts';
 
 export const ALL_SURFACE_FEATURES: readonly SurfaceFeature[] = Object.freeze(Object.values(SURFACE_FEATURES));
-export const HOST_CANVAS_SURFACE: SurfaceRef = HOST_DEVICE_CANVAS_SURFACE;
 
 export type JsonRecord = { [key: string]: JsonValue };
 export interface NormalizedDefinition {
@@ -217,9 +216,7 @@ export function normalizeContribution(input: SurfaceContribution, pluginId: stri
     onlyKeys(view, ['pluginId', 'viewId'], '视图目标');
     if (typeof view.pluginId !== 'string' || !ID.test(view.pluginId) ||
         typeof view.viewId !== 'string' || !ID.test(view.viewId)) throw new Error('视图目标标识无效');
-    if (typeof (input as { target?: unknown }).target === 'function') {
-      // 目标在用户打开时求值，注册时只验证类型。
-    }
+    if (input.target !== undefined && typeof input.target !== 'function') throw new Error('视图目标必须是函数');
   }
   return Object.freeze({ input: input as SurfaceContribution, data, when,
     order: input.order ?? 0, priority: input.priority ?? 0, key: input.key ?? null, presentation });
@@ -318,6 +315,7 @@ export function resolveEntries(
   records: readonly RawContribution[],
   context: JsonValue | undefined,
   hasView: (pluginId: string, viewId: string) => boolean,
+  preference?: (key: string) => string | null,
 ): ResolvedEntry[] {
   const contextValid = definition !== null && context !== undefined && validateSchema(definition.contextValidator, context);
   const candidates: ResolvedEntry[] = records
@@ -357,7 +355,8 @@ export function resolveEntries(
   for (const group of groups.values()) {
     const active = group.filter((entry) => entry.info.state === 'active');
     if (active.length <= 1) continue;
-    const winner = [...active].sort((a, b) =>
+    const preferred = preference?.(active[0]!.info.key!);
+    const winner = active.find(({ info }) => info.id === preferred) ?? [...active].sort((a, b) =>
       b.info.priority - a.info.priority || a.info.provider.pluginId.localeCompare(b.info.provider.pluginId, 'en') ||
       a.info.provider.generation - b.info.provider.generation || a.info.id.localeCompare(b.info.id, 'en'))[0]!;
     for (const entry of active) {

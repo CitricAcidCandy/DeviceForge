@@ -14,6 +14,7 @@ import { DeviceScreen } from './pages/devices/screen/index.tsx';
 import { resolveSource } from './sources.ts';
 import { SHARED_SCREEN_SOURCES, type ScreenSource } from '@deviceforge/devices/model';
 import { SourceView, ScreenComposition } from './composition.tsx';
+import { defineCanvasSurfaces } from './canvas-surfaces.ts';
 
 function Player({ services }: { services: ReturnType<typeof createScreenServices> }) {
   const [panelOpen, setPanelOpen] = useState(false);
@@ -153,6 +154,12 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
     ...identity, panels: [],
     async activate(context) {
       if (!context.ui) throw new Error('投屏需要公开工作区能力');
+      try { defineCanvasSurfaces(context); }
+      catch {
+        // 部分宿主只开放消费权限。保留原投屏、输入与本地工具栏。
+        context.signal.throwIfAborted();
+        console.warn('设备画面扩展面注册未完成，未就绪的扩展面将降级。');
+      }
       context.ui.register({
         views: [
           { id: identity.id + '.shared', title: '分享直播', provides: ['device.screen.shared'], mount: mount(true) },

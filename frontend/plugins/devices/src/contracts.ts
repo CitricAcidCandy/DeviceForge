@@ -3,6 +3,7 @@ import type {
 } from '@deviceforge/plugin-sdk';
 
 export const DEVICES_PLUGIN_ID = 'deviceforge_devices';
+export const DEVICE_ENTRY_ACTIONS = { id: `${DEVICES_PLUGIN_ID}.device-entry-actions`, version: '1' } as const;
 export const DEVICES_WORKSPACE_ID = 'deviceforge_devices.workspace';
 export const DEVICE_DIRECTORY_VIEW_ID = 'deviceforge_devices.directory';
 export const DEVICE_DIRECTORY_INSTANCE_ID = 'deviceforge_devices.directory.main';

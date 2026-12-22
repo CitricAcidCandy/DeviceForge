@@ -33,6 +33,7 @@ import { createRecoveryState } from './composition/recovery-state.ts';
 import { registerRecoveryService } from './composition/recovery-service.ts';
 import { registerPlatformServices } from './composition/platform-services.ts';
 import type { PlatformConnection } from './composition/platform-services.ts';
+import { legacySurfaceAliases } from './composition/legacy-surface-aliases.ts';
 import { registerUiDirectory } from './composition/ui-directory.ts';
 import { createWorkspaceStorage } from './workspace-storage.ts';
 import type { WorkspaceStorageLike } from './workspace-storage.ts';
@@ -107,6 +108,7 @@ export function createPlatformRuntime(options: PlatformRuntimeOptions) {
   const operations = createOperations(client);
   const extensions = createExtensionRegistry(
     options.themeTarget ? createDomThemeAdapter(options.themeTarget) : undefined,
+    legacySurfaceAliases,
   );
   const tasks = createTasks(client, extensions.beforeTaskSubmit, { subscribeChanges: realtime.subscribeTasks });
   const devices = createDevices(createDeviceGateway(client, lifetime.signal));

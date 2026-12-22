@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import { HOST_DEVICE_CANVAS_SURFACE } from '@deviceforge/plugin-sdk';
+import { CANVAS_TOOLS_SURFACE, supportsCanvasLayouts } from '../../../canvas-surfaces.ts';
 import type {
-  DeviceRef, HostContext, JsonValue, SurfaceCondition, SurfaceContributionInfo, SurfaceContributionHandle,
+  DeviceRef, HostContext, JsonValue, SurfaceCondition, SurfaceContributionHandle,
   SurfaceActionContribution, SurfaceActionInput, SurfacePresentationHandle, SurfaceViewContribution,
 } from '@deviceforge/plugin-sdk';
 import {
@@ -21,13 +21,15 @@ function hashId(value: string): string {
   return (hash >>> 0).toString(36);
 }
 
-function contributionId(itemId: string): string {
+function contributionId(canvasId: string, itemId: string): string {
   const base = itemId.toLowerCase().replace(/[^a-z0-9._-]/g, '-').slice(0, 120) || 'tool';
-  return `${PLUGIN_ID}.canvas.legacy.${base}.${hashId(itemId)}`;
+  return `${PLUGIN_ID}.canvas.legacy.${hashId(canvasId)}.${base}.${hashId(itemId)}`;
 }
 
-function legacyConditions(data: CanvasToolItem['data']): SurfaceCondition[] {
-  const conditions: SurfaceCondition[] = [{ path: '/context/visible', equals: true }];
+function legacyConditions(canvasId: string, data: CanvasToolItem['data']): SurfaceCondition[] {
+  const conditions: SurfaceCondition[] = [
+    { path: '/context/canvasId', equals: canvasId }, { path: '/context/visible', equals: true },
+  ];
   if (data.when === 'online') conditions.push({ path: '/context/online', equals: true });
   if (data.when === 'input') conditions.push({ path: '/context/permissions/input', equals: true });
   if (data.when === 'streaming') {
@@ -41,17 +43,16 @@ function legacyConditions(data: CanvasToolItem['data']): SurfaceCondition[] {
 
 function legacySnapshot(context: HostContext, props: {
   canvasId: string; reference: DeviceRef; active: boolean; mode: DeviceCanvasMode; streaming: boolean;
-  input: () => boolean; control: () => boolean;
+  input: boolean; control: boolean;
 }): DeviceCanvasSnapshot {
   const devices = context.devices?.snapshot() ?? null;
   const online = props.reference.providerId ? resolveCanvasOnline(devices, props.reference) : false;
   const capabilities = props.reference.providerId ? resolveCanvasCapabilities(devices, props.reference) : [];
-  const rawInput = Boolean(props.input()), rawControl = Boolean(props.control());
   return Object.freeze({
     canvasId: props.canvasId,
-    reference: Object.freeze({ ...props.reference }),
+    reference: { providerId: props.reference.providerId, generation: props.reference.generation, localId: props.reference.localId },
     visible: props.active, online, mode: props.mode, streaming: props.streaming,
-    permissions: Object.freeze({ input: online && rawInput, control: rawControl }),
+    permissions: Object.freeze({ input: online && props.input, control: props.control }),
     capabilities, enabled: false, open: false,
   });
 }
@@ -85,12 +86,14 @@ export function useCanvasHostSurface(input: {
   readonly active: boolean;
   readonly mode: DeviceCanvasMode;
   readonly streaming: boolean;
-  readonly input: () => boolean;
-  readonly control: () => boolean;
+  readonly input: boolean;
+  readonly control: boolean;
   readonly stage: RefObject<HTMLDivElement | null>;
   readonly signal: AbortSignal;
 }): HostCanvasSurface {
-  const surfaces = input.context.extensions?.surfaces;
+  const access = input.context.extensions?.surfaces;
+  const [failed, setFailed] = useState<CanvasToolsController | null>(null);
+  const surfaces = access?.define && failed !== input.controller ? access : undefined;
   const available = surfaces !== undefined;
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const presentationRef = useRef<SurfacePresentationHandle | null>(null);
@@ -109,7 +112,7 @@ export function useCanvasHostSurface(input: {
     if (!root) return [] as HTMLElement[];
     const selectors = [
       '.media-frame', '[data-studio-dock]', '[data-canvas-toolbar]',
-      '.media-keyboard-hint', '[data-canvas-bottom]',
+      '.media-keyboard-hint', '[data-canvas-bottom]', '[data-source-actions]',
     ];
     const found = new Set<HTMLElement>();
     for (const selector of selectors) {
@@ -124,7 +127,8 @@ export function useCanvasHostSurface(input: {
     try {
       const bounds = input.stage.current ?? anchor.closest<HTMLElement>('[data-product-workspace]');
       const elements = protectedElements();
-      handle = surfaces.present(HOST_DEVICE_CANVAS_SURFACE, {
+      handle = surfaces.present(CANVAS_TOOLS_SURFACE, {
+        ...(supportsCanvasLayouts(surfaces) ? { layout: 'toolbar' } : {}),
         anchor, context: contextValue,
         ...(elements.length ? { protectedRegions: elements } : {}),
         ...(bounds ? { bounds } : {}),
@@ -132,6 +136,7 @@ export function useCanvasHostSurface(input: {
       });
     } catch {
       presentationRef.current = null;
+      setFailed(input.controller);
       return;
     }
     presentationRef.current = handle;
@@ -141,9 +146,9 @@ export function useCanvasHostSurface(input: {
     };
     // 呈现只在锚点、宿主能力或取消信号变化时建立；上下文更新走 updateContext。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [surfaces, anchor, input.signal]);
+  }, [surfaces, anchor, input.signal, input.controller]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const handle = presentationRef.current;
     if (!handle || input.signal.aborted) return;
     try { handle.updateContext(contextValue); }
@@ -155,10 +160,10 @@ export function useCanvasHostSurface(input: {
   const buildContribution = (item: CanvasToolItem): SurfaceActionContribution | SurfaceViewContribution => {
       const { data, provider } = item;
       const common = {
-        id: contributionId(item.id), surface: HOST_DEVICE_CANVAS_SURFACE,
+        id: contributionId(input.canvasId, item.id), surface: CANVAS_TOOLS_SURFACE,
         title: data.title, icon: data.icon, order: item.order,
         key: `${data.kind}:${data.kind === 'command' ? data.commandId : data.viewId}`,
-        priority: 0, when: legacyConditions(data), data: data as unknown as JsonValue,
+        priority: 0, when: legacyConditions(input.canvasId, data), data: data as unknown as JsonValue,
       };
       if (data.kind === 'command') {
           return {
@@ -177,11 +182,10 @@ export function useCanvasHostSurface(input: {
           const contribution: SurfaceViewContribution = {
             ...common, kind: 'view',
             view: { pluginId: provider.pluginId, viewId: data.viewId },
-            target: (invocation) => {
+            target: () => {
               const latest = input.controller.current(item.id);
-              if (latest) return canvasToolTargetJson(latest);
-              const fallback = invocation.context as unknown as { canvas?: JsonValue };
-              return fallback.canvas ?? invocation.context;
+              if (!latest) throw new Error('画布工具已失效或当前不可用');
+              return canvasToolTargetJson(latest);
             },
             presentation: {
               mode: 'floating', suggestedSize: { width: 336, height: 420 },
@@ -195,14 +199,19 @@ export function useCanvasHostSurface(input: {
   // 卸载或所属作用域结束时释放适配贡献；普通列表更新走 update，避免短暂撤销造成宿主误关已打开窗口。
   useEffect(() => {
     if (!surfaces || input.signal.aborted) return;
-    return () => {
+    const release = () => {
       const current = contributionsRef.current;
       contributionsRef.current = new Map();
       for (const entry of current.values()) {
         try { void entry.handle.dispose(); } catch { /* 已随插件换代撤销。 */ }
       }
     };
-  }, [surfaces, input.signal]);
+    input.signal.addEventListener('abort', release, { once: true });
+    return () => {
+      input.signal.removeEventListener('abort', release);
+      release();
+    };
+  }, [surfaces, input.signal, input.controller]);
 
   useEffect(() => {
     const current = contributionsRef.current;
@@ -216,7 +225,7 @@ export function useCanvasHostSurface(input: {
       catch { continue; }
       if (previous && previous.provider === identity && previous.kind === replacement.kind) {
         try {
-          previous.handle.update(replacement as never);
+          previous.handle.update(replacement);
           next.set(item.id, { ...previous, itemId: item.id });
           continue;
         } catch { try { void previous.handle.dispose(); } catch { /* 继续重建。 */ } }
@@ -224,7 +233,7 @@ export function useCanvasHostSurface(input: {
         try { void previous.handle.dispose(); } catch { /* 继续重建。 */ }
       }
       try {
-        const handle = surfaces.contribute(replacement as never);
+        const handle = surfaces.contribute(replacement);
         next.set(item.id, { itemId: item.id, provider: identity, kind: replacement.kind, handle });
       } catch { /* 单个坏贡献不能拖垮旧工具组或其他工具。 */ }
     }
@@ -234,13 +243,14 @@ export function useCanvasHostSurface(input: {
     contributionsRef.current = next;
     // 工具列表或贡献者代次变化时重建适配贡献；上下文变化只更新呈现上下文。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [surfaces, itemsSignature, input.signal]);
+  }, [surfaces, itemsSignature, input.signal, input.controller]);
 
   return {
     available,
     element: available ? (
       <div
         ref={setAnchor}
+        className="empty:hidden"
         data-device-canvas-surface=""
         data-surface-adapter="legacy-canvas-tools"
         data-surface-presentation-available={presentationRef.current ? 'true' : undefined}

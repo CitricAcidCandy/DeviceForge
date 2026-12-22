@@ -126,7 +126,7 @@ export function DeviceWorkbench({ context, instance, children, controls }: {
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col @min-[840px]/device:flex-row">
     {reference ? <DeviceInspector actionRef={actionRef} context={context} devices={devices} reference={reference} selected={selected} provider={provider} instance={instance}
         controls={bridge} expanded={expanded} toggle={toggle} close={close} discover={discover} openCapabilities={() => setCapabilitiesOpen(true)} />
-      : <DeviceSwitcher devices={devices} reference={null} controls={bridge} instance={instance} close={close}
+      : <DeviceSwitcher context={context} devices={devices} reference={null} controls={bridge} instance={instance} close={close}
           discover={discover} expanded={visible} search={search} connect={context.devices ? () => setConnectionOpen(true) : undefined}
           observation={observation} refresh={refresh} />}
       {reference && <div ref={canvasRef} aria-label="设备画布" className="relative mx-3 mb-3 flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl bg-studio-scope @min-[840px]/device:mb-4 @min-[840px]/device:ml-0 @min-[840px]/device:mr-4 @min-[1100px]/device:mb-6 @min-[1100px]/device:mr-6">

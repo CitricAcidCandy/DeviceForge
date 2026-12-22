@@ -42,6 +42,7 @@ import { AdvancedSettings } from './AdvancedSettings/index.tsx';
 import { useMediaKeyboard } from './use-media-keyboard.ts';
 import { useMediaClipboard } from './use-media-clipboard.ts';
 import { useCanvasTools } from './CanvasTools.tsx';
+import { CanvasOverlay } from './CanvasOverlay.tsx';
 import { resolveCanvasOnline, sameDeviceRef } from './canvas-tools-model.ts';
 import { MediaOwnershipControls } from './MediaOwnershipControls/index.tsx';
 import { RecoveryPanel, usePluginRecovery } from './RecoveryPanel/index.tsx';
@@ -1523,6 +1524,11 @@ export function DeviceScreen({
           {!shareInfo && !device.selection && (
             <EmptyState title="选择一台设备开始" description="在顶栏设备身份里选择工作设备。" />
           )}
+          {active && !shareInfo && canvasBinding && videoSize && status === 'streaming' &&
+            sameDeviceRef(liveReference, canvasBinding.reference) && (
+              <CanvasOverlay context={canvasBinding.context} canvasId={canvasBinding.canvasId}
+                signal={canvasBinding.signal} size={videoSize} streaming />
+            )}
           {shareInfo && !videoSize && (
             <EmptyState title={reader.pending || activeSession ? '正在连接分享直播' : '分享直播未连接'} />
           )}
