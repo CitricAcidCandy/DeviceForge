@@ -47,7 +47,7 @@ export default function createExtensionUi(identity) {
           },
         }],
         pages: [{
-          id: pageId, title: '公开界面扩展示例', route: 'extension-ui-showcase', workspaceId,
+          id: pageId, title: '公开界面扩展示例', route: '/extension-ui-showcase', workspaceId,
           async mount(target, host) {
             const root = document.createElement('section');
             root.dataset.extensionUiDemo = '';
