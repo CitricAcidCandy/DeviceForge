@@ -307,6 +307,9 @@ async function sourcePackage(root) {
       'scripts/plugin-releases/archive*.mjs',
       'runtime',
       'README.md',
+      '!**/.codegraph/**',
+      '!**/.vscode/**',
+      '!**/.workbuddy/**',
     ],
     scripts: { prepack: 'node scripts/verify-package.mjs' },
   };
@@ -623,6 +626,8 @@ test('源码复制遵守 files 和通配符，保留官方身份并补齐 prepac
     const source = join(root, 'source'),
       destination = join(root, 'package');
     const pkg = await sourcePackage(source);
+    const excluded = ['.codegraph', '.vscode', '.workbuddy'].map((name) => `cli/src/${name}`);
+    for (const path of excluded) await put(source, `${path}/local.json`, '{}');
     await copyPackageSources(source, destination);
     assert.deepEqual(JSON.parse(await readFile(join(destination, 'package.json'))), pkg);
     for (const path of [
@@ -633,7 +638,7 @@ test('源码复制遵守 files 和通配符，保留官方身份并补齐 prepac
       'distribution.manifest.json',
     ])
       await access(join(destination, path));
-    for (const path of ['runtime', 'private-not-in-files.txt'])
+    for (const path of [...excluded, 'runtime', 'private-not-in-files.txt'])
       await assert.rejects(access(join(destination, path)), { code: 'ENOENT' });
   }));
 

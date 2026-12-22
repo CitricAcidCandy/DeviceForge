@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { localProjectDirectories } from '../local-project-directories.mjs';
 
-const excluded = new Set(['target', 'artifacts', 'node_modules', 'dist', 'docs', 'tests', 'test', '.git', '.codegraph']);
+const excluded = new Set(['target', 'artifacts', 'node_modules', 'dist', 'docs', 'tests', 'test', '.git', ...localProjectDirectories]);
 const order = (left, right) => left < right ? -1 : left > right ? 1 : 0;
 const digest = (files) => createHash('sha256').update(JSON.stringify(files)).digest('hex');
 const sameFile = (left, right) => left.dev === right.dev && left.ino === right.ino &&

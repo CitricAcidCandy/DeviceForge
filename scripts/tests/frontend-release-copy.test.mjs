@@ -74,6 +74,13 @@ export const officialSources = manifestPluginSources(manifests, entries);`,
     'cli/src/plugin-authoring/core/index.mjs': '公开纯规则',
   };
   for (const [path, value] of Object.entries(files)) await writeFile(join(root, path), value);
+  const localDirectories = ['.codegraph', '.vscode', '.workbuddy'].map(
+    (name) => `frontend/src/${name}`,
+  );
+  for (const directory of localDirectories) {
+    await mkdir(join(root, directory));
+    await writeFile(join(root, directory, 'local.json'), '{}');
+  }
   const output = join(root, 'artifacts/release');
   assert.equal(await copyFrontendForRelease(root, output), join(output, 'frontend'));
   for (const path of Object.keys(files).filter(
@@ -104,6 +111,7 @@ export const officialSources = manifestPluginSources(manifests, entries);`,
     ).includes('bootstrapFallback: true'),
   );
   for (const path of [
+    ...localDirectories,
     'frontend/node_modules',
     'frontend/dist',
     'frontend/plugins/ai',

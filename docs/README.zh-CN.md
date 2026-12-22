@@ -84,6 +84,6 @@ npx --yes --package ./deviceforge-cli-0.1.6.tgz deviceforge plugin list
 
 [提交问题](https://github.com/CitricAcidCandy/DeviceForge/issues)时，请提供宿主版本、操作系统、设备型号、插件版本、复现步骤、预期和实际结果。分享日志和截图前请移除凭据、设备标识和个人信息。提交拉取请求时，请附上针对性测试并说明验证过的平台。
 
-## 许可证
+## 许可证与致谢
 
-[包元数据](../package.json)声明使用 MIT 许可证。
+DeviceForge 采用 [MIT 许可证](../LICENSE)。感谢为设备连接、投屏、应用分析和开发工具提供支持的作者与维护者。[第三方致谢](../THIRD_PARTY_NOTICES.md)按项目列出了工具、直接依赖库和设计资源的作者与项目地址。第三方作品沿用各自的许可条款。

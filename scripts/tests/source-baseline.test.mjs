@@ -79,7 +79,7 @@ test('源码增删改与基线损坏均拒绝签发或复用旧批', async (unit
 test('源码扫描剪枝排除产物依赖文档测试和无关扩展，不进入巨大target', async (unit) => {
   const root = await fixture(unit, 'exclusions'), baseline = await releaseSourceBaseline(root);
   for (const prefix of ['backend/crates/fixture', 'backend/plugins/fixture', 'frontend/plugins/settings', 'scripts', 'cli/src']) {
-    for (const excluded of ['target', 'artifacts', 'node_modules', 'dist', 'docs', 'tests', '.git', '.codegraph'])
+    for (const excluded of ['target', 'artifacts', 'node_modules', 'dist', 'docs', 'tests', '.git', '.codegraph', '.vscode', '.workbuddy'])
       await put(root, `${prefix}/${excluded}/nested/ignore.mjs`, '不得读入');
   }
   await put(root, 'backend/plugins/fixture/notes.md', '非源码范围');

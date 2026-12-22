@@ -86,6 +86,6 @@ The optional `context.extensions.surfaces` SDK capability lets a plugin contribu
 
 [Report a bug](https://github.com/CitricAcidCandy/DeviceForge/issues) with the host version, OS, device model, plugin versions, reproduction steps, and expected and observed results. Remove credentials, device identifiers, and personal data from logs and screenshots. For pull requests, include focused tests and state which platforms you verified.
 
-## License
+## License and acknowledgments
 
-[Package metadata](package.json) declares MIT.
+DeviceForge is released under the [MIT License](LICENSE). We thank the authors and maintainers of the tools, libraries, and design resources that make DeviceForge possible. See [Third-party acknowledgments](THIRD_PARTY_NOTICES.md) for direct dependencies, tool authors, and project links. Third-party works retain their own terms.

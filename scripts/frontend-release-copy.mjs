@@ -4,13 +4,14 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { inside } from '../cli/src/paths.mjs';
 import { npmCommand } from '../cli/src/processes.mjs';
 import { buildDirectory } from './build-directory.mjs';
+import { localProjectDirectories } from './local-project-directories.mjs';
 import { ordinaryDirectory } from './release-build-safety.mjs';
 
 const fallbackDirectories = new Set(['default-shell', 'marketplace']);
 const ignoredDirectories = new Set([
   'node_modules',
   '.git',
-  '.codegraph',
+  ...localProjectDirectories,
   'docs',
   'tests',
   'artifacts',
@@ -177,7 +178,7 @@ export async function copyFrontendForRelease(root, destination) {
     await syncDirectory(root, source, join(destination, directory), (path) => {
       const parts = relative(source, path).split(sep);
       if (
-        parts.some((part) => ignoredDirectories.has(part)) ||
+        parts.some((part) => ignoredDirectories.has(part.toLowerCase())) ||
         (directory === 'frontend' &&
           (parts[0] === 'dist' ||
             (parts[0] === 'plugins' && parts.length > 1 && !retainedPlugins.has(parts[1]))))
