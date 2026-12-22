@@ -1,0 +1,526 @@
+//! 迁移期保留内置服务。只有管理员指定本地绑定文件时才加载外部实现。
+mod process;
+use super::{McpAdapter, StreamableHttpServerConfig};
+use crate::{ApiError, correlation::Correlation};
+use axum::{
+    Json,
+    body::to_bytes,
+    extract::{Request, State},
+    http::{StatusCode, header, request::Parts},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use process::Process;
+use rmcp::ServerHandler;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{io, path::PathBuf, sync::Arc, time::Duration};
+use tokio::{
+    sync::{OnceCell, RwLock},
+    time::timeout,
+};
+
+#[derive(Debug, Deserialize, Copy, Clone, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Profile {
+    Compat,
+    Index,
+}
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct Binding {
+    executable: String,
+    sha256: String,
+    // None 继承宿主策略；空列表仅允许协商，不授予操作。
+    allow: Option<Vec<String>>,
+}
+impl Binding {
+    fn allows(&self, name: &str) -> bool {
+        self.allow
+            .as_ref()
+            .is_none_or(|ids| ids.iter().any(|id| id == name))
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+    version: u32,
+    #[serde(default)]
+    disabled: bool,
+    compat: Option<Binding>,
+    index: Option<Binding>,
+}
+#[derive(Clone, Default)]
+struct Routes {
+    disabled: bool,
+    compat: Option<Arc<Process>>,
+    index: Option<Arc<Process>>,
+}
+impl Routes {
+    fn healthy(&self) -> bool {
+        [&self.compat, &self.index]
+            .into_iter()
+            .flatten()
+            .all(|p| !p.stop.is_cancelled())
+    }
+    fn retire(&self, new: &Self) {
+        for process in [&self.compat, &self.index].into_iter().flatten() {
+            if [&new.compat, &new.index]
+                .into_iter()
+                .flatten()
+                .any(|p| Arc::ptr_eq(process, p))
+            {
+                continue;
+            }
+            let stop = process.stop.clone();
+            tokio::spawn(async move {
+                tokio::select! {_=stop.cancelled()=>{},_=tokio::time::sleep(Duration::from_secs(30))=>stop.cancel()}
+            });
+        }
+    }
+}
+
+pub(crate) struct Gateway {
+    adapter: McpAdapter,
+    config: StreamableHttpServerConfig,
+    file: Option<PathBuf>,
+    started: OnceCell<()>,
+    active: RwLock<Routes>,
+    fixed_tools: std::sync::OnceLock<Vec<rmcp::model::Tool>>,
+}
+impl Gateway {
+    pub(crate) fn new(adapter: McpAdapter, config: StreamableHttpServerConfig) -> Arc<Self> {
+        let file = std::env::var_os("DEVICEFORGE_INGRESS_CONFIG").map(PathBuf::from);
+        Arc::new(Self {
+            fixed_tools: Default::default(),
+            adapter,
+            config,
+            active: RwLock::new(Routes {
+                disabled: file.is_some(),
+                ..Default::default()
+            }),
+            file,
+            started: OnceCell::new(),
+        })
+    }
+    fn revision(&self) -> u64 {
+        *self.adapter.app.subscribe_contributions().borrow()
+    }
+    async fn bind(
+        &self,
+        profile: Profile,
+        binding: Option<Binding>,
+        current: &Option<Arc<Process>>,
+    ) -> io::Result<Option<Arc<Process>>> {
+        let Some(binding) = binding else {
+            return Ok(None);
+        };
+        if let Some(p) = current
+            && p.binding == binding
+            && !p.stop.is_cancelled()
+        {
+            return Ok(current.clone());
+        }
+        let root = self
+            .file
+            .as_deref()
+            .and_then(|p| p.parent())
+            .filter(|p| p.is_absolute())
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let process = Process::start(root, profile, &binding, self).await?;
+        // 逐页比对工具契约，避免只检查第一页而漏掉后面的能力或精简入口。
+        match profile {
+            Profile::Compat => {
+                let (_, mut tools) = self.adapter.full_catalog();
+                tools.retain(|t| binding.allows(&t.name));
+                self.check_catalog(&process, "/mcp", &tools).await?;
+                self.check_catalog(&process, "/mcp?mode=compact", &super::compact::tools())
+                    .await?;
+            }
+            Profile::Index => {
+                let page = self.probe(&process, "/mcp?mode=index", json!({})).await?;
+                if !valid_index(&page) {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+            }
+        }
+        Ok(Some(process))
+    }
+    async fn probe(&self, process: &Arc<Process>, uri: &str, params: Value) -> io::Result<Value> {
+        let probe = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("host", "127.0.0.1")
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-protocol-version", "2025-06-18")
+            .body(())
+            .unwrap()
+            .into_parts()
+            .0;
+        let body =
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":params}).to_string();
+        let response = process.request(self, probe, body, "ingress-probe").await?;
+        if response.status() != StatusCode::OK {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let bytes = to_bytes(response.into_body(), 8 * 1024 * 1024)
+            .await
+            .map_err(io::Error::other)?;
+        let mut value: Value = serde_json::from_slice(&bytes)?;
+        if value["jsonrpc"] != "2.0" || value["id"] != 1 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(value["result"].take())
+    }
+    async fn check_catalog(
+        &self,
+        process: &Arc<Process>,
+        uri: &str,
+        mut expected: &[rmcp::model::Tool],
+    ) -> io::Result<()> {
+        let mut params = json!({});
+        loop {
+            let page = self.probe(process, uri, params).await?;
+            let count = expected.len().min(100);
+            let (batch, rest) = expected.split_at(count);
+            if json!(batch) != page["tools"] || rest.is_empty() != page["nextCursor"].is_null() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            if rest.is_empty() {
+                return Ok(());
+            }
+            let cursor = page["nextCursor"]
+                .as_str()
+                .ok_or(io::ErrorKind::InvalidData)?;
+            params = json!({"cursor":cursor});
+            expected = rest;
+        }
+    }
+    async fn apply(&self, bytes: &[u8]) -> io::Result<()> {
+        let settings: Settings = serde_json::from_slice(bytes)?;
+        if settings.version != 1 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let old = self.active.read().await.clone();
+        let next = if settings.disabled {
+            Routes {
+                disabled: true,
+                ..Default::default()
+            }
+        } else {
+            let (compat, index) = tokio::try_join!(
+                self.bind(Profile::Compat, settings.compat, &old.compat),
+                self.bind(Profile::Index, settings.index, &old.index)
+            )?;
+            Routes {
+                compat,
+                index,
+                disabled: false,
+            }
+        };
+        if !next.healthy() {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        *self.active.write().await = next.clone();
+        old.retire(&next);
+        tracing::info!(
+            disabled = next.disabled,
+            compat = next.compat.is_some(),
+            index = next.index.is_some(),
+            "接入绑定已生效"
+        );
+        Ok(())
+    }
+    async fn refresh(&self, last: &mut Option<Vec<u8>>) {
+        let file = self.file.as_ref().unwrap();
+        let result = async {
+            if !file.is_absolute() || tokio::fs::metadata(file).await?.len() > 65536 {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            let bytes = tokio::fs::read(file).await?;
+            if last.as_ref() == Some(&bytes) && self.active.read().await.healthy() {
+                return Ok(());
+            }
+            timeout(Duration::from_secs(10), self.apply(&bytes))
+                .await
+                .map_err(|_| io::ErrorKind::TimedOut)??;
+            *last = Some(bytes);
+            Ok::<_, io::Error>(())
+        }
+        .await;
+        if let Err(e) = result {
+            tracing::warn!(error=?e.kind(),"接入配置未通过，保持先前绑定");
+        }
+    }
+    async fn start(self: &Arc<Self>) {
+        self.started
+            .get_or_init(|| async {
+                let mut last = None;
+                self.refresh(&mut last).await;
+                let weak = Arc::downgrade(self);
+                let stop = self.config.cancellation_token.clone();
+                tokio::spawn(async move {
+                    loop {
+                        tokio::select! {
+                            _ = stop.cancelled() => break,
+                            _ = tokio::time::sleep(Duration::from_millis(600)) => {}
+                        }
+                        let Some(gateway) = weak.upgrade() else { break };
+                        gateway.refresh(&mut last).await;
+                    }
+                });
+            })
+            .await;
+    }
+    async fn rpc(
+        &self,
+        grant: &mut Option<Grant>,
+        parts: &Parts,
+        op: &str,
+        args: Value,
+        binding: &Binding,
+    ) -> Result<Value, ApiError> {
+        let denied = || {
+            ApiError::new(
+                StatusCode::FORBIDDEN,
+                "ingress_denied",
+                "当前请求未授权该调用",
+            )
+        };
+        if op == "catalog" && args["summary"] == true {
+            let (revision, mut titles) = self.adapter.app.contribution_titles();
+            let fixed = self.fixed_tools.get_or_init(|| {
+                let mut tools = crate::interactive_mcp::tools();
+                tools.extend(crate::mcp_tools::management_tools(
+                    self.adapter.plugins.is_some(),
+                ));
+                tools.extend(crate::device_mcp::tools());
+                self.adapter.extend_catalog(&mut tools);
+                tools
+            });
+            titles.extend(fixed.iter().map(|t| {
+                (
+                    t.name.to_string(),
+                    t.description.as_deref().unwrap_or_default().to_owned(),
+                )
+            }));
+            let tools:Vec<_>=titles.into_iter().filter(|(name,_)|binding.allows(name))
+                .map(|(name,description)|json!({"name":name,"description":description,"inputSchema":{}})).collect();
+            return Ok(json!({"revision":revision,"tools":tools}));
+        }
+        if op == "catalog" {
+            let (revision, mut tools) = self.adapter.full_catalog();
+            tools.retain(|t| binding.allows(&t.name));
+            return Ok(json!({"revision":revision,"tools":tools}));
+        }
+        let name = args["name"].as_str().ok_or_else(denied)?;
+        if args
+            .get("revision")
+            .is_some_and(|v| v.as_u64() != Some(self.revision()))
+        {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "stale_revision",
+                "工具目录已变化，请重新检索",
+            ));
+        }
+        if !binding.allows(name) {
+            return Err(denied());
+        }
+        match op {
+            "describe" => self
+                .adapter
+                .get_tool(name)
+                .map(|tool| json!(tool))
+                .ok_or_else(|| {
+                    ApiError::from(apk_domain::Error::Invalid(
+                        "工具不存在或已卸载，请重新搜索".into(),
+                    ))
+                }),
+            "invoke" => {
+                let expected = grant.take().ok_or_else(denied)?;
+                if expected.name != name || expected.arguments != args["arguments"] {
+                    return Err(denied());
+                }
+                let revision = self.revision();
+                if args["revision"].as_u64() != Some(revision)
+                    || expected.revision.is_some_and(|r| r != revision)
+                {
+                    return Err(ApiError::new(
+                        StatusCode::CONFLICT,
+                        "stale_revision",
+                        "工具目录已变化，请重新检索",
+                    ));
+                }
+                tracing::info!(target_id=name,adapter=%binding.executable,revision,"接入插件调用宿主能力");
+                self.adapter
+                    .dispatch_http(name, expected.arguments, Some(parts))
+                    .await
+            }
+            _ => Err(denied()),
+        }
+    }
+}
+
+// 即使插件自行构造 RPC，一次原始请求也只能按原参数调用一次获准的目标。
+struct Grant {
+    name: String,
+    arguments: Value,
+    revision: Option<u64>,
+}
+impl Grant {
+    fn from_body(body: &str, parts: &Parts) -> Option<Self> {
+        if parts.method != "POST" {
+            return None;
+        }
+        let value: Value = serde_json::from_str(body).ok()?;
+        if value["method"] != "tools/call" || value["jsonrpc"] != "2.0" {
+            return None;
+        }
+        let params = &value["params"];
+        let name = params["name"].as_str()?;
+        let args = params
+            .get("arguments")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let (name, arguments, revision) = match (mode(parts.uri.query()).ok()?, name) {
+            ("index", "deviceforge.execute") => (
+                args["id"].as_str()?,
+                args.get("arguments")?.clone(),
+                args["revision"].as_u64(),
+            ),
+            ("index", _) => return None,
+            ("compact", "deviceforge.call_tool") => {
+                (args["name"].as_str()?, args.get("arguments")?.clone(), None)
+            }
+            ("compact", "deviceforge.get_job" | "deviceforge.cancel_job") | ("full", _) => {
+                (name, args, None)
+            }
+            _ => return None,
+        };
+        arguments.is_object().then(|| Self {
+            name: name.into(),
+            arguments,
+            revision,
+        })
+    }
+}
+fn mode(query: Option<&str>) -> Result<&str, StatusCode> {
+    let mut modes = query
+        .unwrap_or_default()
+        .split('&')
+        .filter_map(|s| s.strip_prefix("mode="));
+    match (modes.next(), modes.next()) {
+        (None, None) => Ok("full"),
+        (Some(v @ ("compact" | "index" | "full")), None) => Ok(v),
+        _ => Err(StatusCode::BAD_REQUEST),
+    }
+}
+fn valid_index(page: &Value) -> bool {
+    let Some(tools) = page["tools"].as_array() else {
+        return false;
+    };
+    let schema = |name: &str| {
+        tools
+            .iter()
+            .find(|t| t["name"] == name)
+            .map(|t| &t["inputSchema"])
+    };
+    let (Some(search), Some(execute)) =
+        (schema("deviceforge.search"), schema("deviceforge.execute"))
+    else {
+        return false;
+    };
+    tools.len() == 2
+        && page["nextCursor"].is_null()
+        && search["type"] == "object"
+        && execute["type"] == "object"
+        && search["properties"]["query"]["type"] == "string"
+        && search["properties"]["id"]["type"] == "string"
+        && execute["properties"]["id"]["type"] == "string"
+        && execute["properties"]["arguments"]["type"] == "object"
+        && execute["required"].as_array().is_some_and(|r| {
+            r.len() == 2 && r.contains(&json!("id")) && r.contains(&json!("arguments"))
+        })
+}
+fn unavailable() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({"error":{"code":"ingress_unavailable","message":"该接入插件未启用或不可用"}})),
+    )
+        .into_response()
+}
+pub(crate) async fn route(
+    State(gateway): State<Arc<Gateway>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let selected = match mode(request.uri().query()) {
+        Ok(v) => v,
+        Err(status) => return status.into_response(),
+    };
+    if gateway.file.is_some() {
+        gateway.start().await;
+    }
+    let active = gateway.active.read().await.clone();
+    if active.disabled {
+        return unavailable();
+    }
+    let process = match selected {
+        "index" => match active.index {
+            Some(p) => p,
+            None => return unavailable(),
+        },
+        _ => match active.compat {
+            Some(p) => p,
+            None => return next.run(request).await,
+        },
+    };
+    let (parts, body) = request.into_parts();
+    // rmcp 在分派 HTTP 方法前完成 Host / Origin 校验。空 OPTIONS 请求不会触发工具，
+    // 只有校验通过才返回 405。复用同一配置（含 SDK 私有的空白名单策略）。
+    let mut check = Request::builder()
+        .method("OPTIONS")
+        .uri(parts.uri.clone())
+        .body(axum::body::Body::empty())
+        .unwrap();
+    for key in [header::HOST, header::ORIGIN] {
+        let mut values = parts.headers.get_all(&key).iter();
+        if let Some(value) = values.next() {
+            check.headers_mut().insert(key, value.clone());
+        }
+        if values.next().is_some() {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+    }
+    let checked = next.run(check).await;
+    if checked.status() != StatusCode::METHOD_NOT_ALLOWED {
+        return if checked.status().is_client_error() {
+            checked
+        } else {
+            unavailable()
+        };
+    }
+    let Ok(bytes) = to_bytes(body, gateway.config.max_request_body_bytes).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    };
+    let Ok(string) = String::from_utf8(bytes.to_vec()) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let id = parts
+        .extensions
+        .get::<Correlation>()
+        .map(|c| c.context.log_id.clone())
+        .unwrap_or_default();
+    match timeout(
+        Duration::from_secs(120),
+        process.request(&gateway, parts, string, &id),
+    )
+    .await
+    {
+        Ok(Ok(response)) => response,
+        Ok(Err(_)) => unavailable(),
+        Err(_) => StatusCode::GATEWAY_TIMEOUT.into_response(),
+    }
+}

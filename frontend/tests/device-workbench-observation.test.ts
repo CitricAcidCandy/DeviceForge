@@ -21,7 +21,7 @@ const lateProvider: DeviceProviderInfo = {
   definition: { apiVersion: 3, platform: '测试平台', discoverOperation: 'late.discover', capabilities: [] },
 };
 
-async function fixture(read: DeviceGateway['refreshProviders']) {
+async function fixture(read: DeviceGateway['refreshProviders'], discover?: DeviceGateway['refreshProvider']) {
   const imports = registerCompositionStartupImports();
   assert.deepEqual(imports.diagnostics, []);
   const browser = new JSDOM('<!doctype html><html><body><main id="root"></main></body></html>', {
@@ -62,7 +62,11 @@ async function fixture(read: DeviceGateway['refreshProviders']) {
   const model = createDevices({
     refreshProviders(signal) { counts.providers++; providerSignals.push(signal); return read(signal); },
     async refreshDirectories() { counts.directories++; return { data: [], logId: 'directory-log' }; },
-    async refreshProvider() { counts.discoveries++; throw new Error('工作台观测单元不得发现设备'); },
+    async refreshProvider(id, generation, signal) {
+      counts.discoveries++;
+      if (!discover) throw new Error('未预期的设备发现');
+      return discover(id, generation, signal);
+    },
     async invoke() { counts.actions++; throw new Error('工作台观测单元不得执行设备动作'); },
   });
   const devices: DeviceAccess = {
@@ -187,12 +191,15 @@ async function fixture(read: DeviceGateway['refreshProviders']) {
   };
 }
 
-test('首读挂起不阻塞工作台登记和显示，确认零提供者后才呈现原空态', async () => {
+test('首读挂起时直接进入选机页，确认零提供者后在原列表提示检查插件', async () => {
   const pending = deferred<HostResult<readonly DeviceProviderInfo[]>>();
   const f = await fixture(() => pending.promise);
   try {
     assert.equal(f.ui.catalog().pages.find((page) => page.route === '/devices')?.title, '设备');
     assert.ok(f.element.querySelector('[data-product-page="devices"]'));
+    const input = f.element.querySelector('[aria-label="可选设备"] input[type="search"]'); assert.ok(input);
+    assert.ok(f.element.querySelector('[aria-label="设备画布"] img'));
+    assert.equal(f.element.querySelector('aside[aria-label="设备选择"]'), null);
     assert.match(f.element.textContent ?? '', /正在读取设备列表/);
     assert.doesNotMatch(f.element.textContent ?? '', /还没有可用的设备提供者/);
     assert.equal(f.counts.aggregates, 1);
@@ -202,6 +209,7 @@ test('首读挂起不阻塞工作台登记和显示，确认零提供者后才�
     assert.match(f.element.textContent ?? '', /还没有可用的设备提供者/);
     assert.match(f.element.textContent ?? '', /启用状态和依赖/);
     assert.equal(f.element.querySelector('a[href="#/marketplace"]')?.textContent, '检查插件');
+    assert.equal(f.element.querySelector('input[type="search"]'), input);
     assert.doesNotMatch(f.element.textContent ?? '', /正在读取设备列表/);
     assert.equal(f.observation().status, 'confirmed');
     assert.equal(f.counts.aggregates, 1);
@@ -214,16 +222,67 @@ test('首读挂起不阻塞工作台登记和显示，确认零提供者后才�
   }
 });
 
-test('已有提供者但没有设备时可原地重新发现，无顶栏也只触发一次', async () => {
-  const f = await fixture(async () => ({ data: [lateProvider], logId: null }));
+test('空目录在选机页自动发现一次，无结果时可原地重新发现', async () => {
+  const f = await fixture(async () => ({ data: [lateProvider], logId: null }), async () => ({
+    data: { provider: lateProvider, devices: [], observedAt: 1000, discoveryJobId: 'empty' }, logId: null,
+  }));
   try {
     await f.flush();
     assert.match(f.element.textContent ?? '', /还没有发现设备/);
-    assert.equal(f.counts.discoveries, 0);
-    await f.click('重新发现');
     assert.equal(f.counts.discoveries, 1);
+    await f.click('重新发现');
+    assert.equal(f.counts.discoveries, 2);
     assert.equal(f.counts.selections, 0);
     assert.equal(f.element.querySelector('section[aria-label="选择设备"]'), null);
+  } finally { await f.dispose(); }
+});
+
+test('自动发现只在可见选机页启动，结果原地显示且不代选设备', async () => {
+  const providers = deferred<HostResult<readonly DeviceProviderInfo[]>>();
+  const result = deferred<Awaited<ReturnType<DeviceGateway['refreshProvider']>>>();
+  const f = await fixture(() => providers.promise, () => result.promise);
+  try {
+    const input = f.element.querySelector('input[aria-label="筛选设备"]'); assert.ok(input);
+    await act(async () => { f.ui.setVisible(DEVICE_WORKBENCH_INSTANCE_ID, false); });
+    providers.resolve({ data: [lateProvider], logId: null });
+    await f.flush();
+    assert.equal(f.counts.discoveries, 0);
+    await act(async () => { f.ui.setVisible(DEVICE_WORKBENCH_INSTANCE_ID, true); });
+    assert.equal(f.counts.discoveries, 1);
+    assert.match(f.element.textContent ?? '', /正在发现设备/);
+    assert.doesNotMatch(f.element.textContent ?? '', /还没有发现设备/);
+    const reference = { providerId: lateProvider.id, generation: lateProvider.generation, localId: 'test-1' };
+    result.resolve({ data: { provider: lateProvider, observedAt: 1000, discoveryJobId: 'found',
+      devices: [{ reference, state: 'online', model: '自动发现的手机', capabilities: [] }] }, logId: null });
+    await f.flush();
+    assert.equal(f.element.querySelector('input[aria-label="筛选设备"]'), input);
+    assert.ok(f.element.querySelector('button[aria-label^="自动发现的手机"]:enabled'));
+    assert.equal(f.counts.discoveries, 1);
+    assert.equal(f.counts.actions + f.counts.selections, 0);
+    assert.equal(f.devices.snapshot().selection, null);
+  } finally { await f.dispose(); }
+});
+
+test('ADB 读取失败自动重试一次，展示可操作原因和本次失败日志，保留其他平台的结果', async () => {
+  const android = { ...lateProvider, id: 'android-device', definition: { ...lateProvider.definition, platform: 'android' } };
+  const reference = { providerId: lateProvider.id, generation: lateProvider.generation, localId: 'other' };
+  let adbCalls = 0;
+  const f = await fixture(async () => ({ data: [android, lateProvider], logId: 'list-log' }), async (id) => {
+    if (id === android.id) throw new HostError('http', 'dependency_failed', '服务依赖或存储异常', 'failed-' + ++adbCalls, 502);
+    return { data: { provider: lateProvider, devices: [{ reference, state: 'online', model: '其他设备', capabilities: [] }],
+      observedAt: 1000, discoveryJobId: 'other' }, logId: 'other-log' };
+  });
+  try {
+    await f.flush();
+    assert.match(f.element.textContent ?? '', /Android.*ADB.*正在重试/);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 900)); });
+    assert.equal(adbCalls, 2);
+    assert.equal(f.counts.discoveries, 3);
+    const alert = f.element.querySelector('[role="alert"]')?.textContent ?? '';
+    assert.match(alert, /Android.*ADB.*USB 调试.*failed-2/);
+    assert.doesNotMatch(alert, /服务依赖或存储异常|failed-1|list-log|other-log/);
+    assert.ok(f.element.querySelector('button[aria-label^="其他设备"]:enabled'));
+    assert.equal(f.counts.selections + f.counts.actions, 0);
   } finally { await f.dispose(); }
 });
 

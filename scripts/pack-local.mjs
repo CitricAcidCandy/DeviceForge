@@ -112,7 +112,7 @@ export async function runLocal(args, log = console.log) {
         ' 个',
     );
     if (inventory) await resolveToolInventory(inventory);
-    log(inventory ? '工具库存 ' + inventory : '未指定工具库存，仅使用插件声明的来源和本机发现规则');
+    log(inventory ? '工具库存 ' + inventory : '设备插件自动打包固定依赖，优先复用本机已有的兼容工具');
   }
   const target = {
     host: '.',

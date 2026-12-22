@@ -22,6 +22,12 @@ pub(super) enum Action {
     },
     #[serde(rename = "keyevent")]
     KeyEvent { key_code: u32 },
+    #[serde(rename = "focused_text")]
+    FocusedText {
+        text: String,
+        #[serde(default)]
+        enter: bool,
+    },
     #[serde(rename = "text")]
     Text {
         x: u32,
@@ -43,10 +49,14 @@ impl Action {
             Self::Swipe { .. } => "swipe",
             Self::KeyEvent { .. } => "keyevent",
             Self::Text { .. } => "text",
+            Self::FocusedText { .. } => "focused_text",
         }
     }
 
     pub(super) fn enter(&self) -> bool {
-        matches!(self, Self::Text { enter: true, .. })
+        matches!(
+            self,
+            Self::Text { enter: true, .. } | Self::FocusedText { enter: true, .. }
+        )
     }
 }

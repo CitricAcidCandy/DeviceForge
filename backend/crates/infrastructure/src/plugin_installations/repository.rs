@@ -5,7 +5,11 @@ use apk_domain::{
     plugin_installations::{InstalledRelease, InstalledTool},
 };
 use deviceforge_tool_repository::{Repository, ToolKey, WriteGuard};
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 pub(super) fn error(error: deviceforge_tool_repository::Error) -> Error {
     use deviceforge_tool_repository::Error as Shared;
@@ -21,6 +25,35 @@ pub(super) fn error(error: deviceforge_tool_repository::Error) -> Error {
 pub(super) fn open(root: &Path) -> Result<Repository> {
     Repository::open(&root.join("tools")).map_err(error)
 }
+
+// 安装期间已启用的插件可能短暂持有读租约（例如正在检查投屏）。
+// 只在阻塞工作线程上重试获取写锁，不重放已经开始的发布或引用事务。
+pub(super) fn installation_writer(
+    repository: &Repository,
+    deadline: Option<Instant>,
+) -> Result<WriteGuard> {
+    let limit = Instant::now() + Duration::from_secs(5);
+    let until = deadline.map_or(limit, |end| end.min(limit));
+    loop {
+        if deadline.is_some_and(|end| Instant::now() >= end) {
+            return Err(Error::Timeout);
+        }
+        match repository.write() {
+            Err(cause @ deviceforge_tool_repository::Error::Busy) => {
+                let now = Instant::now();
+                if deadline.is_some_and(|end| now >= end) {
+                    return Err(Error::Timeout);
+                }
+                if now >= until {
+                    return Err(error(cause));
+                }
+                std::thread::sleep((until - now).min(Duration::from_millis(50)));
+            }
+            result => return result.map_err(error),
+        }
+    }
+}
+
 pub(super) fn key(tool: &InstalledTool) -> ToolKey {
     ToolKey {
         id: tool.id.clone(),
@@ -72,4 +105,44 @@ pub(super) fn sync(
     extra: &[InstalledRelease],
 ) -> Result<()> {
     sync_root(&store.root, writer, extra)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installation_waits_for_transient_tool_use_before_writing() {
+        let root = tempfile::tempdir().unwrap();
+        let repo = open(root.path()).unwrap();
+        let lease = repo.read().unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(180));
+            drop(lease);
+        });
+        let writer = installation_writer(&repo, None).unwrap();
+        release.join().unwrap();
+        assert!(matches!(
+            repo.read(),
+            Err(deviceforge_tool_repository::Error::Busy)
+        ));
+        drop(writer);
+        repo.read().unwrap();
+    }
+
+    #[test]
+    fn installation_respects_deadline_while_another_plugin_holds_the_lease() {
+        let root = tempfile::tempdir().unwrap();
+        let repo = open(root.path()).unwrap();
+        let _lease = repo.read().unwrap();
+        let end = Instant::now() + Duration::from_millis(70);
+        assert!(matches!(
+            installation_writer(&repo, Some(end)),
+            Err(Error::Timeout)
+        ));
+        assert!(matches!(
+            repo.write(),
+            Err(deviceforge_tool_repository::Error::Busy)
+        ));
+    }
 }

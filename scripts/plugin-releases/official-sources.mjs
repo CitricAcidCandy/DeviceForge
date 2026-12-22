@@ -28,7 +28,35 @@ const legacyServer = {
     server: 'payload'
   }
 };
+const androidBuildTools = {
+  url: 'https://dl.google.com/android/repository/build-tools_r35_windows.zip',
+  platform: 'win32-x64', version: '35.0.0', format: 'zip',
+  sha256: '5753c679a1b90bcf6fbc9945a2ce39dfb9e74f1df0831a1e1866ae5b594326f0',
+  size: 59878107,
+};
 const verified = {
+  apkanalyzer: {
+    url: 'https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip',
+    platform: 'win32-x64', version: '12.0.0', format: 'zip',
+    sha256: '4d6931209eebb1bfb7c7e8b240a6a3cb3ab24479ea294f3539429574b1eec862',
+    size: 153583359,
+    entries: { apkanalyzer: 'cmdline-tools/lib/apkanalyzer-classpath.jar' },
+  },
+  aapt2: {
+    ...androidBuildTools,
+    entries: { aapt2: 'android-15/aapt2.exe', properties: 'android-15/source.properties' },
+  },
+  apksigner: {
+    ...androidBuildTools,
+    entries: { jar: 'android-15/lib/apksigner.jar' },
+  },
+  jdk: {
+    url: 'https://corretto.aws/downloads/resources/17.0.21.1.2/amazon-corretto-17.0.21.1.2-windows-x64-jdk.zip',
+    platform: 'win32-x64', version: '17.0.21', format: 'zip',
+    sha256: '2c8f079d861a42574718085186dccd0a15376dd6922f6abd395b4be436d780c2',
+    size: 188398640,
+    entries: { java: 'jdk17.0.21_1/bin/java.exe', javac: 'jdk17.0.21_1/bin/javac.exe' },
+  },
   bundletool: {
     url: 'https://github.com/google/bundletool/releases/download/1.3.0/bundletool-all-1.3.0.jar',
     platform: 'win32-x64',
@@ -95,6 +123,7 @@ const verified = {
   },
 };
 
+verified.java = { ...verified.jdk, entries: { java: verified.jdk.entries.java } };
 verified['scrcpy-server'] = {
   ...verified.scrcpy,
   entries: { server: 'scrcpy-win64-v3.3.4/scrcpy-server' },

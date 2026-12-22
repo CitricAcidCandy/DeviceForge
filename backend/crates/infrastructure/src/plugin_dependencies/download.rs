@@ -60,11 +60,11 @@ async fn fetch(
     cancel: &CancellationToken,
     deadline: Instant,
 ) -> std::result::Result<(), AttemptError> {
-    let network_deadline = std::cmp::min(deadline, Instant::now() + Duration::from_secs(30));
+    let network_deadline = || deadline.min(Instant::now() + Duration::from_secs(30));
     let header_deadline = if source.kind == SourceKind::Market {
-        network_deadline.min(Instant::now() + Duration::from_secs(3))
+        deadline.min(Instant::now() + Duration::from_secs(3))
     } else {
-        network_deadline
+        network_deadline()
     };
     let response = tokio::select! {
         biased;
@@ -102,10 +102,12 @@ async fn fetch(
     let mut hash = Sha256::new();
     let mut size = 0u64;
     loop {
+        // 大型运行时可能持续传输数分钟。每段只限制无数据等待，不能重置任务的总期限。
+        let idle_deadline = network_deadline();
         let next = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Err(Error::Cancelled.into()),
-            _ = tokio::time::sleep_until(network_deadline.into()) => return Err(if Instant::now() >= deadline { Error::Timeout.into() } else { AttemptError::Fallback(Error::Dependency("依赖来源网络等待超时".into())) }),
+            _ = tokio::time::sleep_until(idle_deadline.into()) => return Err(if Instant::now() >= deadline { Error::Timeout.into() } else { AttemptError::Fallback(Error::Dependency("依赖来源网络等待超时".into())) }),
             next = stream.next() => next,
         };
         let Some(bytes) = next else {
@@ -367,7 +369,7 @@ pub(super) fn client_builder() -> reqwest::ClientBuilder {
             }
         }))
         .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(120))
+        .timeout(Duration::from_secs(600))
 }
 
 pub(super) fn client() -> Result<reqwest::Client> {

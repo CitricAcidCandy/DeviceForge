@@ -142,5 +142,5 @@ export function StudioActions({ progressRef, shots, target, capture, toggle, run
       </button>
     </div>}
   </div>;
-  return target ? createPortal(actions, target) : <div className="absolute inset-x-3 bottom-2 z-10 mx-auto max-w-[328px]">{actions}</div>;
+  return target ? createPortal(actions, target) : <div data-canvas-bottom className="absolute inset-x-3 bottom-2 z-10 mx-auto max-w-[328px]">{actions}</div>;
 }

@@ -36,6 +36,35 @@ fn publish(repository: &Repository, key: &ToolKey) -> PathBuf {
 }
 
 #[test]
+#[cfg(windows)]
+fn publishing_waits_for_a_short_windows_file_lock() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let temporary = tempfile::tempdir().unwrap();
+    let repository = Repository::open(temporary.path()).unwrap();
+    let stage = repository.stage().unwrap();
+    let payload = stage.path().join("payload");
+    fs::create_dir(&payload).unwrap();
+    let exe = payload.join("tool.exe");
+    fs::write(&exe, b"tool").unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(exe)
+        .unwrap();
+    let unlock = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(750));
+        drop(held);
+    });
+    let path = repository
+        .write()
+        .unwrap()
+        .publish(&key('b'), &payload, &|| Ok(()))
+        .unwrap();
+    unlock.join().unwrap();
+    assert_eq!(fs::read(path.join("tool.exe")).unwrap(), b"tool");
+}
+
+#[test]
 fn active_previous_and_consumer_references_all_prevent_removal() {
     let temporary = tempfile::tempdir().unwrap();
     let repository = Repository::open(temporary.path()).unwrap();

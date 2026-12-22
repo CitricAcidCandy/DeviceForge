@@ -15,9 +15,18 @@ const tool = (file, version, format, sha256, size, entries, platform = 'win32-x6
   size,
   entries,
 });
-const fridaFile = 'frida-runtime/frida-17.24.3-tools-14.11.0-python-3.12.10-win32-x64.zip';
-const fridaHash = '1cd6e9cfa0369dc41e758ed02d812829f14d0f98bcc64b5ac01ae5111983de18';
+const fridaFile = 'frida-runtime/frida-17.24.3-tools-14.11.0-python-3.12.10-win32-x64-portable.tgz';
+const fridaHash = '2e5d7002e5c599ee6d61f9453ab47b5c1708b49c37439a5275b9bb424918b384';
 export const officialTools = {
+  hoscrcpy: tool(
+    'hosScrcpy-1.0.18-beta.jar',
+    '1.0.18-beta',
+    'file',
+    '2ce60b1893cc2be471a8cd7eab7e4127e41921f1f89a32a134c730ba15c8c0fd',
+    18442278,
+    { jar: 'payload' },
+    'any',
+  ),
   // 市场 sonic 1.0.0 同时包含 Android 工具，依赖版本按 sib version 锁定。
   sib: tool(
     'sonic-1.0.0/sonic.zip',
@@ -84,10 +93,20 @@ export const officialTools = {
     5470245,
     { hdc: 'hdc.exe', libusb: 'libusb_shared.dll' },
   ),
-  frida: tool(fridaFile, '17.24.3', 'zip', fridaHash, 204690333, { frida: 'frida.exe' }),
-  'frida-ps': tool(fridaFile, '17.24.3', 'zip', fridaHash, 204690333, {
+  frida: tool(fridaFile, '17.24.3', 'tgz', fridaHash, 77075160, { frida: 'frida.exe' }),
+  'frida-ps': tool(fridaFile, '17.24.3', 'tgz', fridaHash, 77075160, {
     'frida-ps': 'frida-ps.exe',
   }),
+  'clock-helper': tool(
+    'profile-clock.jar', '1.0.0', 'file',
+    '8056f90bdabbb9ca712be06e2617e229a06b0cf13026aedcdc613d8613452ddf',
+    1085, { jar: 'payload' },
+  ),
+  'input-trace': tool(
+    'input_trace.zip', '1.0.0.0', 'zip',
+    'b4b21691c313ae0a6d7bc01adb39d410459d6da6cb3af9c59de1deea6c9d8eb8',
+    2845149, { 'input-trace': 'InputTraceTool.exe' },
+  ),
 };
 
 export async function writeToolInventory(
@@ -121,7 +140,6 @@ export async function writeToolInventory(
       'apksigner',
       'bundletool',
       'apktool',
-      'input-trace',
     ],
     reports,
     device_verified: false,

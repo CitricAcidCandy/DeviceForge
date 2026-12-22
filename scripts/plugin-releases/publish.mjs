@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { basename, join } from 'node:path';
 import { readJson, verifyFile } from './io.mjs';
 import { releaseResources } from './contract.mjs';
+import { dependencyDelivery } from './dependencies.mjs';
 import { verifyReleaseDirectory, jsonBytes, digestBytes } from './pack.mjs';
 
 const fail = (condition, message) => {
@@ -107,10 +108,22 @@ function catalogEntry(metadata, manifest, sha256) {
     },
   };
 }
+// 旧的设备插件可能连投屏工具声明都没有，只遍历现存声明会漏掉这种包。
+function checkLegacyDevicePackage(manifest) {
+  const dependencies = manifest.dependencies?.dependencies ?? [];
+  const expected =
+    manifest.id === 'harmony-device' ? ['hdc', 'jdk', 'hoscrcpy'] :
+    manifest.id === 'ios-device' ? ['sib'] : [];
+  const missing = expected.filter((id) => !dependencies.some((d) => d.id === id && d.required !== false));
+  if (missing.length) throw new Error(`旧设备插件遗漏必需依赖声明：${missing.join(', ')}`);
+}
+
 export async function planPublication({ directory, market, server }) {
   const base = serverUrl(server),
     { manifest, files } = await verifyReleaseDirectory(directory);
   const resources = releaseResources(manifest);
+  checkLegacyDevicePackage(manifest);
+  const delivery = dependencyDelivery(manifest);
   const online = structuredClone(manifest);
   for (const owner of [...online.components, ...(online.tools ?? [])])
     for (const variant of owner.variants) variant.path = variant.sha256;
@@ -132,6 +145,7 @@ export async function planPublication({ directory, market, server }) {
   const summary = {
     source,
     resource_count: resources.length,
+    ...delivery,
     total_resource_bytes: resources.reduce((sum, resource) => sum + resource.size, 0),
     categories_before: metadata.categories ?? [],
     categories_after: entry.categories,

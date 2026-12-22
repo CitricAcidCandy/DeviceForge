@@ -23,7 +23,7 @@ fn mirror_status_reports_sdk_problems_without_hdc_or_local_paths() {
     for (exists, reason) in [
         (
             false,
-            "请在鸿蒙插件配置中指定 hosScrcpy-1.0.18-beta.jar 的绝对路径",
+            "缺少 HOScrcpy SDK，请在市场的 Harmony 设备依赖页安装或修复",
         ),
         (
             true,

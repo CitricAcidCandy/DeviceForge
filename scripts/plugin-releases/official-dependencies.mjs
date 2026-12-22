@@ -77,7 +77,8 @@ const known = {
   sib: {
     ...executable('sib'),
     name: 'Sonic iOS Bridge',
-    probe: probe('sib', ['version']),
+    // Windows 首次运行解压出的 sib.exe 可能超过默认的三秒。
+    probe: { ...probe('sib', ['version']), timeout_ms: 10_000 },
   },
   adb: {
     ...executable('adb', 'adb', 'ADB_PATH', windowsCompanions.adb),
@@ -88,6 +89,7 @@ const known = {
   java: {
     ...executable('java'),
     name: 'Java 运行环境',
+    version: '>=17.0.0',
     probe: probe('java', ['-version'], 'version "([0-9]+\\.[0-9]+\\.[0-9]+)'),
   },
   node: {
@@ -130,18 +132,22 @@ const known = {
     ...executable('frida'),
     name: 'Frida 客户端',
     version: '=17.24.3',
-    probe: probe('frida'),
+    probe: { ...probe('frida'), timeout_ms: 10_000 },
   },
   'frida-ps': {
     ...executable('frida-ps'),
     name: 'Frida 进程工具',
     version: '=17.24.3',
-    probe: probe('frida-ps'),
+    probe: { ...probe('frida-ps'), timeout_ms: 10_000 },
+  },
+  aapt2: {
+    ...executable('aapt2', 'aapt2', 'AAPT2_PATH', { properties: 'source.properties' }),
+    name: 'Android Build Tools (AAPT2)',
   },
   apkanalyzer: {
-    ...executable('apkanalyzer'),
+    ...dataFile('apkanalyzer', 'APKANALYZER_CLASSPATH', 'apkanalyzer/apkanalyzer-classpath.jar'),
     name: 'Android APK 分析器',
-    probe: probe('apkanalyzer', ['--version']),
+    requires: ['java', 'aapt2'],
   },
   apksigner: {
     ...dataFile('jar', 'APKSIGNER_JAR', 'apksigner/apksigner.jar'),

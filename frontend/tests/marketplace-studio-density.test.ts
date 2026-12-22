@@ -191,7 +191,7 @@ async function click(button: HTMLButtonElement) { await act(async () => { button
 async function select(root: ParentNode, label: string, value: string) {
   const labels = new Map([
     ['all', '全部状态'], ['enabled', '已启用'], ['disabled', '已停用'],
-    ['updates', '可更新'], ['attention', '需要处理'], ['directory', '目录顺序'], ['name', '名称排序'],
+    ['integration', '集成'], ['configuration', '需要配置'], ['attention', '待处理'], ['directory', '目录顺序'], ['name', '名称排序'],
   ]);
   const optionLabel = labels.get(value); assert.ok(optionLabel, `缺少筛选选项：${value}`);
   const control = root.querySelector<HTMLButtonElement>(`[role="combobox"][aria-label="${label}"]`);
@@ -354,14 +354,18 @@ test('已安装状态筛选显示真实启停、升级与需处理资源，筛�
     ['all', ['资源 50', '资源 49', '资源 48', '资源 47', '资源 46', '资源 45']],
     ['enabled', ['资源 50', '资源 48', '资源 47', '资源 46', '资源 45']],
     ['disabled', ['资源 49']],
-    ['updates', ['资源 50']],
-    ['attention', ['资源 48', '资源 47', '资源 46']],
   ]);
   for (const [filter, names] of expected) {
     await select(state.target, '已安装状态', filter);
     assert.deepEqual(rowNames(state.target), names, filter);
     range(state.target, 1, names.length, names.length);
   }
+  await select(state.target, '已安装状态', 'all');
+  await click(named(state.target, '可更新 1'));
+  assert.deepEqual(rowNames(state.target), ['资源 50']);
+  await click(named(state.target, '可更新 1'));
+  await select(state.target, '已安装状态', 'attention');
+  assert.deepEqual(rowNames(state.target), ['资源 48', '资源 47', '资源 46']);
   assert.match(state.target.textContent ?? '', /需要配置/u);
   assert.match(state.target.textContent ?? '', /依赖未就绪/u);
   assert.match(state.target.textContent ?? '', /历史回收未确认/u);
@@ -370,28 +374,86 @@ test('已安装状态筛选显示真实启停、升级与需处理资源，筛�
   assert.equal(state.writes(), 0); assert.equal(state.network(), 0);
 });
 
-test('待处理数量与筛选、列表和详情的依赖配置入口一致且不写入', async (unit) => {
+test('已安装可叠加分类、状态和多词搜索，更新与必要依赖独立计数', async (unit) => {
+  const state = await fixture(unit, { catalog: [
+    { ...entry(0, '2.0.0'), categories: ['integration'], keywords: ['Android'] }, entry(1, '2.0.0'), entry(2),
+  ], installations: [
+    { ...installation(0), enabled: false, status: 'dependencies_required' }, installation(1),
+    { ...installation(2), enabled: false, status: 'configuration_required' },
+  ] });
+  await enterInstalled(state);
+  const reads = state.queries.length;
+  await click(named(state.target, '可更新 2'));
+  assert.deepEqual(rowNames(state.target), ['资源 50', '资源 49']);
+  await click(named(state.target, '缺少必要依赖 1'));
+  assert.deepEqual(rowNames(state.target), ['资源 50']);
+  const row = named(state.target, '查看依赖 · 资源 50').closest('article');
+  assert.match(row?.textContent ?? '', /依赖未就绪.*可更新/u);
+  await select(state.target, '已安装分类', 'integration');
+  await select(state.target, '已安装状态', 'disabled');
+  const input = state.target.querySelector<HTMLInputElement>('input[aria-label="搜索市场"]'); assert.ok(input);
+  await type(input, 'android   1.0.0 集成');
+  assert.deepEqual(rowNames(state.target), ['资源 50']);
+  await select(state.target, '已安装状态', 'configuration');
+  assert.deepEqual(rowNames(state.target), []);
+  await click(named(state.target, '清空筛选'));
+  assert.equal(input.value, '');
+  assert.deepEqual(rowNames(state.target), ['资源 50', '资源 49', '资源 48']);
+  assert.equal(state.queries.length, reads);
+  assert.equal(state.network(), 0); assert.equal(state.writes(), 0);
+});
+
+test('市场内容导航始终保留，发现页可直接叠加插件状态并携带搜索词切换类型', async (unit) => {
+  const state = await fixture(unit, { catalog: [entry(0, '2.0.0'), entry(1)], installations: [
+    { ...installation(0), enabled: false, status: 'dependencies_required' }, installation(1),
+  ] });
+  const input = state.target.querySelector<HTMLInputElement>('input[aria-label="搜索市场"]'); assert.ok(input);
+  const nav = state.target.querySelector('[aria-label="市场导航"]'); assert.ok(nav);
+  await type(input, 'density_00');
+  await click(named(state.target, '缺少必要依赖 1'));
+  assert.equal(named(nav, '插件').getAttribute('aria-pressed'), 'true');
+  await click(named(state.target, '可更新 1'));
+  assert.deepEqual(rowNames(state.target), ['资源 50']);
+  assert.equal(named(state.target, '缺少必要依赖 1').getAttribute('aria-pressed'), 'true');
+  await click(named(nav, '工具')); await state.settle();
+  assert.equal(state.queries.at(-1)?.get('kind'), 'tool');
+  assert.equal(state.queries.at(-1)?.get('q'), 'density_00');
+  assert.equal(input.value, 'density_00');
+  assert.equal(state.target.querySelector('[aria-label="筛选已安装插件"]'), null);
+  assert.equal(state.writes(), 0);
+});
+
+test('在市场版本返回前筛选可更新，补齐资料后自动显示匹配项', async (unit) => {
+  const { promise, resolve } = Promise.withResolvers<readonly MarketplaceEntry[]>();
+  const state = await fixture(unit, { catalog: [], installations: [installation(0)], metadata: promise });
+  await enterInstalled(state);
+  await click(named(state.target, '可更新 …'));
+  assert.deepEqual(rowNames(state.target), []);
+  await act(async () => { resolve([entry(0, '2.0.0')]); });
+  await state.flush();
+  assert.equal(named(state.target, '可更新 1').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(rowNames(state.target), ['资源 50']);
+  assert.equal(state.writes(), 0);
+});
+
+test('待处理筛选保留依赖配置操作入口且不写入', async (unit) => {
   const state = await fixture(unit, { catalog: [entry(0), entry(1), entry(2)], installations: [
     installation(0), { ...installation(1), status: 'dependencies_required' },
     { ...installation(2), enabled: false, status: 'configuration_required' },
   ] });
   await enterInstalled(state);
-  const attention = named(state.target, '待处理 2');
-  await click(attention);
-  assert.equal(attention.getAttribute('aria-pressed'), 'true');
+  await select(state.target, '已安装状态', 'attention');
   assert.deepEqual(rowNames(state.target), ['资源 49', '资源 48']);
-  const detail = () => state.target.querySelector('[aria-label="当前资源"]');
-  assert.match(detail()?.textContent ?? '', /依赖未就绪.*查看依赖/u);
+  assert.match(named(state.target, '查看依赖 · 资源 49').closest('article')?.textContent ?? '', /依赖未就绪.*查看依赖/u);
   await click(named(state.target, '查看依赖 · 资源 49'));
   const dependencies = state.target.querySelector('[aria-label="资源 49 依赖"]');
   assert.ok(dependencies);
   await click(named(dependencies, '关闭'));
-  await click(named(state.target, '选择 资源 48'));
-  assert.match(detail()?.textContent ?? '', /需要配置.*去配置/u);
+  assert.match(named(state.target, '去配置 · 资源 48').closest('article')?.textContent ?? '', /需要配置.*去配置/u);
   await click(named(state.target, '去配置 · 资源 48'));
   assert.match(state.document.querySelector('[role="dialog"]')?.textContent ?? '', /配置 · 资源 48/u);
   await click(named(state.document, '关闭任务'));
-  await click(attention);
+  await select(state.target, '已安装状态', 'all');
   assert.deepEqual(rowNames(state.target), ['资源 50', '资源 49', '资源 48']);
   assert.equal(state.writes(), 0);
   assert.equal(state.network(), 0);

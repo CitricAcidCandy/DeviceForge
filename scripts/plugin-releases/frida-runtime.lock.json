@@ -1,0 +1,66 @@
+[
+  {
+    "file": "python-3.12.10-embed-amd64.zip",
+    "name": "python",
+    "version": "3.12.10",
+    "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",
+    "sha256": "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3",
+    "size": 11133606
+  },
+  {
+    "file": "frida-17.24.3-cp37-abi3-win_amd64.whl",
+    "name": "frida",
+    "version": "17.24.3",
+    "url": "https://files.pythonhosted.org/packages/25/27/c7a6174982ccb0416d319374eacbc3a4ee9ed1f8864af97863199744a409/frida-17.24.3-cp37-abi3-win_amd64.whl",
+    "sha256": "61f5a53b146e0e7755d6c2bfa5405e14fe2373818ae5d98105c4eeca3face7d1",
+    "size": 58039965
+  },
+  {
+    "file": "frida_tools-14.11.0.tar.gz",
+    "name": "frida-tools",
+    "version": "14.11.0",
+    "url": "https://files.pythonhosted.org/packages/b0/32/74291d04038ead2a361c7464e707ef935cb75a1011ee5d1e220c2849d39e/frida_tools-14.11.0.tar.gz",
+    "sha256": "b8c772e59502be43b76df9feccadd5d342b5ca325066dd0c2384e63fa88da921",
+    "size": 4690429
+  },
+  {
+    "file": "colorama-0.4.6-py2.py3-none-any.whl",
+    "name": "colorama",
+    "version": "0.4.6",
+    "url": "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl",
+    "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+    "size": 25335
+  },
+  {
+    "file": "prompt_toolkit-3.0.52-py3-none-any.whl",
+    "name": "prompt-toolkit",
+    "version": "3.0.52",
+    "url": "https://files.pythonhosted.org/packages/84/03/0d3ce49e2505ae70cf43bc5bb3033955d2fc9f932163e84dc0779cc47f48/prompt_toolkit-3.0.52-py3-none-any.whl",
+    "sha256": "9aac639a3bbd33284347de5ad8d68ecc044b91a762dc39b7c21095fcd6a19955",
+    "size": 391431
+  },
+  {
+    "file": "wcwidth-0.2.14-py2.py3-none-any.whl",
+    "name": "wcwidth",
+    "version": "0.2.14",
+    "url": "https://files.pythonhosted.org/packages/af/b5/123f13c975e9f27ab9c0770f514345bd406d0e8d3b7a0723af9d43f710af/wcwidth-0.2.14-py2.py3-none-any.whl",
+    "sha256": "a7bb560c8aee30f9957e5f9895805edd20602f2d7f720186dfd906e82b4982e1",
+    "size": 37286
+  },
+  {
+    "file": "pygments-2.19.2-py3-none-any.whl",
+    "name": "pygments",
+    "version": "2.19.2",
+    "url": "https://files.pythonhosted.org/packages/c7/21/705964c7812476f378728bdf590ca4b771ec72385c533964653c68e86bdc/pygments-2.19.2-py3-none-any.whl",
+    "sha256": "86540386c03d588bb81d44bc3928634ff26449851e99741617ecb9037ee5ec0b",
+    "size": 1225217
+  },
+  {
+    "file": "websockets-13.1-cp312-cp312-win_amd64.whl",
+    "name": "websockets",
+    "version": "13.1",
+    "url": "https://files.pythonhosted.org/packages/46/93/e19160db48b5581feac8468330aa11b7292880a94a37d7030478596cc14e/websockets-13.1-cp312-cp312-win_amd64.whl",
+    "sha256": "38377f8b0cdeee97c552d20cf1865695fcd56aba155ad1b4ca8779a5b6ef4ac3",
+    "size": 159145
+  }
+]

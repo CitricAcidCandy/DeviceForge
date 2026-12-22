@@ -155,7 +155,8 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   const frontend = resolve(import.meta.dirname, '..');
   const arguments_ = parseWorkspaceBuildArguments(process.argv.slice(2));
   const output = workspaceBuildOutput(frontend, arguments_.output);
-  const report = await buildWorkspacePlugins({ frontend, output, signal: AbortSignal.timeout(10 * 60 * 1000),
+  // 全量组件依次编译。为外层 30 分钟的发布进程保留一分钟写出失败记录并释放锁。
+  const report = await buildWorkspacePlugins({ frontend, output, signal: AbortSignal.timeout(29 * 60 * 1000),
     reuse: process.env.DEVICEFORGE_REUSE_BROWSER_BUILD === '1',
     ...(arguments_.resume ? { resume: true } : {}),
     ...(arguments_.adoptCurrentInputs ? { adoptCurrentInputs: true } : {}),

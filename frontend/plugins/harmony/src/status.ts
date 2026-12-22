@@ -2,6 +2,7 @@ import type { DeviceRef, DeviceSnapshot, HostContext } from '@deviceforge/plugin
 import { sameDevice, type MirrorStatus } from '@deviceforge/devices/model';
 import { isRecord } from '@deviceforge/business-kit/api';
 import { harmonyTarget, invokeHarmony } from './control.ts';
+import type { HarmonyDebug } from './debug.ts';
 
 export function hasMirrorStatus(snapshot: DeviceSnapshot, reference: DeviceRef) {
   return snapshot.providers.some(provider => provider.id === reference.providerId && provider.generation === reference.generation &&
@@ -9,7 +10,20 @@ export function hasMirrorStatus(snapshot: DeviceSnapshot, reference: DeviceRef) 
       c.access === 'read' && c.operation === 'plugin.harmony-device.mirror.status'));
 }
 
-export async function mirrorStatus(context: HostContext, reference: DeviceRef, signal: AbortSignal): Promise<MirrorStatus> {
+export async function mirrorStatus(context: HostContext, reference: DeviceRef, signal: AbortSignal, debug?: HarmonyDebug): Promise<MirrorStatus> {
+  const report = debug?.(reference);
+  report?.({ dependencies: '检查中' });
+  try {
+    const status = await checkStatus(context, reference, signal);
+    report?.({ dependencies: status.ready === true ? '已就绪' : status.ready === false ? '不可用' : '未声明' });
+    return status;
+  } catch (error) {
+    report?.({ dependencies: signal.aborted ? '已取消' : '检查失败' });
+    throw error;
+  }
+}
+
+async function checkStatus(context: HostContext, reference: DeviceRef, signal: AbortSignal): Promise<MirrorStatus> {
   const { devices, transport } = context;
   if (!devices) throw new Error('设备服务不可用');
   const revoked = new AbortController();

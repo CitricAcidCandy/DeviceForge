@@ -472,28 +472,39 @@ fn commit_inner(
             return Err(Error::Conflict("组件目录已有非托管部署".into()));
         }
     }
-    let repository = repository::open(&store.root)?;
-    let writer = repository.write().map_err(repository::error)?;
-    repository::sync(store, &writer, std::slice::from_ref(&prepared.info))?;
-    for tool in &prepared.tools {
-        check()?;
-        let key = repository
-            .key_for_entry(&tool.destination.join("__entry__"))
-            .map_err(repository::error)?;
-        let stage = repository.stage().map_err(repository::error)?;
-        let payload = stage.path().join("payload");
-        fs::rename(&tool.staged, &payload)
-            .map_err(|_| Error::Storage("共享工具暂存移交失败".into()))?;
-        writer
-            .publish(&key, &payload, &repository_check)
-            .map_err(repository::error)?;
-    }
-    // 准备与提交之间复用内容可能变化；提交点前在同一写锁下重新验证所有工具。
-    for tool in &prepared.info.tools {
-        writer
-            .verify(&repository::key(tool), &repository_check)
-            .map_err(repository::error)?;
-    }
+    // 只有托管工具或其引用可能改变时才需要仓库写锁。纯组件安装仍由安装事务锁串行化，
+    // 无需等其他插件的工具读租约释放。迁移和移除旧版本工具仍走完整引用同步。
+    let changes_tools = migration.is_some()
+        || !prepared.tools.is_empty()
+        || !prepared.info.tools.is_empty()
+        || current.as_ref().is_some_and(|old| !old.tools.is_empty());
+    let writer = if changes_tools {
+        let repository = repository::open(&store.root)?;
+        let writer = repository::installation_writer(&repository, context.deadline)?;
+        repository::sync(store, &writer, std::slice::from_ref(&prepared.info))?;
+        for tool in &prepared.tools {
+            check()?;
+            let key = repository
+                .key_for_entry(&tool.destination.join("__entry__"))
+                .map_err(repository::error)?;
+            let stage = repository.stage().map_err(repository::error)?;
+            let payload = stage.path().join("payload");
+            fs::rename(&tool.staged, &payload)
+                .map_err(|_| Error::Storage("共享工具暂存移交失败".into()))?;
+            writer
+                .publish(&key, &payload, &repository_check)
+                .map_err(repository::error)?;
+        }
+        // 准备与提交之间复用内容可能变化；提交点前在同一写锁下重新验证所有工具。
+        for tool in &prepared.info.tools {
+            writer
+                .verify(&repository::key(tool), &repository_check)
+                .map_err(repository::error)?;
+        }
+        Some(writer)
+    } else {
+        None
+    };
     for identity in &prepared.identities {
         check()?;
         let relative = format!(
@@ -658,7 +669,9 @@ fn commit_inner(
         )?;
         return Err(Error::Storage("发布提交清理受阻，请检查安装状态".into()));
     }
-    repository::sync(store, &writer, &[])?;
+    if let Some(writer) = writer {
+        repository::sync(store, &writer, &[])?;
+    }
     Ok(prepared.info)
 }
 

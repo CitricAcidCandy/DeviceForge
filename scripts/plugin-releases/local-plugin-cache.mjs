@@ -9,7 +9,7 @@ import { buildDirectory } from '../build-directory.mjs';
 import { measureFile, readJson, verifyFile } from './io.mjs';
 import { OFFLINE_LIMIT } from './contract.mjs';
 import { digestBytes, jsonBytes } from './pack.mjs';
-import { resolveToolInventory } from './build-official-releases.mjs';
+import { releaseTools, resolveToolInventory } from './build-official-releases.mjs';
 
 const digest = (value) => digestBytes(JSON.stringify(value));
 const environment = (pattern) =>
@@ -108,7 +108,7 @@ export async function localPluginKeys(root, catalog, rust, inventory) {
     ].map(input),
   ]);
   const packages = new Map(rust.packages.map((pkg) => [dirname(pkg.manifest_path), pkg]));
-  const stock = await resolveToolInventory(inventory);
+  const stock = releaseTools(root, inventory, await resolveToolInventory(inventory), servers);
   const checked = new Set();
   async function serverKey(id) {
     const directory = join(root, 'backend/plugins', servers.find((s) => s.id === id).directory);
@@ -124,10 +124,10 @@ export async function localPluginKeys(root, catalog, rust, inventory) {
     const tools = [];
     const release = await readJson(join(directory, 'release.json'));
     for (const dependency of release.dependencies?.dependencies ?? release.tools ?? []) {
-      const tool = Object.hasOwn(stock.tools, dependency.id) && stock.tools[dependency.id];
+      const tool = Object.hasOwn(stock, dependency.id) && stock[dependency.id];
       if (!tool) continue;
       if (!checked.has(dependency.id)) {
-        await verifyFile(resolve(dirname(inventory), tool.file), tool);
+        await verifyFile(tool.file, tool);
         checked.add(dependency.id);
       }
       tools.push([dependency.id, tool]);

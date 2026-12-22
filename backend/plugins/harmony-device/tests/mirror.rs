@@ -66,7 +66,7 @@ async fn missing_or_wrong_sdk_stops_before_starting_java() {
     assert!(
         rejected(json!({"device_id":"abc"}), false)
             .await
-            .contains("绝对路径")
+            .contains("缺少 HOScrcpy SDK")
     );
     assert!(
         rejected(json!({"device_id":"abc"}), true)

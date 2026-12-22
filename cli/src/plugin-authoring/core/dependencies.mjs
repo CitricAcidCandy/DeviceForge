@@ -209,6 +209,60 @@ export function validateDependencies(value, { components, owner } = {}) {
   return value;
 }
 
+function requiredDependencies(dependencies) {
+  const byId = new Map(dependencies.map((item) => [item.id, item]));
+  const required = new Set(dependencies.filter((item) => item.required !== false).map((item) => item.id));
+  // 与宿主一致，必需工具的前置工具也必须能在空仓库中准备。
+  for (const id of required)
+    for (const prerequisite of byId.get(id).requires ?? []) required.add(prerequisite);
+  return required;
+}
+
+// 浏览器本身可跨平台，配套的后端程序可能只支持一个目标。把限制写进成品，
+// 使 plan、发布和安装都能识别同一个目标，无需依赖打包机的系统。
+export function targetDependencyPlatform(components, manifest, platform) {
+  if (components.some((component) => component.variants.some((variant) => variant.platform !== 'any')))
+    return components;
+  const dependencies = manifest?.dependencies ?? [];
+  const required = requiredDependencies(dependencies);
+  if (!dependencies.some((item) => required.has(item.id) && item.sources?.length &&
+      !item.sources.some((source) => source.platform === 'any'))) return components;
+  return components.map((component) => ({
+    ...component, variants: component.variants.map((variant) => ({ ...variant, platform })),
+  }));
+}
+
+// 只在本地归档已转为 market 来源后检查。源码声明和旧安装仍允许仅发现本机工具。
+export function dependencyDelivery(manifest, platform) {
+  const dependencies = manifest.dependencies?.dependencies ?? [];
+  const required = requiredDependencies(dependencies);
+
+  const variants = (manifest.components ?? []).flatMap((component) => component.variants ?? []);
+  const platforms = new Set(variants.map((variant) => variant.platform).filter((value) => value !== 'any'));
+  // 若所有组件都宣称跨平台，不能只凭构建机平台让该包通过，然后在 plan 时失败。
+  if (!platforms.size) platforms.add(variants.length ? 'any' : platform ?? 'any');
+  const missing = [], manual = [], optional = [];
+  for (const item of dependencies) {
+    const unsupported = [...platforms].filter((target) =>
+      !item.sources?.some((source) => source.platform === 'any' || source.platform === target));
+    if (!unsupported.length) continue;
+    if (!required.has(item.id)) {
+      optional.push(item.id);
+      continue;
+    }
+    // 明确要求用户提供同一组件的同一工具路径，不能用宽泛的配置项放行。
+    const declared = item.bindings?.some((binding) => manifest.requirements?.some((input) =>
+      input.required === true && !input.sensitive && !input.any_of?.length &&
+      input.component_id === binding.component_id && input.config_pointer === binding.config_pointer &&
+      input.description?.trim()));
+    if (declared && item.discovery?.length) manual.push(item.id);
+    else missing.push(`${item.id} (${unsupported.join(', ')})`);
+  }
+  if (missing.length)
+    throw new Error(`${manifest.id} 缺少可安装的必需依赖来源：${missing.join('、')}。请提供 dependency_files、市场归档或官方 HTTPS 来源。仅限手动安装的工具须在 requirements 明确声明对应路径和配置说明。`);
+  return { required_without_source: manual, optional_without_source: optional };
+}
+
 export function marketDependencyResources(manifest) {
   return (manifest.dependencies?.dependencies ?? []).flatMap((item) =>
     (item.sources ?? [])

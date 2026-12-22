@@ -26,7 +26,7 @@ export function createExtensionBus() {
     emit(owner: string, generation: number, name: string, data: JsonValue) {
       namespace(owner, name);
       const event: HostEvent = { name, data, pluginId: owner, generation };
-      for (const listener of events.get(name) ?? []) {
+      for (const listener of [...(events.get(name) ?? [])]) {
         try {
           listener(event);
         } catch {

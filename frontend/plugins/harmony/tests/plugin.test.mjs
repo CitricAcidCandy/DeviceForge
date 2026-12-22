@@ -26,6 +26,10 @@ after(async () => { await releaseUi(); hooks.dispose(); browser.window.close(); 
 const { default: createPlugin } = await import('../src/index.ts');
 const { capture, keys } = await import('../src/control.ts');
 const { packetReader } = await import('../src/video.ts');
+const { attachHarmonyDebug } = await import('../src/debug.ts');
+const { mirror } = await import('../src/mirror.ts');
+const { createDebugRegistry } = await import('../../../src/plugins/debugger/registry.ts');
+const { decodeAppList } = await import('@deviceforge/business-kit/device');
 const { LocalScreen } = await import('../../device-views/src/composition.tsx');
 const { default: createScreenPlugin } = await import('../../device-views/src/index.ts');
 const { deviceIdentity } = await import('@deviceforge/devices/model');
@@ -34,6 +38,51 @@ const { createPointRegistry } = await import('../../../src/plugins/points/regist
 const { createExtensionRegistry } = await import('../../../src/plugins/extensions/registry.ts');
 const identity = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
 const activate = f => createPlugin({ id: identity.id, version: identity.version, apiVersion: 2 }).activate(f.context);
+
+test('真机分组清单和新服务端清单都能显示数字段包名，异常行仍拦截整批', () => {
+  const names = ['com.demo.a_b', 'com.demo.1234567890123456789'];
+  for (const result of [
+    { output: 'ID: 100:\r\r\n  ' + names.join('\r\r\n') + '\n' },
+    { output: names.join('\n'), identifier_format: 'bundle-name' },
+  ]) {
+    assert.deepEqual(decodeAppList({ result, artifacts: [] }, null).identifiers, names);
+    for (const extra of ['\nNo target', '\nID: 101:', '\ncom.1bad', '\n[Fail]']) {
+      const bad = decodeAppList({ result: { ...result, output: result.output + extra }, artifacts: [] }, null);
+      assert.deepEqual(bad.identifiers, []);
+      assert.equal(bad.unrecognized.length, 1);
+    }
+  }
+  assert.deepEqual(decodeAppList({ result: { output: 'package:com.demo.123' }, artifacts: [] }, null).identifiers, []);
+});
+
+test('调试器只读显示授权、首帧与投屏进度，切机后旧回调不能修改新状态', async () => {
+  const f = fixture();
+  const registry = createDebugRegistry({ pluginId: identity.id, generation: 1 }, f.context.signal, release => release);
+  f.context.debug = registry.debug;
+  try {
+    const observe = attachHarmonyDebug(f.context);
+    const report = observe(f.reference);
+    report({ stream: '播放中', firstFrame: '220 ms' });
+    const read = async () => (await registry.data.read('harmony.screen', {}, f.context.signal)).value;
+    assert.equal((await read()).connection, '在线');
+    assert.equal((await read()).control, '可控制');
+    assert.equal((await read()).firstFrame, '220 ms');
+    f.directory.selected.state = 'unauthorized';
+    f.notify();
+    report({ stream: '播放中' });
+    const state = await read();
+    assert.equal(state.connection, '等待 USB 授权');
+    assert.equal(state.control, '只读');
+    assert.equal(state.stream, '未启动');
+    f.directory.selection = null;
+    f.directory.selected = null;
+    f.notify();
+    assert.equal((await read()).connection, '等待 USB 授权（未选择）');
+    assert.ok(registry.snapshot().events.length >= 3);
+    assert.ok(!JSON.stringify([state, registry.snapshot()]).includes(f.reference.localId));
+  } finally { await f.dispose(); await registry.dispose(); }
+  assert.equal(f.subscriptions.size, 0);
+});
 
 function fixture() {
   const reference = { providerId: 'hdc', generation: 'v1', localId: 'device-1' };
@@ -125,6 +174,23 @@ function liveFixture(t) {
   t.after(() => { [globalThis.VideoDecoder, globalThis.EncodedVideoChunk, browser.window.HTMLCanvasElement.prototype.getContext] = previous; });
   return { f, calls, draws, chunks, closed, info };
 }
+
+test('投屏首帧超时不撤销设备目录，不将 SDK 问题误报为未授权', async t => {
+  const { f, info } = liveFixture(t);
+  let refreshes = 0;
+  f.context.devices.refreshProvider = async () => { refreshes++; };
+  const request = f.context.transport.request;
+  f.context.transport.request = async spec => spec.path.includes('/output?') ? { data: {
+    session: { ...info, status: 'finished', completion: { outcome: { error: 'HOScrcpy 首帧超时' } } },
+    chunks: [], next_sequence: 0,
+  } } : request(spec);
+  const changes = [];
+  try {
+    await assert.rejects(mirror(f.context, f.reference, () => {}, f.context.signal, () => change => changes.push(change)), /首帧超时/);
+    assert.equal(refreshes, 0);
+    assert.equal(changes.at(-1).stream, '启动失败 · 首帧超时');
+  } finally { await f.dispose(); }
+});
 
 function statusFixture(t) {
   const { f, info, calls } = liveFixture(t);
@@ -282,6 +348,46 @@ test('同一主画布实时解码，按键不产生截图，停止和隐藏各�
     assert.equal(f.slot.textContent, '');
   } finally { await act(async () => root.unmount()); await f.dispose(); }
   assert.equal(f.subscriptions.size, 0);
+});
+
+test('实时键盘在中文选词后一次推送，不提交设备回车或截图，停止时清空', async t => {
+  const { f } = liveFixture(t);
+  const target = document.getElementById('app'), root = createRoot(target);
+  const click = async label => {
+    const button = [...f.slot.querySelectorAll('button'), ...target.querySelectorAll('button')]
+      .find(item => item.textContent === label || item.getAttribute('aria-label') === label);
+    assert.ok(button && !button.disabled, label);
+    await act(async () => { button.click(); await new Promise(browser.window.requestAnimationFrame); });
+  };
+  await activate(f);
+  try {
+    await act(async () => root.render(f.canvas()));
+    const field = () => target.querySelector('[aria-label="设备输入文本"]');
+    assert.equal(field(), null);
+    await click('开始投屏');
+    const type = async value => act(async () => {
+      Object.getOwnPropertyDescriptor(browser.window.HTMLInputElement.prototype, 'value').set.call(field(), value);
+      field().dispatchEvent(new browser.window.Event('input', { bubbles: true }));
+    });
+    const enter = isComposing => act(async () => {
+      field().dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Enter', isComposing, bubbles: true }));
+    });
+    await type('中文 + test');
+    await enter(true);
+    assert.equal(f.calls.length, 0);
+    await enter(false);
+    assert.deepEqual(f.calls.map(r => r.input), [{ action: { kind: 'focused_text', text: '中文 + test' } }]);
+    assert.equal(field().value, '');
+    await type('界'.repeat(342));
+    await click('推送文字');
+    assert.match(target.querySelector('[role="alert"]').textContent, /1024/);
+    assert.equal(field().value.length, 342);
+    assert.equal(f.calls.length, 1);
+    await click('结束投屏');
+    assert.equal(field(), null);
+    await click('开始投屏');
+    assert.equal(field().value, '');
+  } finally { await act(async () => root.unmount()); await f.dispose(); }
 });
 
 test('过期打开回执只释放原会话，拒绝其他插件的身份', async t => {

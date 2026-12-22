@@ -1,6 +1,6 @@
 {
   "id": "echo",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "protocol_version": 1,
   "executable": "替换为构建后的插件绝对路径",
   "args": [],

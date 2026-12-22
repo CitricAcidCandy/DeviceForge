@@ -31,14 +31,11 @@ pub(crate) fn parse(device_id: String, input: &Value) -> Result<Input> {
     })
 }
 
-pub(crate) async fn qualify(control: &Control, device_id: &str) -> Result<()> {
-    qualify_until(control, device_id, None).await.map(|_| ())
-}
-
 async fn qualify_until(
     control: &Control,
     device_id: &str,
     admission_until: Option<tokio::time::Instant>,
+    focused_text: bool,
 ) -> Result<bool> {
     control.check()?;
     if admission_until.is_some_and(|until| tokio::time::Instant::now() >= until) {
@@ -53,6 +50,9 @@ async fn qualify_until(
     }
     let help = execution::run(control, device_id, &token, "help", "uitest help").await?;
     receipt::help(&help.body)?;
+    if focused_text {
+        receipt::focused_text(&help.body)?;
+    }
     control.check()?;
     Ok(true)
 }
@@ -60,7 +60,13 @@ async fn qualify_until(
 pub(crate) async fn execute(control: &Control, input: Input) -> Result<Value> {
     control.check()?;
     rules::validate(&input.action)?;
-    qualify(control, &input.device_id).await?;
+    qualify_until(
+        control,
+        &input.device_id,
+        None,
+        matches!(input.action, Action::FocusedText { .. }),
+    )
+    .await?;
     let token = scripts::token()?;
     let command = scripts::action(&input.action)?;
     let result = execution::run(control, &input.device_id, &token, "action", &command).await?;

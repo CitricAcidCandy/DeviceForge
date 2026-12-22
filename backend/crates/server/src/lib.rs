@@ -374,7 +374,7 @@ fn build_router_with_dependencies(
         .and_then(|services| services.plugins.clone());
     let devices = apk_application::devices::DeviceService::new(app.clone());
     let debugger = Arc::new(apk_application::debugger::DebuggerService::default());
-    let mcp_service = mcp::service_with_debugger_resources(
+    let (mcp_service, adapter) = mcp::service_with_debugger_resources(
         app.clone(),
         plugin_service,
         devices.clone(),
@@ -384,8 +384,11 @@ fn build_router_with_dependencies(
         artifacts.clone(),
         runtime.as_ref().map(|services| services.logging.clone()),
         runtime.as_ref().and_then(|_| plugin_guide::online_store()),
-        config,
+        config.clone(),
     );
+    let ingress = mcp::ingress::Gateway::new(adapter, config);
+    let mcp_service = axum::routing::any_service(mcp_service)
+        .layer(middleware::from_fn_with_state(ingress, mcp::ingress::route));
     if token.chars().any(char::is_whitespace) || requests_per_second == 0 {
         return Err(Error::Invalid(
             "可选 API 令牌不得含空白，限流值必须大于零".into(),

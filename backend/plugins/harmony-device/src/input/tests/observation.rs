@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 async fn expired_qualification_admission_never_launches_unused_hdc() {
     with_control(|control| async move {
         assert!(
-            !qualify_until(&control, "HDC001", Some(Instant::now()))
+            !qualify_until(&control, "HDC001", Some(Instant::now()), false)
                 .await
                 .unwrap()
         );

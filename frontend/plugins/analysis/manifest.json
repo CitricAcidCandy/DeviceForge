@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "deviceforge_analysis",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "name": "DEX / MessagePack",
   "description": "统计 Android DEX 文件中的类和方法，按规则检查 SDK，转换或查询 MessagePack 数据。",
   "market": {

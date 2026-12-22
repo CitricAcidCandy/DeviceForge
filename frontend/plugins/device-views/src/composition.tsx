@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { type DeviceScreenSource } from '@deviceforge/devices/model';
 import { resolveSource } from './sources.ts';
 import { SourceScreen } from './pages/devices/screen/SourceScreen.tsx';
-import type { HostContext } from '@deviceforge/plugin-sdk';
+import type { DeviceRef, HostContext } from '@deviceforge/plugin-sdk';
 import { DeviceScreen } from './pages/devices/screen/index.tsx';
 import { launchSampler } from './pages/devices/screen/FrameApplications.tsx';
 import type { ScreenServices } from './services.ts';
@@ -46,11 +46,13 @@ export function SourceView({ context, screenInstanceId, device, source, signal }
   return <SourceScreen context={context} screenInstanceId={screenInstanceId} device={device} source={source} signal={signal} studio={studio} />;
 }
 
-export function ScreenComposition({ services, context, screenInstanceId, active }: {
+export function ScreenComposition({ services, context, screenInstanceId, active, reference, signal }: {
   readonly services: ScreenServices;
   readonly context: HostContext;
   readonly screenInstanceId: string;
   readonly active: boolean;
+  readonly reference?: DeviceRef | null;
+  readonly signal?: AbortSignal;
 }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [launcherRequest, requestLauncher] = useState(0);
@@ -67,5 +69,6 @@ export function ScreenComposition({ services, context, screenInstanceId, active 
   }, [active, context, screenInstanceId]);
   const sampleOnLaunch = launchSampler(context, deviceIdentity(services.devices.snapshot().selection));
   return <DeviceScreen services={services} active={active} onPaneChange={() => setPanelOpen(true)}
+    {...(reference ? { canvas: { context, canvasId: screenInstanceId, reference, signal: signal ?? context.signal } } : {})}
     studio={{ pages, actionTarget, panelOpen: panelOpen && active, setPanelOpen, launcherRequest, sampleOnLaunch }} />;
 }

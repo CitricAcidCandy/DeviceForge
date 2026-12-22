@@ -13,6 +13,7 @@ export interface OwnedWorkspace<T> {
   readonly definition: T;
 }
 interface InstanceEntry {
+  readonly transient: boolean;
   value: WorkspaceInstance;
   owner: WorkspaceOwner | null;
   observed: OwnedWorkspace<WorkspaceViewDefinition> | null;
@@ -57,13 +58,14 @@ export function createInstanceStore(
     for (const entry of entries.values()) updated = reconcileEntry(entry) || updated;
     return updated;
   }
-  function open(input: WorkspaceInstanceInput, owner: WorkspaceOwner | null, pluginId = owner?.pluginId) {
+  function open(input: WorkspaceInstanceInput & { transient?: boolean }, owner: WorkspaceOwner | null, pluginId = owner?.pluginId) {
     if (!pluginId) invalid('视图实例没有归属插件');
     requireOwnedId(pluginId, input.instanceId);
     requireId(input.workspaceId);
     if (input.provider !== null) requireRef(input.provider);
     if (input.target !== undefined) requireJson(input.target);
     if (input.visible !== undefined && typeof input.visible !== 'boolean') invalid('视图可见性必须是布尔值');
+    if (input.transient !== undefined && typeof input.transient !== 'boolean') invalid('视图临时标记必须是布尔值');
     const previous = entries.get(input.instanceId);
     if (previous?.owner && !previous.owner.signal.aborted) invalid('视图实例标识已经在使用');
     if (!previous && entries.size >= 256) invalid('视图实例数量超过限制');
@@ -73,6 +75,7 @@ export function createInstanceStore(
     previous?.controller.abort();
     previous?.visibility.clear();
     const entry: InstanceEntry = {
+      transient: input.transient === true,
       owner, observed: null, controller: new AbortController(), visibility: new Set(), releaseOwner: () => {},
       value: frozen({
         instanceId: input.instanceId, pluginId, workspaceId: input.workspaceId,
@@ -85,6 +88,7 @@ export function createInstanceStore(
     if (owner) {
       const stop = () => {
         if (entries.get(input.instanceId) !== entry) return;
+        if (entry.transient) { close(input.instanceId); changed(); return; }
         if (reconcileEntry(entry, true)) changed();
       };
       owner.signal.addEventListener('abort', stop, { once: true });
@@ -158,7 +162,7 @@ export function createInstanceStore(
   return {
     open, close, setTarget, setVisible, selectProvider, reconcile, resolve, clear,
     values: () => [...entries.values()].map((entry) => entry.value),
-    save: () => [...entries.values()].map(({ value }) => ({
+    save: () => [...entries.values()].filter(entry => !entry.transient).map(({ value }) => ({
       instanceId: value.instanceId, pluginId: value.pluginId, workspaceId: value.workspaceId,
       provider: value.provider, target: value.target, visible: value.visible,
     })),

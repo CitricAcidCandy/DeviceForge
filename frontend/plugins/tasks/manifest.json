@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "deviceforge_tasks",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "name": "任务与日志",
   "description": "通过公开历史、取消、日志查询和产物能力管理后台任务。",
   "market": {

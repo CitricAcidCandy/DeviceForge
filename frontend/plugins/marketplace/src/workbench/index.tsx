@@ -65,6 +65,7 @@ export function MarketplacePage({
     const target = createRef<HTMLButtonElement>();
     target.current = button;
     const fallback = kind === 'detail' ? target : createRef<HTMLButtonElement>();
+    if (fallback !== target) fallback.current = button?.closest('article[data-studio-card]')?.querySelector<HTMLButtonElement>('[data-resource-title]') ?? null;
     const current = entry.details['bundled'] === true ? { version: entry.version } : installedEntry(entry, market.packages, market.installations);
     const installation = isReleaseEntry(entry) ? market.installations.find((item) => item.id === entry.id) : undefined;
     setDetailOrigin({ key, kind, triggerKind: kind, target, fallback, installedVersion: current?.version ?? null, installationRevision: installation?.revision ?? null });
@@ -96,7 +97,7 @@ export function MarketplacePage({
     const bundled = inspected?.details['bundled'] === true;
     const enabledKey = inspected ? installedIdentity(inspected) : '';
     const enabled = market.enabledOperations.get(enabledKey);
-    const installed = inspected ? bundled ? { version: inspected.version } : installedEntry(inspected, market.packages, market.installations) : undefined;
+    const installed = item?.installed ?? (inspected ? installedEntry(inspected, market.packages, market.installations) : undefined);
     const configurationAvailable = !!inspected && !bundled && entryConfigurationTargets(inspected, market.installations).length > 0;
     return <StudioInspector
       activity={<StudioActivity action={market.action} progress={market.installationProgress} />}
