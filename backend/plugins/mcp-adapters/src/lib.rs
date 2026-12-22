@@ -2,6 +2,10 @@
 mod compact;
 mod http_bridge;
 mod index;
+#[cfg(test)]
+mod scale_tests;
+mod schema_slice;
+mod search_engine;
 mod wire;
 
 use rmcp::{
@@ -109,8 +113,10 @@ impl Handler {
                 let catalog = self.catalog().await?;
                 let index = catalog.index.as_ref().ok_or_else(Failure::transport)?;
                 if name == "deviceforge.search" {
+                    let (requested_view, requested_action) = index::parse_view_options(&input);
                     let mut result = index.search(input).map_err(Failure::invalid)?;
-                    let entry = if result.get("id").is_some() {
+                    let is_detail = result.get("id").is_some();
+                    let entry = if is_detail {
                         &mut result
                     } else if result["total"] == 1 && result.get("tools").is_some() {
                         &mut result["tools"][0]
@@ -136,12 +142,24 @@ impl Handler {
                                 entry[key] = value.clone();
                             }
                         }
+                        if is_detail
+                            || requested_view.is_some()
+                            || requested_action.is_some()
+                        {
+                            schema_slice::apply_view_to_entry(
+                                entry,
+                                requested_view,
+                                requested_action.as_deref(),
+                            );
+                        }
                     }
                     return Ok(result);
                 }
-                let (target, arguments) = index.target(input).map_err(Failure::invalid)?;
+                let (target, arguments, result_control) =
+                    index.target(input).map_err(Failure::invalid)?;
+                let control = result_control.unwrap_or_else(|| json!({"max_chars": 8000}));
                 self.channel
-                    .invoke(&target, arguments, catalog.revision)
+                    .invoke_with_result(&target, arguments, catalog.revision, Some(control))
                     .await
             }
         }

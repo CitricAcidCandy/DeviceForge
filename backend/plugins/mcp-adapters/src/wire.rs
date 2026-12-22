@@ -148,11 +148,22 @@ impl Channel {
         arguments: Value,
         revision: u64,
     ) -> Result<Value, Failure> {
-        self.rpc(
-            "invoke",
-            json!({"name": name, "arguments": arguments, "revision": revision}),
-        )
-        .await
+        self.invoke_with_result(name, arguments, revision, None)
+            .await
+    }
+
+    pub async fn invoke_with_result(
+        &self,
+        name: &str,
+        arguments: Value,
+        revision: u64,
+        result: Option<Value>,
+    ) -> Result<Value, Failure> {
+        let mut args = json!({"name": name, "arguments": arguments, "revision": revision});
+        if let Some(result) = result {
+            args["result"] = result;
+        }
+        self.rpc("invoke", args).await
     }
 }
 

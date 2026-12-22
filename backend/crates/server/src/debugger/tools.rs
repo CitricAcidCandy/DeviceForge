@@ -23,6 +23,7 @@ mod diagnostics_adapter;
 pub(super) mod guide;
 #[cfg(test)]
 mod guide_contract_tests;
+mod ui_snapshot;
 mod ui_tools;
 pub(crate) use diagnostics_adapter::PersistentDiagnostics;
 mod reload;
@@ -49,6 +50,93 @@ pub(crate) struct DebuggerPorts<'a> {
     pub diagnostics: Option<&'a dyn DebuggerDiagnostics>,
     pub artifacts: Option<&'a dyn apk_domain::artifacts::ArtifactStore>,
     pub reload_expected: Option<&'a ReloadExpected>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum TargetsScope {
+    #[default]
+    All,
+    Browser,
+    Server,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum TargetsDetail {
+    Summary,
+    #[default]
+    Full,
+}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct TargetsInput {
+    scope: TargetsScope,
+    detail: TargetsDetail,
+}
+
+fn summarize_server_plugin(plugin: &apk_domain::plugins::PluginInfo) -> Value {
+    json!({
+        "id": plugin.id,
+        "version": plugin.version,
+        "generation": plugin.generation,
+        "state": plugin.state,
+        "operation_count": plugin.operations.len(),
+        "session_count": plugin.sessions.len(),
+    })
+}
+
+fn debug_targets(
+    plugins: Option<&Arc<PluginService>>,
+    debugger: &Arc<DebuggerService>,
+    input: Value,
+) -> Result<Value, ApiError> {
+    if !input.is_object() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "debugger_invalid_input",
+            "目标查询参数必须是对象，可选 scope(all/browser/server) 与 detail(summary/full)",
+        ));
+    }
+    let query: TargetsInput = serde_json::from_value(input).map_err(|_| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "debugger_invalid_input",
+            "目标查询不接收筛选外的额外字段",
+        )
+    })?;
+    let mut out = serde_json::Map::new();
+    out.insert("protocol_version".into(), json!(1));
+    if matches!(query.scope, TargetsScope::All | TargetsScope::Browser) {
+        let browsers = debugger.targets().map_err(error)?;
+        let instances = debugger.instances().map_err(error)?;
+        let connected = !instances.is_empty();
+        let total = browsers.len();
+        out.insert("browser_instances".into(), encode(instances)?);
+        out.insert("browser_targets".into(), encode(browsers)?);
+        if query.scope == TargetsScope::Browser {
+            out.insert("browser_connected".into(), json!(connected));
+            out.insert("total".into(), json!(total));
+            if !connected {
+                out.insert(
+                    "hint".into(),
+                    json!("当前未检测到已注册的本机浏览器实例；可调用 deviceforge.instance_info 查看工作台地址与调试连接诊断。"),
+                );
+            }
+        }
+    }
+    if matches!(query.scope, TargetsScope::All | TargetsScope::Server) {
+        let servers = plugins.map(|plugins| plugins.list()).unwrap_or_default();
+        let value = match query.detail {
+            TargetsDetail::Full => encode(servers)?,
+            TargetsDetail::Summary => {
+                Value::Array(servers.iter().map(summarize_server_plugin).collect())
+            }
+        };
+        out.insert("server_plugins".into(), value);
+    }
+    Ok(Value::Object(out))
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -127,6 +215,7 @@ pub(crate) fn manages(name: &str) -> bool {
             | "deviceforge.debug_invoke"
             | "deviceforge.debug_reload"
             | "deviceforge.debug_report"
+            | "deviceforge.ui_snapshot"
     )
 }
 
@@ -146,8 +235,8 @@ pub(crate) fn tools() -> Vec<Tool> {
         ),
         (
             "debug_targets",
-            "列出本机浏览器实例和已登记插件，以及当前服务器插件；不会自动选择目标",
-            json!({"type":"object","additionalProperties":false}),
+            "列出本机浏览器实例和已登记插件及可选服务器插件；建议传 scope=browser 只查浏览器避免返回全部服务端插件。无参数保持全量兼容，不会自动选择目标",
+            crate::openapi::schema::<TargetsInput>(),
             true,
         ),
         (
@@ -246,6 +335,12 @@ pub(crate) fn tools() -> Vec<Tool> {
             crate::openapi::schema::<TypedCommandInput<report::ReportInput>>(),
             false,
         ),
+        (
+            "ui_snapshot",
+            "只读获取本机工作台或浏览器插件的紧凑 UI 快照（自动管理临时会话）；无连接或多候选时返回明确诊断",
+            crate::openapi::schema::<ui_snapshot::UiSnapshotInput>(),
+            true,
+        ),
     ]
     .into_iter()
     .map(|(name, description, schema, read_only)| {
@@ -326,21 +421,8 @@ pub(crate) async fn invoke_with_ports(
     }
     match name {
         "deviceforge.debug_guide" => guide::read(input),
-        "deviceforge.debug_targets" => {
-            if input != json!({}) {
-                return Err(ApiError::new(
-                    StatusCode::BAD_REQUEST,
-                    "debugger_invalid_input",
-                    "目标查询不接收筛选外的额外字段",
-                ));
-            }
-            let browsers = debugger.targets().map_err(error)?;
-            let instances = debugger.instances().map_err(error)?;
-            let servers = plugins.map(|plugins| plugins.list()).unwrap_or_default();
-            Ok(
-                json!({"protocol_version":1,"browser_instances":instances,"browser_targets":browsers,"server_plugins":servers}),
-            )
-        }
+        "deviceforge.debug_targets" => debug_targets(plugins, debugger, input),
+        "deviceforge.ui_snapshot" => ui_snapshot::snapshot(debugger, input).await,
         "deviceforge.debug_session" => {
             let input: SessionInput = decode(input)?;
             match input {
@@ -485,7 +567,7 @@ mod tests {
     #[test]
     fn debugger_tools_are_unique_and_mutations_are_not_marked_read_only() {
         let tools = tools();
-        assert_eq!(tools.len(), 19);
+        assert_eq!(tools.len(), 20);
         let names = tools
             .iter()
             .map(|tool| tool.name.as_ref())

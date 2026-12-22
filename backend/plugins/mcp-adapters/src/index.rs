@@ -1,8 +1,9 @@
 //! 一个 Index 对应一次 catalog 快照。ID 始终是宿主注册的工具名。
+use crate::search_engine::{self, MatchTier, RankScore};
 use rmcp::model::{Tool, ToolAnnotations};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 const SEARCH: &str = "deviceforge.search";
@@ -15,27 +16,39 @@ pub const INSTRUCTIONS: &str = "用 deviceforge.search 搜索工具或按 id 查
 
 pub fn tools() -> Vec<Tool> {
     let id = json!({"type":"string", "minLength":1});
-    let revision = json!({"type":"integer", "minimum":0, "description":"校验工具目录版本"});
+    let revision = json!({"type":"integer", "minimum":0});
     let search = json!({
         "type":"object", "additionalProperties":false,
         "properties":{
             "id":id,
-            "query":{"type":"string", "description":"工具 ID 或关键词，多词用空格分隔"},
-            "categories":{"type":"boolean", "description":"列出匹配的分类及数量"},
-            "category":{"type":"string", "minLength":1, "description":"按分类筛选"},
-            "includeSchema":{"type":"boolean", "description":"仅唯一命中时可取 Schema，按 id 查询默认包含"},
-            "cursor":{"type":"string", "description":"保持查询条件并传入 nextCursor"},
+            "query":{"type":"string"},
+            "categories":{"type":"boolean"},
+            "category":{"type":"string", "minLength":1},
+            "includeSchema":{"type":"boolean"},
+            "view":{"type":"string", "enum":["summary","usage","schema"]},
+            "action":{"type":"string", "minLength":1},
+            "cursor":{"type":"string"},
             "revision":revision
+        }
+    });
+    let result_opt = json!({
+        "type":"object", "additionalProperties":false,
+        "properties":{
+            "fields":{"type":"array","items":{"type":"string"}},
+            "detail":{"type":"string","enum":["summary","standard","full"]},
+            "limit":{"type":"integer","minimum":0},
+            "offset":{"type":"integer","minimum":0},
+            "max_chars":{"type":"integer","minimum":1}
         }
     });
     let execute = json!({
         "type":"object", "additionalProperties":false, "required":["id","arguments"],
-        "properties":{"id":id, "arguments":{"type":"object"}, "revision":revision}
+        "properties":{"id":id, "arguments":{"type":"object"}, "revision":revision, "result":result_opt}
     });
     vec![
         Tool::new(
             SEARCH,
-            "搜索或浏览工具，每页最多 10 条。单传 id 查看详情。",
+            "搜索工具(中英/同义词)，每页10条。传 id 查详情，支持 view/action 切片。",
             search.as_object().unwrap().clone(),
         )
         .with_annotations(
@@ -45,7 +58,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::new(
             EXECUTE,
-            "按完整 id 和 arguments 执行工具，可能修改设备或删除数据。",
+            "按 id 与 arguments 执行工具。可选 result 控制返回字段/分页/预算。",
             execute.as_object().unwrap().clone(),
         )
         .with_annotations(
@@ -67,8 +80,26 @@ struct Search {
     category: Option<String>,
     #[serde(alias = "include_schema")]
     include_schema: Option<bool>,
+    view: Option<String>,
+    action: Option<String>,
     cursor: Option<String>,
     revision: Option<u64>,
+}
+
+pub(crate) fn parse_view_options(
+    input: &Value,
+) -> (Option<crate::schema_slice::SchemaView>, Option<String>) {
+    let view = input
+        .get("view")
+        .and_then(Value::as_str)
+        .and_then(|v| crate::schema_slice::SchemaView::parse(v).ok());
+    let action = input
+        .get("action")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    (view, action)
 }
 
 #[derive(Deserialize)]
@@ -77,6 +108,30 @@ struct Execute {
     id: String,
     arguments: Map<String, Value>,
     revision: Option<u64>,
+    result: Option<ResultControl>,
+}
+
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+enum ResultDetail {
+    Summary,
+    Standard,
+    Full,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, serde::Serialize)]
+#[serde(default, deny_unknown_fields)]
+struct ResultControl {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fields: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<ResultDetail>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limit: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    offset: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_chars: Option<usize>,
 }
 
 fn decode<T: DeserializeOwned>(input: Value) -> Result<T, String> {
@@ -93,6 +148,8 @@ struct Entry {
     category: String,
     name: String,
     text: String,
+    id_tokens: BTreeSet<String>,
+    text_tokens: BTreeSet<String>,
 }
 
 impl Entry {
@@ -111,25 +168,29 @@ impl Entry {
             .and_then(|a| a.title.as_deref())
             .unwrap_or_default();
         let description = tool.description.as_deref().unwrap_or_default();
+        let name = tool.name.to_lowercase();
+        let text = format!("{title} {hint} {description}").to_lowercase();
+        let id_tokens = search_engine::tokenize(&tool.name);
+        let text_tokens = search_engine::tokenize(&text);
         Self {
             tool: tool.clone(),
             category: category.to_owned(),
-            name: tool.name.to_lowercase(),
-            text: format!("{title} {hint} {description}").to_lowercase(),
+            name,
+            text,
+            id_tokens,
+            text_tokens,
         }
     }
 
-    // 全部词都要命中，完整 ID 优先，其次按 ID 中命中的词数排序。
-    fn rank(&self, terms: &[&str]) -> Option<(bool, usize)> {
-        let mut hits = 0;
-        for &term in terms {
-            if self.name.contains(term) {
-                hits += 1;
-            } else if !self.text.contains(term) {
-                return None;
-            }
-        }
-        Some((terms == [self.name.as_str()], hits))
+    fn rank(&self, prepared: &search_engine::PreparedQuery) -> Option<RankScore> {
+        search_engine::rank_entry(
+            &self.name,
+            &self.category,
+            &self.text,
+            &self.id_tokens,
+            &self.text_tokens,
+            prepared,
+        )
     }
 
     fn render(&self, detail: bool, schema: bool) -> Value {
@@ -190,16 +251,29 @@ impl Index {
         Ok(())
     }
 
-    pub fn target(&self, input: Value) -> Result<(String, Value), String> {
+    pub fn target(&self, input: Value) -> Result<(String, Value, Option<Value>), String> {
         let call: Execute = decode(input)?;
         self.check_revision(call.revision)?;
         self.lookup(&call.id)?;
-        Ok((call.id, Value::Object(call.arguments)))
+        let result = call
+            .result
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        Ok((call.id, Value::Object(call.arguments), result))
     }
 
     pub fn search(&self, input: Value) -> Result<Value, String> {
         let search: Search = decode(input)?;
         self.check_revision(search.revision)?;
+        if let Some(view) = &search.view {
+            crate::schema_slice::SchemaView::parse(view)?;
+        }
+        if let Some(action) = &search.action
+            && action.trim().is_empty()
+        {
+            return Err("action 不能为空".into());
+        }
         if let Some(id) = &search.id {
             if search.categories
                 || search.category.is_some()
@@ -208,9 +282,10 @@ impl Index {
             {
                 return Err("按 id 查详情时不能同时筛选或翻页".into());
             }
-            let mut detail = self
-                .lookup(id)?
-                .render(true, search.include_schema.unwrap_or(true));
+            let want_schema = search.include_schema.unwrap_or(true)
+                || search.view.is_some()
+                || search.action.is_some();
+            let mut detail = self.lookup(id)?.render(true, want_schema);
             detail["revision"] = json!(self.revision);
             return Ok(detail);
         }
@@ -219,18 +294,34 @@ impl Index {
         if category == Some("") {
             return Err("分类不能为空".into());
         }
-        let query = search.query.to_lowercase();
-        let terms: Vec<_> = query
-            .split(|c: char| c.is_whitespace() || matches!(c, ',' | '，' | '、'))
-            .filter(|term| !term.is_empty())
-            .collect();
-        let schema = search.include_schema.unwrap_or(false);
-        let mut matches: Vec<_> = self
+        let prepared = search_engine::PreparedQuery::new(&search.query);
+        let terms = &prepared.terms;
+        let schema = search.include_schema.unwrap_or(false)
+            || search.view.is_some()
+            || search.action.is_some();
+        let mut all_matches: Vec<(RankScore, &Entry)> = self
             .entries
             .values()
             .filter(|e| category.is_none_or(|c| c == e.category))
-            .filter_map(|e| e.rank(&terms).map(|rank| (rank, e)))
+            .filter_map(|e| e.rank(&prepared).map(|rank| (rank, e)))
             .collect();
+
+        // 若存在全词精确/直连或同义词全命中，则优先过滤掉仅部分词命中的噪音。
+        let best_tier = all_matches.iter().map(|(r, _)| r.tier).max();
+        let match_mode = if terms.is_empty() {
+            "all"
+        } else {
+            best_tier.map_or("none", MatchTier::label)
+        };
+        if !terms.is_empty()
+            && let Some(tier) = best_tier
+        {
+            if tier >= MatchTier::AllDirect {
+                all_matches.retain(|(r, _)| r.tier >= MatchTier::AllDirect);
+            } else {
+                all_matches.retain(|(r, _)| r.tier == tier);
+            }
+        }
 
         // 游标只在同一快照和相同查询下有效。排序相同时沿用 BTreeMap 的 ID 顺序。
         let mut key = DefaultHasher::new();
@@ -254,7 +345,7 @@ impl Index {
         };
         if search.categories {
             let mut counts = BTreeMap::new();
-            for (_, entry) in matches {
+            for (_, entry) in all_matches {
                 *counts.entry(&entry.category).or_insert(0usize) += 1;
             }
             let (range, mut result) = page(counts.len())?;
@@ -266,10 +357,27 @@ impl Index {
                 .collect();
             return Ok(result);
         }
-        matches.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
-        let schema = schema && matches.len() == 1;
-        let (range, mut result) = page(matches.len())?;
-        result["tools"] = matches[range]
+        all_matches.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+        let schema = schema && all_matches.len() == 1;
+        let (range, mut result) = page(all_matches.len())?;
+        if !terms.is_empty() && match_mode != "direct" {
+            result["matchMode"] = json!(match_mode);
+        }
+        if all_matches.is_empty() {
+            let mut counts = BTreeMap::new();
+            for entry in self.entries.values() {
+                *counts.entry(&entry.category).or_insert(0usize) += 1;
+            }
+            let mut top: Vec<_> = counts.into_iter().collect();
+            top.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+            result["suggestedCategories"] = top
+                .into_iter()
+                .take(5)
+                .map(|(c, n)| json!({"category": c, "count": n}))
+                .collect();
+            result["hint"] = json!("未找到匹配工具；可按 suggestedCategories 筛选或更换中英文关键词。");
+        }
+        result["tools"] = all_matches[range]
             .iter()
             .map(|(_, entry)| entry.render(false, schema))
             .collect();
@@ -303,6 +411,11 @@ mod tests {
         assert_eq!(
             execute["inputSchema"]["required"],
             json!(["id", "arguments"])
+        );
+        let serialized_chars = serde_json::to_string(&public).unwrap().chars().count();
+        assert!(
+            serialized_chars <= 1300,
+            "Index 工具目录超过预算: {serialized_chars} 字符"
         );
     }
 
@@ -425,7 +538,7 @@ mod tests {
         let mut call = json!({"id":id,"arguments":arguments});
         assert_eq!(
             index.target(call.clone()).unwrap(),
-            (id.to_owned(), arguments)
+            (id.to_owned(), arguments, None)
         );
         call["revision"] = json!(9);
         assert!(index.target(call).is_ok());
