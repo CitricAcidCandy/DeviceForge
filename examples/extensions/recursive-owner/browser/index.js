@@ -27,7 +27,7 @@ export default function createOwner(identity) {
       context.onDispose(surface.dispose);
       context.onDispose(ui.register({
         pages: [{
-          id: `${prefix}.page`, title: '插件扩展面所有者', route: 'extension-owner-showcase',
+          id: `${prefix}.page`, title: '插件扩展面所有者', route: '/extension-owner-showcase',
           async mount(target, host) {
             const root = document.createElement('section');
             root.dataset.extensionOwnerDemo = '';

@@ -16,7 +16,7 @@ export default function createExtensionDevice(identity) {
       const prefix = identity.id;
       context.onDispose(ui.register({
         pages: [{
-          id: `${prefix}.page`, title: '公开设备能力示例', route: 'extension-device-showcase',
+          id: `${prefix}.page`, title: '公开设备能力示例', route: '/extension-device-showcase',
           async mount(target, host) {
             const root = document.createElement('section');
             root.dataset.extensionDeviceDemo = '';
