@@ -105,10 +105,10 @@ test('原始状态限制按 UTF-8 字节及 Rust Unicode 空白/控制字符判�
 
 test('API 3 继承 API 2 能力预算而 API 1 非空预算仍拒绝', () => {
   for (const apiVersion of [2, 3])
-    for (const timeout of [undefined, null, 1, 120000]) {
+    for (const timeout of [undefined, null, 1, 120000, 3600000]) {
       assert.equal(isDeviceProvider(declaration(apiVersion, timeout)), true);
     }
-  for (const timeout of [0, -1, 120001, 1.5, NaN, Infinity, '30000', true]) {
+  for (const timeout of [0, -1, 3600001, 1.5, NaN, Infinity, '30000', true]) {
     assert.equal(isDeviceProvider(declaration(3, timeout)), false);
   }
   assert.equal(isDeviceProvider(declaration(1, 30000)), false);

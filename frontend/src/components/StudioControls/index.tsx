@@ -54,8 +54,8 @@ export const studioSegmentClass = [
   'first:[clip-path:polygon(0_0,100%_0,calc(100%_-_11px)_100%,0_100%)]',
   '[&:not(:first-child):not(:last-child)]:[clip-path:polygon(11px_0,100%_0,calc(100%_-_11px)_100%,0_100%)]',
   'last:[clip-path:polygon(11px_0,100%_0,100%_100%,0_100%)] only:[clip-path:none]',
-  'bg-[var(--studio-action-soft)] text-[color:var(--studio-black)] hover:bg-[var(--studio-selected)]',
-  'data-[state=active]:bg-[var(--studio-black)] data-[state=active]:text-[color:var(--studio-white)]',
+  'bg-[var(--studio-action-soft)] text-[color:var(--text-strong)] hover:bg-[var(--studio-selected)] disabled:cursor-not-allowed disabled:opacity-50',
+  'data-[state=active]:bg-[var(--studio-control-ink)] data-[state=active]:text-[color:var(--studio-control-on-ink)]',
   'focus-visible:ring-0 focus-visible:after:absolute focus-visible:after:inset-x-4 focus-visible:after:bottom-0.5 focus-visible:after:h-0.5 focus-visible:after:bg-current',
 ].join(' ');
 
@@ -65,10 +65,10 @@ export function StudioCount({ children, active }: { children: ReactNode; active:
 
 export function StudioSegments<Value extends string>({ label, options, value, onChange, roomy = false }: {
   roomy?: boolean;
-  label: string; options: readonly { value: Value; label: string; count?: number | undefined }[]; value: Value; onChange: (value: Value) => void;
+  label: string; options: readonly { value: Value; disabled?: boolean; label: string; count?: number | undefined }[]; value: Value; onChange: (value: Value) => void;
 }) {
   return <div data-slot="studio-segments" role="group" aria-label={label} className={roomy ? 'flex w-full max-w-[310px] overflow-x-auto' : 'inline-flex max-w-full overflow-x-auto'}>
-    {options.map(option => <button key={option.value} type="button" aria-pressed={value === option.value}
+    {options.map(option => <button key={option.value} type="button" disabled={option.disabled} aria-pressed={value === option.value}
       data-state={value === option.value ? 'active' : 'inactive'} className={`${studioSegmentClass} ${roomy ? 'grow! basis-0! min-w-max' : ''}`} onClick={() => onChange(option.value)}>
       {option.label}{option.count !== undefined && <StudioCount active={value === option.value}>{option.count}</StudioCount>}
     </button>)}

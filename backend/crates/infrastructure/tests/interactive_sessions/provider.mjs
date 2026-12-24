@@ -100,7 +100,7 @@ lines.on('line', async (line) => {
     }
     if (!start) {
       if (frame.protocol_version !== 5 || frame.session_id !== open.session_id || frame.command !== 'start') throw Error('Start原帧不合法');
-      start = frame; mark('start', { frame });
+      start = frame; mark('start', { frame, mirror: process.env.DEVICEFORGE_MIRROR_SESSION === open.session_id });
       if (mode === 'flood') { void flood(); return; }
       if (mode === 'echo' || mode === 'echo-eof') return;
       await event('stdout', [0, 255, 10]); await event('stderr', [254, 0, 13]);

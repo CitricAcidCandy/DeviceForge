@@ -83,7 +83,7 @@ async fn pump(handle: &mut dyn InteractiveSession, entry: &Entry) -> Arc<Session
                 entry.cancel();
                 break;
             },
-            _ = tokio::time::sleep_until(entry.deadline) => {
+            _ = tokio::time::sleep_until(entry.deadline), if !entry.open_ended => {
                 entry.fail(&Error::Timeout);
                 entry.cancel();
                 break;

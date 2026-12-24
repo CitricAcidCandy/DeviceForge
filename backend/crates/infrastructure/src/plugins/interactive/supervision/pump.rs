@@ -38,16 +38,14 @@ pub(super) async fn run(
     let mut expected = 1u64;
     let mut output_bytes = 0u64;
     let mut events = 0u64;
+    let open_ended = is_mirror_session(&call.request.operation);
     let continuous = call.continuous_output();
     let input = process.input();
     let mut protocol_valid = true;
 
     loop {
-        if failure.is_none()
-            && terminal.is_none()
-            && (call.cancel.is_cancelled() || Instant::now() >= deadline)
-        {
-            let timeout = Instant::now() >= deadline;
+        let timeout = !open_ended && Instant::now() >= deadline;
+        if failure.is_none() && terminal.is_none() && (call.cancel.is_cancelled() || timeout) {
             failure = Some(Arc::new(if timeout {
                 Error::Timeout
             } else {
@@ -81,7 +79,7 @@ pub(super) async fn run(
         tokio::select! {
             biased;
             _ = call.cancel.cancelled(), if failure.is_none() && terminal.is_none() => {},
-            _ = tokio::time::sleep_until(deadline), if failure.is_none() && terminal.is_none() => {},
+            _ = tokio::time::sleep_until(deadline), if !open_ended && failure.is_none() && terminal.is_none() => {},
             _ = tokio::time::sleep_until(hard), if stop_at.is_some() || exit_at.is_some() => {
                 failure.get_or_insert_with(|| Arc::new(Error::CleanupFailed));
                 protocol_valid = false;
@@ -104,7 +102,10 @@ pub(super) async fn run(
                     None => { call.cancel.cancel(); continue; }
                 };
                 match transport::frame(&control, session::SESSION_FRAME_LIMIT) {
-                    Ok(bytes) => pending_write = Some(write(input.clone(), bytes, deadline)),
+                    Ok(bytes) => {
+                        let until = if open_ended { Instant::now() + transport::HANDSHAKE } else { deadline };
+                        pending_write = Some(write(input.clone(), bytes, until));
+                    },
                     Err(error) => { failure = Some(Arc::new(error)); protocol_valid = false; break; }
                 }
             },

@@ -40,7 +40,7 @@
         "operation": "app.install_apks",
         "scope": "device",
         "access": "write",
-        "execution_timeout_ms": 120000
+        "execution_timeout_ms": 3600000
       },
       {
         "id": "app.install",
@@ -48,7 +48,7 @@
         "operation": "app.install",
         "scope": "device",
         "access": "write",
-        "execution_timeout_ms": 120000
+        "execution_timeout_ms": 3600000
       },
       {
         "id": "screenshot",

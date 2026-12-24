@@ -71,6 +71,7 @@ impl Store {
             "PRAGMA journal_mode=WAL;
              PRAGMA synchronous=NORMAL;
              PRAGMA busy_timeout=5000;
+             CREATE TABLE IF NOT EXISTS shared_config_workstations (fingerprint TEXT PRIMARY KEY);
              CREATE TABLE IF NOT EXISTS shared_config_grants (
                  fingerprint TEXT NOT NULL,
                  plugin_id TEXT NOT NULL,

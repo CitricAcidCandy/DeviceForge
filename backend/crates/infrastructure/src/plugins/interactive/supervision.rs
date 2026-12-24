@@ -185,7 +185,8 @@ async fn execute(call: &mut Call, guard: &mut Guard) -> SessionExit {
         128 * 1024 * 1024
     };
     execution.stderr_limit = 1024 * 1024;
-    let mut options = StreamOptions::new(execution);
+    let open_ended = apk_domain::interactive::is_mirror_session(&call.request.operation);
+    let mut options = StreamOptions::new(execution).until_cancelled(open_ended);
     options.chunk_size = 65536;
     options.channel_capacity = handles::CAPACITY;
     options.input_limit = 32 * 1024 * 1024;
@@ -194,6 +195,12 @@ async fn execute(call: &mut Call, guard: &mut Guard) -> SessionExit {
         &call.manifest.args,
     );
     command.environment = Environment::Restricted;
+    if open_ended {
+        command.env.insert(
+            "DEVICEFORGE_MIRROR_SESSION".into(),
+            call.request.session_id.clone().into(),
+        );
+    }
     if let Some(path) = resources {
         command
             .env
@@ -264,7 +271,11 @@ async fn execute(call: &mut Call, guard: &mut Guard) -> SessionExit {
                 call.artifacts.as_deref(),
                 outputs,
                 call.cancel.clone(),
-                Some(deadline),
+                Some(if open_ended {
+                    Instant::now() + transport::CLEANUP
+                } else {
+                    deadline
+                }),
             )
             .await
         {

@@ -6,7 +6,7 @@ mod raw_state_tests;
 pub mod rules;
 
 pub const DEFAULT_EXECUTION_TIMEOUT_MS: u64 = 30_000;
-pub const MAX_EXECUTION_TIMEOUT_MS: u64 = 120_000;
+pub const MAX_EXECUTION_TIMEOUT_MS: u64 = 3_600_000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]

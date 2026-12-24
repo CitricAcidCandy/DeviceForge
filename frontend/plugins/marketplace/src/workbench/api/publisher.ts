@@ -48,6 +48,12 @@ export function publisherApi({ transport, signal }: { transport: HostContext['tr
     }
   }
   return {
+    async workstation(source: string, operation: 'status' | 'enable' | 'disable') {
+      if (!safeEndpoint(host) || !safeEndpoint(source, true)) throw new Error('请检查市场地址');
+      const { lan, enabled } = await post({ action: 'publisher_workstation', source, operation });
+      if (typeof lan !== 'boolean' || typeof enabled !== 'boolean') throw new Error('授权状态不可用');
+      return { lan, enabled };
+    },
     async status(): Promise<Status> {
       const { sources, credentials } = await post({ action: 'publisher_status' });
       if (!Array.isArray(sources) || !Array.isArray(credentials)) throw new Error('状态格式错误');

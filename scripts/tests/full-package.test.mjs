@@ -226,6 +226,12 @@ async function runtime(root) {
   );
 }
 
+async function fixtureRelease(root) {
+  const inputs = join(root, 'artifacts/plugin-fixtures');
+  await mkdir(inputs, { recursive: true });
+  return release(inputs);
+}
+
 async function batch(root, reports) {
   for (const directory of [
     'backend/crates',
@@ -645,7 +651,7 @@ test('源码复制遵守 files 和通配符，保留官方身份并补齐 prepac
 test('完整构包真实执行 npm prepack，两轮固定覆盖且清除旧文件', async () =>
   temporary(async (root) => {
     await sourcePackage(root);
-    const report = await release(root),
+    const report = await fixtureRelease(root),
       calls = [];
     const dependencies = {
       prepareRuntime: async (options) => {
@@ -653,10 +659,10 @@ test('完整构包真实执行 npm prepack，两轮固定覆盖且清除旧文�
         await runtime(options.destination);
         await put(options.destination, 'market.json', jsonBytes({ version: '旧版本资料' }));
       },
-      buildOfficialReleases: async (options) => {
+      buildOfficialPluginReleases: async (options) => {
         calls.push(['plugins', options]);
         assert.deepEqual(options.exclude, ['ai-assistant', 'ai-sdk']);
-        return { complete: true, platform: 'win32-x64', reports: [report] };
+        return batch(root, [report]);
       },
     };
     const first = await packFull({ root }, dependencies);
@@ -676,8 +682,12 @@ test('完整构包真实执行 npm prepack，两轮固定覆盖且清除旧文�
       '可复用缓存',
     );
     assert.deepEqual((await readdir(join(root, 'artifacts'))).sort(), [
+      'build-cache',
       'full-package',
+      'native-inputs',
       'npm-cache',
+      'plugin-fixtures',
+      'plugins',
     ]);
     await assert.rejects(access(join(second.directory, 'npm/stale-old-version.tgz')), {
       code: 'ENOENT',
@@ -737,14 +747,14 @@ test('显式完整发行目录必须在 artifacts 内，不能清理源码或外
 test('排除插件传入构建器并写入完整发行报告', async () =>
   temporary(async (root) => {
     await sourcePackage(root);
-    const report = await release(root);
+    const report = await fixtureRelease(root);
     const result = await packFull(
       { root, exclude: ['ai-assistant', 'echo'] },
       {
         prepareRuntime: (options) => runtime(options.destination),
-        buildOfficialReleases: async (options) => {
+        buildOfficialPluginReleases: async (options) => {
           assert.deepEqual(options.exclude, ['ai-assistant', 'ai-sdk', 'echo']);
-          return { complete: true, platform: 'win32-x64', reports: [report] };
+          return batch(root, [report]);
         },
         execute: async (_command, _args, options) => {
           const output = JSON.parse(await readFile(join(options.cwd, 'package.json')));
@@ -775,18 +785,14 @@ test('prepack 门禁失败时构包失败，不生成 TGZ且恢复进程环境',
   temporary(async (root) => {
     await sourcePackage(root);
     await put(root, 'scripts/verify-package.mjs', "throw new Error('受控门禁拒绝');");
-    const report = await release(root),
+    const report = await fixtureRelease(root),
       previous = process.env.TEMP;
     await assert.rejects(
       packFull(
         { root },
         {
           prepareRuntime: (options) => runtime(options.destination),
-          buildOfficialReleases: async () => ({
-            complete: true,
-            platform: 'win32-x64',
-            reports: [report],
-          }),
+          buildOfficialPluginReleases: async () => batch(root, [report]),
         },
       ),
       /受控门禁拒绝/,
@@ -1009,4 +1015,29 @@ test('完整发行使用独占前端副本安装依赖并复制新输出，开�
       '开发占用',
     );
     assert.deepEqual(await readdir(stagingRoot), []);
+  }));
+
+test('完整发行禁止旧构建入口、无基线回执和失败后回退已有包', async () =>
+  temporary(async (root) => {
+    await sourcePackage(root);
+    const report = await fixtureRelease(root);
+    const prior = await batch(root, [report]);
+    const hooks = {
+      prepareRuntime: (options) => runtime(options.destination),
+      execute: () => assert.fail('构建失败不得生成宿主 TGZ'),
+    };
+    await assert.rejects(packFull({ root }, {
+      ...hooks, buildOfficialReleases: async () => prior,
+    }), /禁止使用旧版插件构建入口/);
+    await assert.rejects(packFull({ root }, {
+      ...hooks, buildOfficialPluginReleases: async () => ({ ...prior, source_baseline: undefined }),
+    }), /缺少 source_baseline/);
+    await put(root, 'frontend/plugins/demo/src/dock.css', '.dock { display: flex }');
+    await assert.rejects(packFull({ root }, {
+      ...hooks, buildOfficialPluginReleases: async () => prior,
+    }), /发行源码发生变化/);
+    await assert.rejects(packFull({ root }, {
+      ...hooks, buildOfficialPluginReleases: async () => { throw new Error('插件编译失败'); },
+    }), /插件编译失败/);
+    await assert.rejects(access(join(root, 'artifacts/full-package/npm')), { code: 'ENOENT' });
   }));

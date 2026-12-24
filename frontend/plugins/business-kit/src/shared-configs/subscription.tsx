@@ -1,8 +1,17 @@
+import { ConfigReader } from './reader.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { ConfigClient, SharedConfigSnapshot as Snapshot, SharedConfigAction, SharedConfigCatalogEntry } from './client.ts';
 import { validateImportJson } from './model.ts';
 
 type Run = (action: SharedConfigAction) => void;
+function Layer({label,value,item}:{label:string;value:Snapshot['content']|undefined;item:Snapshot}) {
+  const [expanded,setExpanded]=useState(false);
+  return <details onToggle={e=>setExpanded(e.currentTarget.open)}>
+    <summary>{label}</summary>
+    {expanded && (value===undefined ? <p>暂无内容</p> : <ConfigReader value={value} schema={item.schema}/>)}
+  </details>;
+}
+
 function Override({item, layer, run, busy}: {item: Snapshot; layer:'workspace'|'personal';run: Run;busy:boolean}) {
   const original = JSON.stringify(item[layer] ?? {},null,2);
   const [raw,setRaw] = useState(original);
@@ -59,7 +68,7 @@ export function Subscription({client, id, plugin, source, item, sources, entry, 
   }
   const busy = !!pending;
   return <div className="grid gap-3">
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid gap-3 @md:grid-cols-2">
       <label>版本策略<select value={mode} onChange={e => setMode(e.target.value)}>
         <option value="latest">跟随最新兼容</option><option value="fixed">固定版本</option><option value="range">版本范围</option>
       </select></label>
@@ -85,14 +94,14 @@ export function Subscription({client, id, plugin, source, item, sources, entry, 
       </>}
     </div>
     {(error || item?.error) && <span role="alert">{error || item?.error}</span>}
-    {item && <div className="grid gap-2 border-t border-hairline pt-3">
+    {item && <div className="grid gap-2 border-t border-hairline pt-3 [&_summary]:py-2">
       {!item.allow_local_override ? <span>插件未允许本地覆盖</span> :
         !!item.protected_fields?.length && <span>不可覆盖字段：{item.protected_fields.join('、')}</span>}
-      <details><summary>默认配置</summary><pre>{JSON.stringify(item.defaults,null,2)}</pre></details>
-      <details><summary>市场配置 · {item.version || '尚未下载'}</summary><pre>{JSON.stringify(item.content,null,2)}</pre></details>
+      <Layer label="默认配置" item={item} value={item.defaults}/>
+      <Layer label={'市场配置 · '+(item.version || '尚未下载')} item={item} value={item.content}/>
       <Override layer="workspace" run={run} item={item} busy={busy}/>
       <Override layer="personal" run={run} item={item} busy={busy}/>
-      <details><summary>最终生效</summary><pre>{JSON.stringify(item.effective,null,2)}</pre></details>
+      <Layer label="最终生效" item={item} value={item.effective}/>
     </div>}
   </div>;
 }

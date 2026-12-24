@@ -4,6 +4,10 @@
 
 ## Studio 控件
 
+**统一设计语言，不统一外形。** 共用语义色、字阶、图标笔画、留白与状态反馈。按内容密度和操作目的选择轮廓，不因某款控件得到认可就整页复制它。连体启动键只表示一个动作；主操作附带菜单用分裂按钮；日常录入优先普通输入框。选型时比较普通与异形两版，保留能帮助理解或建立主次的差异。
+
+宿主从本目录的 `index.ts` 导入 `Workbench*`，插件从 `@deviceforge/business-kit/react` 具名导入，双方共享[同一组实现](../../plugins/business-kit/src/react/studio.tsx)。`WorkbenchSelect` 是插件原有 `SelectField` 的别名，不替换宿主的同名基础控件。已有插件导入路径保持有效。组件须在公开 UI 安装后渲染，不从业务页面反向导入。详见[组件参数及示例](../../plugins/business-kit/README.md)和[主题约束](../../docs/guides/主题插件与宿主样式.md)。
+
 [StudioControls](StudioControls/index.tsx) 提供 `StudioTab` 一级页签、`StudioSegments` 斜切单选筛选、`StudioStatus` 状态点、`StudioSearch` 搜索框、`StudioTag` 标签、`StudioIcon` 线性图标和 `StudioPrimaryButton` 主操作。Radix 页签使用 [StudioTabsTrigger](Tabs/index.tsx)，与 `StudioSegments` 共用斜切样式。只读标签用浅色，状态用圆点和文字，实底保留给主操作和选中的分段。新增风格化控件优先复用公共库，业务判断放在调用方。
 
 ## 交互反馈

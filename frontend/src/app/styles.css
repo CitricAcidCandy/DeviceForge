@@ -1,5 +1,9 @@
 @import 'tailwindcss' source(none);
 @import 'tw-animate-css';
+@import '../components/Card/feature.css';
+@import '../components/StudioControls/inputs.css';
+@import '../components/StudioControls/workbench.css';
+@import '../components/StudioControls/fields.css';
 @source '../../index.html';
 @source '../**/*.{ts,tsx}';
 @source '../../plugins/*/src/**/*.{ts,tsx}';
@@ -203,6 +207,35 @@
   --studio-stage: #ededed;
   --studio-action-soft: #f0f1f6;
   --studio-navigation: #312d4a;
+  --studio-control-ink: var(--studio-navigation);
+  --studio-control-on-ink: var(--primary-foreground);
+  --studio-control-accent: var(--studio-lime);
+  --studio-control-on-accent: var(--studio-black);
+  --studio-control-danger: var(--destructive);
+  --studio-control-radius: 22px;
+  --studio-control-duration: 180ms;
+  /* Monaco resolves these through the same theme adapter as Studio controls. */
+  --editor-light-background: var(--surface-card);
+  --editor-dark-background: #1c1b30;
+  --editor-light-foreground: var(--text-strong);
+  --editor-dark-foreground: #edeef8;
+  --editor-light-muted: var(--text-faint);
+  --editor-dark-muted: #a6a5be;
+  --editor-light-gutter: var(--surface-chrome);
+  --editor-dark-gutter: #242339;
+  --editor-accent: var(--studio-control-accent);
+  --editor-light-key: var(--studio-control-ink);
+  --editor-dark-key: #c9c3ff;
+  --editor-light-string: var(--info);
+  --editor-dark-string: #9ce3cd;
+  --editor-light-number: #864217;
+  --editor-dark-number: #ffbd86;
+  --editor-light-literal: #764297;
+  --editor-dark-literal: #e6afff;
+  --editor-light-error: var(--destructive);
+  --editor-dark-error: var(--studio-failure-on-dark);
+  --editor-light-warning: var(--warning);
+  --editor-dark-warning: var(--studio-warning-on-dark);
   --studio-action-ink: var(--studio-black);
   --studio-tag: #dde0e7;
   --studio-gutter: 1.875rem;
@@ -1405,6 +1438,16 @@ summary {
     margin-top: 10px;
   }
 }
+/* 可选的柔和浮层轮廓：菜单收紧，弹窗随可用空间放大。 */
+.studio-soft-surface {
+  border-radius: calc(var(--studio-control-radius) + 10px);
+  corner-shape: superellipse(1.25);
+  box-shadow: 0 12px 36px color-mix(in srgb, var(--studio-control-ink) 7%, transparent);
+}
+.studio-soft-surface[data-slot='dialog-content'] {
+  border-radius: clamp(32px, calc(8vmin + var(--studio-control-radius) - 22px), 64px);
+}
+
 /* 插件可用 data-feedback 接入宿主反馈，无需依赖新的 SDK。低优先级让业务动效优先。 */
 @layer components {
   /* 宿主和 business-kit 共享 Radix 插槽。开关用不同的动画名，让 Presence 等待退出。 */

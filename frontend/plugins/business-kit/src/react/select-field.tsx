@@ -16,19 +16,20 @@ export type SelectFieldProps = Omit<ComponentProps<ReturnType<typeof hostUi>['Se
   readonly error?: string;
   readonly className?: string;
   readonly triggerClassName?: string;
+  readonly appearance?: 'studio';
   readonly 'aria-label'?: string;
   readonly 'aria-describedby'?: string;
   readonly 'aria-invalid'?: boolean;
 };
 export function SelectField({
-  options, id, label, placeholder = '请选择', hint, error, className, triggerClassName,
+  options, id, label, placeholder = '请选择', hint, error, className, triggerClassName, appearance,
   'aria-label': ariaLabel, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, ...props
 }: SelectFieldProps) {
   const { Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } = hostUi();
   const generatedId = useId(), controlId = id ?? generatedId;
   const description = [describedBy, hint ? `${controlId}-hint` : null, error ? `${controlId}-error` : null]
     .filter(Boolean).join(' ');
-  return <div className={cn('grid min-w-0 gap-2', className)}>
+  return <div className={cn('grid min-w-0 gap-2', appearance === 'studio' && 'studio-field', className)}>
     {label !== undefined && <Label htmlFor={controlId}>{label}{props.required && <span aria-hidden="true" className="text-destructive"> *</span>}</Label>}
     <Select {...props}>
       <SelectTrigger id={controlId} className={cn('w-full min-w-0', triggerClassName)}
@@ -36,7 +37,7 @@ export function SelectField({
         aria-invalid={error ? true : ariaInvalid} aria-required={props.required}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent position="popper" align="start">
+      <SelectContent position="popper" align="start" className={appearance === 'studio' ? 'studio-field-menu studio-soft-surface' : ''}>
         {options.map((option) => <SelectItem key={option.value} value={option.value}
           disabled={option.disabled ?? false}>{option.label}</SelectItem>)}
       </SelectContent>

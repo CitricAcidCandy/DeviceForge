@@ -82,8 +82,7 @@ test('源码扫描剪枝排除产物依赖文档测试和无关扩展，不进�
     for (const excluded of ['target', 'artifacts', 'node_modules', 'dist', 'docs', 'tests', '.git', '.codegraph', '.vscode', '.workbuddy'])
       await put(root, `${prefix}/${excluded}/nested/ignore.mjs`, '不得读入');
   }
-  await put(root, 'backend/plugins/fixture/notes.md', '非源码范围');
-  await put(root, 'frontend/plugins/settings/icon.svg', '<svg/>');
+  await put(root, 'scripts/notes.md', '非源码范围');
   await put(root, 'cli/src/types.d.ts', 'export {};');
   const outside = join(root, 'artifacts/outside');
   await mkdir(outside, { recursive: true });
@@ -156,4 +155,15 @@ test('CLI迁移入口资源服务EXE输入和调试器配置变更拒绝复用�
   await put(root, 'resource-server/target/release/generated.rs', '不能扫描编译输出');
   await put(root, 'examples/browser-debugger/dist/config.json', '不能扫描示例输出');
   assert.deepEqual(await assertReleaseSourceBaseline(root, baseline), baseline);
+});
+
+test('插件样式、二进制资源、原生嵌入和 SDK 包变动均阻止复用旧批', async (unit) => {
+  const root = await fixture(unit, 'plugin-assets');
+  for (const file of ['frontend/plugins/settings/src/dock.css', 'frontend/plugins/settings/src/icon.svg',
+    'backend/plugins/fixture/src/embedded.bin', 'frontend/sdk-artifacts/sdk.tgz']) {
+    await put(root, file, 'before');
+    const baseline = await releaseSourceBaseline(root);
+    await put(root, file, 'after');
+    await assert.rejects(assertReleaseSourceBaseline(root, baseline), /发行源码发生变化/);
+  }
 });

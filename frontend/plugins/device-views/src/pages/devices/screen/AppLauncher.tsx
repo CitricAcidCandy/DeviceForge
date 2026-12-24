@@ -88,6 +88,20 @@ const samplingKey = 'deviceforge.studio.sampleOnLaunch';
 const settingsKey = `${samplingKey}.settings`;
 const intervals = [1, 2, 3, 5, 10, 30, 60];
 const durations = [1, 3, 5, 10, 15, 20, 30];
+export const INSTALL_TIMEOUT_STORAGE_KEY = 'deviceforge.studio.launcher.installTimeoutMinutes';
+export const DEFAULT_INSTALL_TIMEOUT_MINUTES = 10;
+export const INSTALL_TIMEOUT_OPTIONS = [2, 5, 10, 15, 20, 30, 60] as const;
+
+export function readInstallTimeoutMinutes(): number {
+  try {
+    const raw = window.localStorage.getItem(INSTALL_TIMEOUT_STORAGE_KEY);
+    if (raw !== null) {
+      const value = Number(raw);
+      if ((INSTALL_TIMEOUT_OPTIONS as readonly number[]).includes(value)) return value;
+    }
+  } catch { /* 使用默认 10 分钟 */ }
+  return DEFAULT_INSTALL_TIMEOUT_MINUTES;
+}
 
 // 仅记住隐藏的项目，其他设备上未出现的项目保留偏好，新项目默认显示。
 const hiddenTabsKey = 'deviceforge.studio.launcher.hiddenProjects';
@@ -124,6 +138,7 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
   const sampling = useAction();
   const recentTasks = useRef<RecentHandle>(null);
   const [settings, setSettings] = useState(readSampling);
+  const [installTimeoutMinutes, setInstallTimeoutMinutes] = useState(readInstallTimeoutMinutes);
   const [dismissed, setDismissed] = useState(false);
   const [percent, setPercent] = useState<number>();
   const [step, setStep] = useState('');
@@ -277,15 +292,33 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
     setStep('');
     void installation.run(async (signal) => {
       if (!file || files.length !== 1) throw new Error('请每次拖入一个安装包');
+      const timeoutController = new AbortController();
+      let timedOut = false;
+      const timer = window.setTimeout(() => {
+        timedOut = true;
+        timeoutController.abort();
+      }, installTimeoutMinutes * 60_000);
+      const installSignal = AbortSignal.any([signal, timeoutController.signal]);
       try {
         if (!services.installer) throw new Error('当前设备不支持安装');
-        await services.installer.install(target, file, signal, (phase, value) => {
+        await services.installer.install(target, file, installSignal, (phase, value) => {
           setPercent(value);
           setStep(phase + ' · ' + (file.size / 1048576).toFixed(1) + ' MiB · ' + file.name);
         });
       } catch (error) {
+        if (timedOut) {
+          const jobId = error && typeof error === 'object' && 'job' in error &&
+            error.job && typeof (error.job as { id?: unknown }).id === 'string'
+            ? (error.job as { id: string }).id : null;
+          if (jobId) {
+            void Promise.resolve(services.context.cancelJob(jobId, new AbortController().signal)).catch(() => {});
+          }
+          throw new Error(`安装超时（已超过 ${installTimeoutMinutes} 分钟限制），已请求停止任务，请核对设备安装结果`);
+        }
         if (signal.aborted) setStep('已停止等待，请核对安装结果');
         throw error;
+      } finally {
+        window.clearTimeout(timer);
       }
       if (signal.aborted) return;
       setStep(services.installer ? '已安装 · ' + file.name : '');
@@ -325,6 +358,11 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
       setSettings(next);
       try { window.localStorage.setItem(settingsKey, JSON.stringify(next)); } catch { /* 仅本次生效 */ }
     }}
+    installTimeoutMinutes={installTimeoutMinutes}
+    configureInstallTimeout={(minutes) => {
+      setInstallTimeoutMinutes(minutes);
+      try { window.localStorage.setItem(INSTALL_TIMEOUT_STORAGE_KEY, String(minutes)); } catch { /* 仅本次生效 */ }
+    }}
     dragging={dragging} drop={drop} installing={installation.pending}
     autoSample={autoSample} toggleSample={(enabled) => {
       setAutoSample(enabled);
@@ -340,6 +378,8 @@ interface PanelProps extends LauncherProps {
   beforeLaunch: () => ((name: string) => void) | undefined;
   settings: LaunchSampling;
   configure: (settings: LaunchSampling) => void;
+  installTimeoutMinutes: number;
+  configureInstallTimeout: (minutes: number) => void;
   dragging: boolean;
   installing: boolean;
   drop: (files: FileList) => void;
@@ -355,7 +395,7 @@ interface PanelProps extends LauncherProps {
 
 function LauncherPanel({ services, target, listing, catalogPending, refreshCatalog, actions, trigger, close,
   dragging, installing, drop, autoSample, toggleSample, launched, sampleOnLaunch,
-  settings, configure, beforeLaunch, list, names, pending, error, refresh, removeApp }: PanelProps) {
+  settings, configure, installTimeoutMinutes, configureInstallTimeout, beforeLaunch, list, names, pending, error, refresh, removeApp }: PanelProps) {
   const [configuring, setConfiguring] = useState(false);
   const [hiddenTabs, setHiddenTabs] = useState(readHiddenTabs);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -368,7 +408,7 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
   const projects = useMemo(() => [...new Set(Array.from(names.values(), item => item.project))], [names]);
   const visibleProjects = projects.filter(name => !hiddenTabs.has(name));
   const activeProject = visibleProjects.includes(project) ? project : '';
-  const hasSettings = !!sampleOnLaunch || projects.length > 0;
+  const hasSettings = !!services.installer || !!sampleOnLaunch || projects.length > 0;
   const settingsOpen = configuring && hasSettings;
   const settingsButton = useRef<HTMLButtonElement>(null);
   const scrollBeforeSettings = useRef<number | null>(null);
@@ -526,6 +566,16 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
       <button type="button" className={iconButton} aria-label="关闭应用列表" onClick={dismiss}><X className="size-[18px]" /></button>
     </div>
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1 pb-2 text-sm">
+      {services.installer && <div className="divide-y divide-hairline rounded-2xl bg-card px-3 ring-1 ring-black/5">
+        <label className="flex items-center justify-between gap-2 py-3 font-medium">
+          <span>安装超时限制</span>
+          <select aria-label="安装超时限制" className="rounded-lg bg-muted px-2 py-1 font-normal"
+            value={installTimeoutMinutes}
+            onChange={event => configureInstallTimeout(Number(event.target.value))}>
+            {INSTALL_TIMEOUT_OPTIONS.map(n => <option key={n} value={n}>{n} 分钟</option>)}
+          </select>
+        </label>
+      </div>}
       {sampleOnLaunch && <div className="divide-y divide-hairline rounded-2xl bg-card px-3 ring-1 ring-black/5">
         <label className="flex cursor-pointer items-center justify-between gap-3 py-3 font-medium">
           启动应用时自动采样<Switch aria-label="启动应用时自动采样" checked={autoSample} onCheckedChange={toggleSample} />

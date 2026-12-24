@@ -17,6 +17,7 @@ import { resolveSource } from './sources.ts';
 import { SHARED_SCREEN_SOURCES, type ScreenSource, type SharedScreenSource, type StreamShareSource } from '@deviceforge/devices/model';
 import { SourceView, ScreenComposition } from './composition.tsx';
 import { defineCanvasSurfaces } from './canvas-surfaces.ts';
+import { DOCK_ACTIONS } from './dock-actions.ts';
 
 function Player({ services }: { services: ReturnType<typeof createScreenServices> }) {
   const [panelOpen, setPanelOpen] = useState(false);
@@ -196,6 +197,11 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
         ],
       });
       context.extensions?.points?.define({ ...SHARED_SCREEN_SOURCES, title: '直播画面来源', modes: ['append'] });
+      context.extensions?.points?.define({ ...DOCK_ACTIONS, title: '投屏底栏快捷操作', modes: ['append'],
+        inputSchema: { type: 'object', required: ['title'], properties: {
+          title: { type: 'string', minLength: 1, maxLength: 40 }, icon: { type: 'string' },
+        } },
+      });
       const viewer: StreamShareSource = {
         kind: 'stream-viewer', version: 1, signal: context.signal,
         render: ({ deviceId }) => <SharedFrames id={deviceId} />,

@@ -54,7 +54,11 @@ impl SessionProvider for Provider {
             );
         }
         let cancel = cancel.child_token();
-        let (handle, channels) = handles::channel(request.deadline, cancel.clone());
+        let (handle, channels) = handles::channel(
+            request.deadline,
+            cancel.clone(),
+            apk_domain::interactive::is_mirror_session(&request.operation),
+        );
         let call = supervision::Call {
             manifest: self.manifest.clone(),
             artifacts: self.artifacts.clone(),

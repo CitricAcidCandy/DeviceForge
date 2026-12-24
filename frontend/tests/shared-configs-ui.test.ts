@@ -90,6 +90,8 @@ test('sync panel, editor disposal and revision-safe conflict retry', async t => 
   };
   await act(async () => root.render(createElement(Manager,{client,entry,targets:['browser:test','server:alpha'],Form:()=>null,getEditor:()=>editor})));
   assert.ok(settingsStream?.aborted);
+  assert.equal(target.querySelector('main pre'),null);
+  await click('订阅管理');
   const plugins = target.querySelector('select')!;
   assert.deepEqual([...plugins.options].map(o => o.value),['browser.test','alpha']);
   await click('保存订阅');
@@ -112,6 +114,44 @@ test('sync panel, editor disposal and revision-safe conflict retry', async t => 
   assert.deepEqual(revisions,['r1','r2']);
   assert.deepEqual(merged,{n:2,other:true});
   await act(async () => root.render(null));
+  const entries=Array.from({length:95},(_,n)=>({...entry,id:'demo_'+n,name:'测试配置 '+n,
+    details:{...entry.details,schema:{properties:{devices:{title:'设备列表'}}}}}));
+  const devices=Array.from({length:102},(_,n)=>({model:'Phone '+n,display:{width:1080}}));
+  const sample={...client,catalog:async()=>({entries,total:entries.length}),
+    fetchVersion:async()=>({entry:entries[0],content:{devices}})};
+  await act(async()=>root.render(createElement(Manager,{client:sample as unknown as typeof client,Form:()=>null})));
+  const press=async(selector:string)=>{
+    const control=target.querySelector<HTMLButtonElement>(selector);
+    assert.ok(control,selector);
+    await act(async()=>control.click());
+  };
+  assert.equal(target.querySelectorAll('aside button[title^="测试配置"]').length,30);
+  await press('aside button[aria-label="下一页"]');
+  await press('aside button[title^="测试配置 30 "]');
+  await click('设备列表102 条记录');
+  const detail=target.querySelector('main')!;
+  assert.equal([...detail.querySelectorAll('button')].filter(b=>b.textContent?.startsWith('Phone ')).length,20);
+  await press('section main button[aria-label="下一页"]');
+  await click('Phone 20');
+  await click('设备列表');
+  assert.match(target.querySelector('main')!.textContent!,/Phone 20/);
+  const field=target.querySelector<HTMLInputElement>('input[aria-label="查找字段或值"]')!;
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,'value')!.set!.call(field,'Phone 101');
+    field.dispatchEvent(new w.Event('input',{bubbles:true}));
+  });
+  assert.equal(target.querySelector('main')!.textContent!.split('Phone 101').length,2);
+  assert.doesNotMatch(target.querySelector('main')!.textContent!,/Phone 20/);
+  await click('Phone 1012 个字段');
+  await click('查看 JSON');
+  assert.equal(JSON.parse(target.querySelector('main pre')!.textContent!).display.width,1080);
+  await click('设备列表');
+  assert.equal(target.querySelector<HTMLInputElement>('section main input[type=search]')!.value,'Phone 101');
+  await click('配置列表');
+  await click('待处理');
+  assert.equal(target.querySelectorAll('aside button[title^="测试配置"]').length,0);
+  assert.match(target.querySelector('aside')!.textContent!,/同步失败/);
+  await act(async()=>root.render(null));
   assert.ok(stream?.aborted);
 });
 import { diffJson, threeWayMerge } from '../src/pages/marketplace/shared-configs/diff.ts';

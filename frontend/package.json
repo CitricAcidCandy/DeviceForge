@@ -39,6 +39,7 @@
     "gsap": "3.15.1",
     "it-tar": "6.0.6",
     "lucide-react": "1.56.0",
+    "monaco-editor": "0.52.2",
     "motion": "14.14.0",
     "radix-ui": "1.8.1",
     "react": "19.3.0",

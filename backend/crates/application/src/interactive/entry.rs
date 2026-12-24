@@ -23,6 +23,7 @@ pub(super) struct Entry {
     pub record: Mutex<Record>,
     pub input: Arc<dyn SessionInput>,
     pub cancel: CancellationToken,
+    pub open_ended: bool,
     pub deadline: tokio::time::Instant,
     pub admission: tokio::sync::Mutex<InputAdmission>,
     pub ready: tokio::sync::watch::Sender<Option<SessionResult<()>>>,
@@ -42,6 +43,7 @@ impl Entry {
         let (ready, _) = tokio::sync::watch::channel(None);
         let (finished, _) = tokio::sync::watch::channel(false);
         Self {
+            open_ended: is_mirror_session(&info.operation),
             record: Mutex::new(Record {
                 info,
                 output: OutputCache::new(retention),

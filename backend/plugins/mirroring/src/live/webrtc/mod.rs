@@ -268,7 +268,7 @@ async fn pump(
     let audio_sender = peer.audio_sender.clone();
     loop {
         tokio::select! {
-            _ = tokio::time::sleep_until(context.deadline().into()) => return Err("直播业务期限已到期".into()),
+            _ = tokio::time::sleep_until(context.deadline().into()), if !context.open_ended() => return Err("直播业务期限已到期".into()),
             _ = cancel.cancelled() => return Err("直播已取消".into()),
             _ = tokio::time::sleep_until(connect_deadline), if !connected => return Err("WebRTC 建连超时".into()),
             _ = peer.control_failed.cancelled() => return Err("WebRTC 控制无效或队列已满".into()),

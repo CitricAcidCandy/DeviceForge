@@ -24,6 +24,7 @@ pub(crate) struct Grant {
 }
 
 pub(crate) struct Scope {
+    pub lan: bool,
     pub fingerprint: String,
     pub plugin_id: String,
 }
@@ -37,6 +38,22 @@ impl Scope {
             params![self.fingerprint, self.plugin_id, id],
             |row| row.get(0),
         )?;
+        if self.lan {
+            let registered: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM shared_config_workstations WHERE fingerprint=?1)
+                 AND NOT EXISTS(SELECT 1 FROM shared_config_grants WHERE config_id=?2)
+                 AND NOT EXISTS(SELECT 1 FROM market_entries WHERE id=?2 AND
+                    (json_extract(payload,'$.details.plugin_id') IS NOT ?3 OR
+                     json_extract(payload,'$.details.lan') IS NOT 1))",
+                params![self.fingerprint, id, self.plugin_id],
+                |row| row.get(0),
+            )?;
+            return if registered {
+                Ok(())
+            } else {
+                Err(StoreError::Protected)
+            };
+        }
         if !allowed {
             return Err(StoreError::Protected);
         }
@@ -45,6 +62,29 @@ impl Scope {
 }
 
 impl Store {
+    pub(crate) fn workstation(&self, action: &str, fingerprint: &str) -> Result<bool, StoreError> {
+        let db = self.connection.lock().map_err(|_| StoreError::Conflict)?;
+        match action {
+            "enable" => {
+                db.execute(
+                    "INSERT OR IGNORE INTO shared_config_workstations VALUES (?1)",
+                    [fingerprint],
+                )?;
+            }
+            "disable" => {
+                db.execute(
+                    "DELETE FROM shared_config_workstations WHERE fingerprint=?1",
+                    [fingerprint],
+                )?;
+            }
+            _ => {}
+        }
+        Ok(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM shared_config_workstations WHERE fingerprint=?1)",
+            [fingerprint],
+            |row| row.get(0),
+        )?)
+    }
     pub(crate) fn manage_grants(&self, request: Request) -> Result<Vec<Grant>, StoreError> {
         let mut db = self.connection.lock().map_err(|_| StoreError::Conflict)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;

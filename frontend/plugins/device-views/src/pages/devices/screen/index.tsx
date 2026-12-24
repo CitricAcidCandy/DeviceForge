@@ -393,9 +393,8 @@ export function DeviceScreen({
     active,
     ready: Boolean(controlReady),
     identity: controlIdentity,
-    clipboard: (!activeSession || advanced.clipboardAutosync)
-      ? (webMode ? webSnapshot.clipboard : snapshot.clipboard)
-      : null,
+    enabled: advanced.clipboardAutosync,
+    clipboard: webMode ? webSnapshot.clipboard : snapshot.clipboard,
     ownershipRevision: ownership?.hasControl ? ownership.controlRevision : null,
     focused: () => mediaKeyboard.focused,
     enqueue: (values) => controls.current?.enqueue(values),
@@ -420,14 +419,14 @@ export function DeviceScreen({
         max_fps: Number(fps),
         audio: false,
         control: shareInfo.control,
-        clipboard_autosync: shareInfo.control,
+        clipboard_autosync: shareInfo.control && advanced.clipboardAutosync,
       }, signal);
       setAppliedSessionConfig({
         size,
         fps,
         videoBitRateMbps: '',
         audio: false,
-        clipboardAutosync: shareInfo.control,
+        clipboardAutosync: shareInfo.control && advanced.clipboardAutosync,
         control: shareInfo.control,
         reconnectAttempts: advanced.reconnectAttempts,
       });
@@ -1547,7 +1546,10 @@ export function DeviceScreen({
         </MediaFrame>
         {showSessionControls && (
           <p className="media-keyboard-hint" data-surface-protected="" aria-live="polite">
-            {mediaKeyboard.focused
+            {mediaClipboard.needsCopy && controlReady && effectiveClipboard
+              ? <button type="button" className="pointer-events-auto rounded-full bg-card px-3 py-1 text-foreground shadow-sm"
+                  onClick={mediaClipboard.copyToComputer}>自动同步失败 · 复制到电脑</button>
+              : mediaKeyboard.focused
               ? '画面已聚焦，可用键盘操作'
               : controlReady
                 ? '点击画面后使用键盘'

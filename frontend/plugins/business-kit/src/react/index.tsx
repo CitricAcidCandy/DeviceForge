@@ -1,58 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Check, Copy, LoaderCircle, Search, X } from 'lucide-react';
+import { Check, Copy, LoaderCircle } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { ComponentProps, ComponentType, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { Dispose } from '@deviceforge/plugin-sdk';
 import type { OperationSource } from '../platform.ts';
 import { abortable } from '../api/index.ts';
+export { WorkbenchJsonEditor } from './json-editor.tsx';
+export * from './studio.tsx';
 
 export {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioItem,
   DropdownMenuTrigger, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuSeparator,
 } from './dropdown-menu.tsx';
-
-type SearchProps = Omit<ComponentProps<'input'>, 'type'>;
-
-export function WorkbenchSearch({ className = '', onClear, clearLabel = '清空搜索', ...props }:
-  SearchProps & { onClear?: () => void; clearLabel?: string }) {
-  const { StudioSearch, Button } = hostUi() as ReturnType<typeof hostUi> & { StudioSearch?: ComponentType<SearchProps> };
-  const clearable = !!onClear && !!props.value;
-  const field = clearable ? 'pr-10! [&_input::-webkit-search-cancel-button]:hidden' : '';
-  return <div className={`relative min-w-0 ${className}`}>
-    {StudioSearch ? <StudioSearch {...props} className={field} /> :
-      <label className={`flex min-h-9 items-center gap-2 rounded-lg bg-studio-action-soft px-3 focus-within:ring-2 focus-within:ring-ring ${field}`}>
-        <Search aria-hidden className="size-4 shrink-0 text-body" />
-        <input {...props} type="search" className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none" />
-      </label>}
-    {clearable && <Button type="button" size="icon" variant="ghost" disabled={props.disabled}
-      aria-label={clearLabel} className="absolute top-1/2 right-1 size-7 -translate-y-1/2"
-      onClick={event => { event.currentTarget.parentElement?.querySelector('input')?.focus(); onClear(); }}>
-      <X aria-hidden className="size-4" />
-    </Button>}
-  </div>;
-}
-
-interface SegmentsProps {
-  label: string;
-  options: readonly { value: string; label: string; count?: number }[];
-  value: string;
-  onChange(value: string): void;
-}
-
-export function WorkbenchSegments(props: SegmentsProps) {
-  const { StudioSegments } = hostUi() as ReturnType<typeof hostUi> & {
-    StudioSegments?: ComponentType<SegmentsProps>;
-  };
-  if (StudioSegments) return <StudioSegments {...props} />;
-  // 旧宿主没有分段控件时仍可切换筛选条件。
-  const { Button } = hostUi();
-  return <div role="group" aria-label={props.label} className="flex flex-wrap gap-1">
-    {props.options.map(option => <Button key={option.value} type="button" size="sm" variant="ghost"
-      aria-pressed={props.value === option.value} className="aria-pressed:bg-studio-black aria-pressed:text-studio-white"
-      onClick={() => props.onChange(option.value)}>{option.label} {option.count}</Button>)}
-  </div>;
-}
 
 export function WorkbenchHeading({ icon: Icon, title, detail, actions, className }: {
   icon: LucideIcon; title: string; detail?: ReactNode; actions?: ReactNode; className?: string;

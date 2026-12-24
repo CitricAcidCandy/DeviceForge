@@ -11,7 +11,7 @@ use crate::{
     artifact_files::{LIMIT, Temporary, materialize},
     process,
 };
-const TIMEOUT: Duration = Duration::from_secs(120);
+const TIMEOUT: Duration = Duration::from_secs(600);
 
 mod remaining;
 pub use remaining::RemainingDeviceArtifactActions;

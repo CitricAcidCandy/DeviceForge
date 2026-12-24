@@ -30,7 +30,7 @@ function SourceCanvasTools(props: Pick<CanvasToolsProps, 'context' | 'canvasId' 
 
 export function SourceScreen({ context, screenInstanceId, source, studio, signal: lifetime, device }: {
   context: HostContext; screenInstanceId: string;
-  source: DeviceScreenSource; studio: Pick<StudioControls, 'actionTarget' | 'pages'>; signal: AbortSignal; device: string;
+  source: DeviceScreenSource; studio: Pick<StudioControls, 'actionTarget' | 'pages' | 'dock'>; signal: AbortSignal; device: string;
 }) {
   const applications = useFrameApplications(context, device, screenInstanceId, source);
   const captureId = useRef(0);

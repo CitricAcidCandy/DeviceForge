@@ -146,7 +146,7 @@ async fn execute(
     let result = tokio::select! {
         biased;
         _ = cancel.cancelled() => Err("投屏已取消".into()),
-        _ = time::sleep_until(context.deadline().into()) => Err("投屏超时".into()),
+        _ = time::sleep_until(context.deadline().into()), if !context.open_ended() => Err("投屏超时".into()),
         result = forward_touch(input, bridge.child.stdin.as_mut(), touch, keys) =>
             result.map(|_| json!({"stopped":true}).into()),
         error = keyboard::serve(receiver, &context, &bridge.hdc, &bridge.serial, &output) => Err(error),

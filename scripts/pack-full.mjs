@@ -96,6 +96,8 @@ export async function packFull(
     );
     Object.assign(process.env, overrides);
     try {
+      if (dependencies.buildOfficialReleases !== undefined)
+        throw new Error('禁止使用旧版插件构建入口，必须验证完整官方发行回执');
       const assertBaseline = async (report) => {
         if (!report.source_baseline)
           throw new Error('官方发行缺少 source_baseline，不能复用未冻结组件');
@@ -127,14 +129,10 @@ export async function packFull(
         if (dependencies.releaseReport !== undefined) return dependencies.releaseReport;
         const builder =
           dependencies.buildOfficialPluginReleases ??
-          dependencies.buildOfficialReleases ??
           (await import('./plugin-releases/build-official-plugin-releases.mjs'))
             .buildOfficialPluginReleases;
         return builder({
           root,
-          ...(dependencies.buildOfficialReleases && !dependencies.buildOfficialPluginReleases
-            ? { destination: join(directory, 'official-releases') }
-            : {}),
           inventory,
           runtimeDirectory: join(packageRoot, 'runtime'),
           redistributionRequired: true,
@@ -143,14 +141,9 @@ export async function packFull(
       });
       if (releases?.complete !== true || releases.platform !== 'win32-x64')
         throw new Error('官方插件发布尚未全部完成或平台不符');
-      const strictReport =
-        dependencies.releaseReport !== undefined || !dependencies.buildOfficialReleases;
-      const assertCurrentBaseline = async () => {
-        if (!strictReport) return;
-        await assertBaseline(releases);
-      };
+      const assertCurrentBaseline = () => assertBaseline(releases);
       await assertCurrentBaseline();
-      if (strictReport) await verifyOfficialReleaseReport(root, releases);
+      await verifyOfficialReleaseReport(root, releases);
       const bundled = await withPackageProgress('4/5 校验并组装随附插件', () =>
         assembleBundledPlugins({
           runtime: join(packageRoot, 'runtime'),
@@ -201,7 +194,8 @@ export async function packFull(
         excluded_plugins: exclude,
         tool_inventory_supplied: inventory !== undefined,
         offline_ready: false,
-        ...(releases.source_revision ? { source_revision: releases.source_revision } : {}),
+        source_revision: releases.source_revision,
+        source_digest: releases.source_baseline.digest,
       };
       await writeFile(join(directory, 'full-package-report.json'), jsonBytes(report), {
         flag: 'wx',

@@ -100,7 +100,7 @@
       "title": "将 AAB 构建为签名 APKS",
       "execution": {
         "api_version": 1,
-        "total_timeout_ms": 120000
+        "total_timeout_ms": 3600000
       },
       "input_schema": {
         "type": "object",

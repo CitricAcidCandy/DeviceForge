@@ -217,7 +217,7 @@ impl Engine {
             return Err("invalid_id");
         }
         match action {
-            "publisher_status" | "publisher_create" | "publisher_grants" => {
+            "publisher_status" | "publisher_create" | "publisher_grants" | "publisher_workstation" => {
                 return self.publisher_command(action, &input).await.map(|v| Json(v).into_response());
             }
             "cancel" => {

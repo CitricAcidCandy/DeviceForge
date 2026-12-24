@@ -26,6 +26,7 @@ const browser = new JSDOM('<!doctype html><html><body></body></html>', {
   url: 'http://localhost/', pretendToBeVisual: true,
 });
 const globals: Readonly<Record<string, unknown>> = {
+  NodeFilter: browser.window.NodeFilter,
   ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
   PointerEvent: browser.window.PointerEvent,
   window: browser.window, document: browser.window.document, navigator: browser.window.navigator,
@@ -218,7 +219,7 @@ async function fixture(appsMount?: WorkspaceMount, inputAvailable = false, packa
     await act(async () => { surfaces.dispose(); });
     browser.window.document.body.replaceChildren();
   }
-  return { actions, androidOwner, stopAndroid, activateAndroid, services, requests, initialRequests: [...requests], registry, consumer, context, open, mounted, cleanup,
+  return { actions, pointOwner, androidOwner, stopAndroid, activateAndroid, services, requests, initialRequests: [...requests], registry, consumer, context, open, mounted, cleanup,
     async deviceContext(ui: UiAccess) {
       await releasePoint();
       services.runtime.webPlugins.register({ id: DEVICES_PLUGIN_ID, trusted: true, plugin: {
@@ -847,7 +848,9 @@ test('应用抽屉缓存、搜索、悬浮工具、危险操作确认、日志�
     assert.equal(element.querySelector('[aria-label="搜索应用"]'), null);
     const toggle = button('启动应用时自动采样');
     assert.equal(toggle.getAttribute('aria-checked'), 'false');
-    const [interval, duration] = Array.from(element.querySelectorAll<HTMLSelectElement>('[aria-label="设备应用"] select'));
+    const settings = Array.from(element.querySelectorAll<HTMLSelectElement>('[aria-label="设备应用"] select'));
+    const interval = settings.find(field => field.closest('label')?.textContent?.includes('采样间隔'));
+    const duration = settings.find(field => field.closest('label')?.textContent?.includes('最长时长'));
     assert.equal(interval?.value, '1');
     assert.equal(duration?.value, '30');
     assert.ok(duration);
@@ -1136,6 +1139,95 @@ test('工作台样片、竖屏、横屏和结束投屏复用机框与画布', as
   }
 });
 
+test('设备原生复制不要求键盘直连；写入被拒时兼容复制，重新开启不同步旧内容', async t => {
+  const { useMediaClipboard } = await import('../plugins/device-views/src/pages/devices/screen/use-media-clipboard.ts');
+  const { document, navigator } = browser.window;
+  const target = document.createElement('div');
+  document.body.append(target);
+  const root = createRoot(target);
+  const copied: string[] = [];
+  const replace = (object: object, name: string, value: unknown) => {
+    const original = Object.getOwnPropertyDescriptor(object, name);
+    Object.defineProperty(object, name, { configurable: true, value });
+    t.after(() => {
+      if (original) Object.defineProperty(object, name, original);
+      else Reflect.deleteProperty(object, name);
+    });
+  };
+  replace(document, 'hasFocus', () => true);
+  replace(navigator, 'clipboard', { writeText: async () => { throw new Error('denied'); } });
+  replace(document, 'execCommand', (action: string) => {
+    const field = document.activeElement;
+    if (action !== 'copy' || !(field instanceof browser.window.HTMLTextAreaElement)) return false;
+    copied.push(field.value.slice(field.selectionStart, field.selectionEnd));
+    return true;
+  });
+  type Snapshot = Parameters<typeof useMediaClipboard>[0]['clipboard'];
+  function Fixture({ enabled, clipboard }: { enabled: boolean; clipboard: Snapshot }) {
+    const { message } = useMediaClipboard({ active: true, ready: true, enabled, identity: 'session',
+      ownershipRevision: 7, focused: () => false, enqueue() {}, clipboard });
+    return createElement('span', null, message);
+  }
+  const render = (enabled: boolean, clipboard: Snapshot) =>
+    act(async () => root.render(createElement(Fixture, { enabled, clipboard })));
+  try {
+    await render(true, null);
+    await render(true, { sequence: 1, text: '设备复制🙂', controlRevision: 7 });
+    assert.match(target.textContent, /已同步/);
+    const ignored = { sequence: 2, text: '已关闭', controlRevision: 7 };
+    await render(false, ignored);
+    await render(true, ignored);
+    assert.deepEqual(copied, ['设备复制🙂']);
+    assert.equal(document.querySelector('textarea'), null);
+  } finally {
+    await act(async () => root.unmount());
+    target.remove();
+  }
+});
+
+test('底栏自定义可交换位置、保存插件快捷操作，插件退出不重建画面', async () => {
+  const f = await fixture();
+  const storage = browser.window.localStorage;
+  const key = 'deviceforge.studio.dock.v1';
+  const calls: unknown[] = [];
+  try {
+    const entry = f.pointOwner.contribute({
+      id: 'deviceforge_devices.quick-test', point: { id: 'deviceforge_device_views.dock-actions', version: '1' },
+      data: { title: '快捷测试', icon: 'zap' }, payload: (input: { reference: unknown }) => calls.push(input.reference),
+    });
+    const { element } = await f.open('screen', screenWorkbenchTarget(first));
+    const canvas = element.querySelector('canvas');
+    const more = element.querySelector<HTMLButtonElement>('[aria-label="更多工具"]')!;
+    await act(async () => { more.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    const click = async (selector: string, title: string) => {
+      const button = [...browser.window.document.querySelectorAll<HTMLElement>(selector)].find(b => b.textContent?.startsWith(title));
+      assert.ok(button, title);
+      await act(async () => button.click());
+    };
+    await click('.dock-menu [role="menuitem"]', '自定义快捷键');
+    await click('.dock-options button', '音量加');
+    await click('.dock-preview button', '音量减');
+    await click('.dock-categories button', '插件');
+    await click('.dock-options button', '快捷测试');
+    const slots = browser.window.document.querySelectorAll<HTMLButtonElement>('.dock-preview button');
+    await act(async () => {
+      slots[1]!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }));
+    });
+    assert.equal(slots[2]!.getAttribute('aria-pressed'), 'true');
+    assert.equal(slots[2]!.textContent, '快捷测试');
+    await click('.dock-footer button', '完成');
+    assert.deepEqual(JSON.parse(storage.getItem(key)!).slice(0, 3), ['音量加', '静音', 'plugin:deviceforge_devices.quick-test']);
+    await click('[data-studio-dock] button[aria-label="快捷测试"]', '');
+    assert.deepEqual(calls, [first]);
+    await act(async () => { await entry.dispose(); });
+    assert.equal(element.querySelector('[aria-label="快捷测试"]'), null);
+    assert.equal(element.querySelector('canvas'), canvas);
+  } finally {
+    storage.removeItem(key);
+    await f.cleanup();
+  }
+});
+
 test('适应窗口胶囊旁替换为投屏参数按钮，打开浮层不重建画面或调用投屏服务', async () => {
   const storage = browser.window.localStorage;
   const key = 'deviceforge.studio.backdrop';
@@ -1148,7 +1240,7 @@ test('适应窗口胶囊旁替换为投屏参数按钮，打开浮层不重建�
     const toggle = screen.element.querySelector<HTMLButtonElement>('[aria-label="投屏参数"]');
     assert.ok(canvas && toggle);
     const dock = screen.element.querySelector('[aria-label="画布操作"]');
-    assert.ok(dock && dock.classList.contains('bg-white'));
+    assert.ok(dock && dock.classList.contains('bg-card'), '底栏应跟随主题卡片底色');
     const navigation = dock.querySelector('[aria-label="设备导航"]');
     assert.equal(navigation, dock.children[1]);
     assert.deepEqual([...navigation!.querySelectorAll('button')].map((button) => button.ariaLabel), ['返回', '主屏', '最近任务']);
@@ -1182,7 +1274,7 @@ test('适应窗口胶囊旁替换为投屏参数按钮，打开浮层不重建�
     assert.ok(blocked?.disabled);
     assert.match(screen.element.querySelector('[aria-label="设备画面操作"] [role="status"]')?.textContent ?? '', /投屏服务不可用/);
     assert.ok(screen.element.querySelector('.bg-studio-stage'));
-    assert.ok(dock.classList.contains('bg-white'));
+    assert.ok(dock.classList.contains('bg-card'), '关闭浮层后底栏应保留主题底色');
     assert.equal(dock.children[1], navigation);
     assert.ok(screen.element.querySelector('[role="dialog"][aria-label="投屏参数面板"]'));
     assert.equal(screen.element.querySelector('[aria-label="投屏快捷控制"]'), null);

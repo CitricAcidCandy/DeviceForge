@@ -70,7 +70,7 @@ test('设备 API 1/2 缺省或 null 预算保持未声明，SDK 不补默认值�
 });
 
 test('API 2 的预算上下界透明进入公开目录，invoke 只发送原动作与业务输入', async () => {
-  for (const timeout of [1, 120000]) {
+  for (const timeout of [1, 120000, 3600000]) {
     let actions = 0;
     const runtime = createFrontendRuntime({
       baseUrl: 'http://localhost:7031',
@@ -178,7 +178,7 @@ test('声明校验拒绝未知版本、API 1 非空预算和 API 2 非整数/非
     declaration(4),
     declaration(1, 1),
     declaration(1, 30000),
-    ...[0, -1, 120001, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER, '30000', true, [], {}].map(
+    ...[0, -1, 3600001, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER, '30000', true, [], {}].map(
       (timeout) => declaration(2, timeout),
     ),
   ];
@@ -192,7 +192,7 @@ test('非法声明响应不能进入提供者或观测目录，协议错误保�
   for (const source of [
     declaration(1, 120000),
     declaration(2, 0),
-    declaration(2, 120001),
+    declaration(2, 3600001),
     declaration(2, '30000'),
   ]) {
     const client = createApiClient({
