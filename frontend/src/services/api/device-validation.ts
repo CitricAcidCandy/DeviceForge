@@ -21,7 +21,7 @@ function isCapability(value: unknown, apiVersion: 1 | 2 | 3): value is Capabilit
     (value.access === 'read' || value.access === 'write') &&
     (timeout === undefined ||
       timeout === null ||
-      ((apiVersion === 2 || apiVersion === 3) && positive(timeout) && timeout <= 120000))
+      ((apiVersion === 2 || apiVersion === 3) && positive(timeout) && timeout <= 3600000))
   );
 }
 export function isDeviceProvider(value: unknown): value is DeviceProviderDto {

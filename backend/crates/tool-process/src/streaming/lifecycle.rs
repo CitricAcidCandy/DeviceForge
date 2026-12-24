@@ -47,7 +47,7 @@ pub(super) async fn run(
     let result = tokio::select! {
         biased;
         _ = cancel.cancelled() => Err(Error::Cancelled),
-        _ = time::sleep_until(options.execution.deadline) => Err(Error::Timeout),
+        _ = time::sleep_until(options.execution.deadline), if !options.until_cancelled => Err(Error::Timeout),
         result = work => result,
     };
     revoked.cancel();

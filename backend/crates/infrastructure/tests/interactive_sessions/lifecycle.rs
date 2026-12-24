@@ -260,3 +260,48 @@ async fn dropping_receive_handle_requests_cancel_but_supervisor_and_lease_wait_f
     .await;
     assert!(!fixture.plugin.has_unresolved_resources());
 }
+
+#[tokio::test(start_paused = true)]
+async fn android_compatibility_survives_one_hour() {
+    verify_mirror("mirroring", "open").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn android_webrtc_survives_one_hour() {
+    verify_mirror("mirroring", "open_webrtc").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn harmony_mirror_survives_one_hour() {
+    verify_mirror("harmony-device", "mirror").await;
+}
+
+async fn verify_mirror(plugin: &str, operation: &str) {
+    let fixture = Fixture::for_session(plugin, operation, false);
+    let mut running = fixture.launch(
+        "long-mirror",
+        json!({"mode":"echo"}),
+        Instant::now() + Duration::from_secs(3600),
+        CancellationToken::new(),
+    );
+    let pid = fixture.ready(&mut running).await;
+    assert_eq!(fixture.event("open").await["frame"]["operation"], operation);
+    assert_eq!(fixture.event("start").await["mirror"], true);
+    advance(Duration::from_secs(7200)).await;
+    let input = running.handle().input();
+    observe(input.send(&[42]), "跨时限输入").await.unwrap();
+    for _ in 0..2 {
+        assert_eq!(
+            observe(running.handle().recv(), "跨时限回声")
+                .await
+                .unwrap()
+                .bytes,
+            [42]
+        );
+    }
+    input.cancel();
+    let exit = running.wait().await;
+    assert_eq!(exit.cleanup, SessionCleanup::Complete);
+    assert!(matches!(exit.failure.as_deref(), Some(Error::Cancelled)));
+    fixture.assert_exited(pid).await;
+}

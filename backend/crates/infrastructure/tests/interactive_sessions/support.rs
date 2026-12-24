@@ -44,6 +44,7 @@ fn node() -> PathBuf {
 }
 
 pub struct Fixture {
+    operation: String,
     directory: Option<tempfile::TempDir>,
     pub plugin: Arc<ProcessPlugin>,
 }
@@ -53,6 +54,10 @@ impl Fixture {
     }
 
     pub fn with_client_context(client_context: bool) -> Self {
+        Self::for_session("independent-session", "terminal", client_context)
+    }
+
+    pub fn for_session(plugin: &str, name: &str, client_context: bool) -> Self {
         let directory = tempfile::Builder::new()
             .prefix("interactive-process-")
             .tempdir()
@@ -64,12 +69,15 @@ impl Fixture {
                 {"name":"terminal","title":"独立会话","input_schema":{"type":"object"}}
             ]}
         });
+        manifest["id"] = json!(plugin);
+        manifest["sessions"]["operations"][0]["name"] = json!(name);
         if client_context {
             manifest["sessions"]["client_context"] = json!(true);
         }
         let manifest: Manifest = serde_json::from_value(manifest).expect("公开会话-only清单");
         Self {
             directory: Some(directory),
+            operation: format!("plugin.{plugin}.{name}"),
             plugin: Arc::new(ProcessPlugin::new(manifest).expect("公开会话提供者")),
         }
     }
@@ -94,6 +102,7 @@ impl Fixture {
         })).unwrap();
         Self {
             directory: Some(directory),
+            operation: "plugin.independent-session.terminal".into(),
             plugin: Arc::new(ProcessPlugin::with_artifacts(manifest, store).unwrap()),
         }
     }
@@ -184,7 +193,7 @@ impl Fixture {
             .open(
                 SessionRequest {
                     session_id: id.into(),
-                    operation: "plugin.independent-session.terminal".into(),
+                    operation: self.operation.clone(),
                     input,
                     client,
                     deadline: deadline.into_std(),

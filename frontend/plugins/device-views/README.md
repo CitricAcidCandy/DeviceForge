@@ -4,6 +4,26 @@
 
 从 0.1.2 起，本地视图按设备提供者、代次和设备标识匹配 `deviceforge_devices.screen-sources@1`。鸿蒙等来源共用画框、缩放、截图列表、导航和控制栏。[Android 适配器](../screen-android/) 通过同一扩展点提供交互式会话，负责传输、录制、输入与应用安装。来源缺失、冲突或撤回时停止显示旧画面，不会自动选择其他平台。分享链接从独立的直播来源扩展点选择播放器。工作台至少需更新至 0.1.5，旧版会在挂载投屏插件之前接管画布。
 
+## 投屏底栏快捷操作
+
+在「更多工具 → 自定义快捷键」选左右各三个位置，点击动作替换；选中已固定的动作会交换位置。可留空或恢复默认。布局保存在当前浏览器，空间不足时动作自动收进更多菜单。应用入口、中间导航和更多入口固定。
+
+插件通过 `deviceforge_device_views.dock-actions@1` 追加动作，默认进入「更多工具 → 插件」，可由用户固定到底栏。示例（在插件激活时注册，贡献 ID 必须使用自身插件 ID 前缀）：
+
+```ts
+const item = context.extensions?.points?.contribute({
+  id: 'my_plugin.inspect',
+  point: { id: 'deviceforge_device_views.dock-actions', version: '1' },
+  mode: 'append', order: 10,
+  data: { title: '设备检查', icon: 'chart' },
+  payload: ({ reference, screenInstanceId, signal }) =>
+    inspectDevice(reference, screenInstanceId, signal),
+});
+// 主动撤回时：await item?.dispose();
+```
+
+只在本地投屏工作台调用。执行前重新核对设备和贡献代次，插件自行校验操作权限并响应取消信号。标题最长 40 字符；图标可选 `terminal`、`chart`、`play`、`zap`、`folder`、`camera`、`settings`，其余使用拼图图标。
+
 ## 平台接入与 MCP 验收
 
 | 平台 | 浏览器适配器 | 设备与媒体后端 | 画面来源 |

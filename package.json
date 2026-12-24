@@ -1,6 +1,6 @@
 {
   "name": "@deviceforge/cli",
-  "version": "0.1.22",
+  "version": "0.1.25",
   "description": "DeviceForge 设备工坊的前后端启动与服务器插件安装入口",
   "type": "module",
   "license": "MIT",

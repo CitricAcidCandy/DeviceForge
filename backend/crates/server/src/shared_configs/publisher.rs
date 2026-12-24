@@ -112,6 +112,59 @@ async fn manage(source: &str, input: &Value) -> Result<Value> {
     Ok(json!({"grants":list.grants}))
 }
 
+fn workstation_token(directory: &Path, source: &str) -> Result<String> {
+    vault::load(&directory.join("lan"), source, "workstation").map(|v| format!("df-lan-{v}"))
+}
+
+async fn workstation(directory: std::path::PathBuf, source: String, op: &str) -> Result<Value> {
+    if !matches!(op, "status" | "enable" | "disable") {
+        return Err("invalid_request");
+    }
+    let enable = op == "enable";
+    let token = tokio::task::spawn_blocking({
+        let source = source.clone();
+        move || {
+            if enable {
+                vault::create(&directory.join("lan"), &source, "workstation")?;
+            }
+            workstation_token(&directory, &source)
+        }
+    })
+    .await
+    .map_err(|_| "storage_error")?;
+    let token = match token {
+        Ok(value) => value,
+        Err("credential_missing") if op == "status" => format!(
+            "df-lan-{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        ),
+        Err(code) => return Err(code),
+    };
+    let response = client()?
+        .post(format!("{source}/api/v1/shared-config-workstation"))
+        .bearer_auth(token)
+        .header("Content-Type", "application/json")
+        .body(json!({"action":op}).to_string())
+        .send()
+        .await
+        .map_err(market::network)?;
+    if response.status().as_u16() == 404 && op == "status" {
+        return Ok(json!({"lan":false,"enabled":false}));
+    }
+    if !response.status().is_success() {
+        return Err("market_http_error");
+    }
+    let data: Value = serde_json::from_slice(&market::bounded(response, 4096).await?)
+        .map_err(|_| "invalid_metadata")?;
+    let lan = data["lan"].as_bool().ok_or("invalid_metadata")?;
+    let enabled = data["enabled"].as_bool().ok_or("invalid_metadata")?;
+    if op != "status" && (!lan || enabled != enable) {
+        return Err("grant_denied");
+    }
+    Ok(json!({"lan":lan,"enabled":enabled}))
+}
+
 impl Engine {
     async fn publisher_sources(&self) -> Result<Vec<String>> {
         if !local_host() {
@@ -142,6 +195,9 @@ impl Engine {
         let source = field(input, "source")?.to_owned();
         if !sources.contains(&source) {
             return Err("invalid_source");
+        }
+        if action == "publisher_workstation" {
+            return workstation(directory, source, field(input, "operation")?).await;
         }
         if action == "publisher_grants" {
             return manage(&source, input).await;
@@ -235,7 +291,10 @@ impl Engine {
         let token = tokio::task::spawn_blocking({
             let source = source.to_owned();
             let plugin = plugin.to_owned();
-            move || vault::load(&directory, &source, &plugin)
+            move || match vault::load(&directory, &source, &plugin) {
+                Err("credential_missing") => workstation_token(&directory, &source),
+                other => other,
+            }
         })
         .await
         .map_err(|_| "storage_error")?
@@ -246,9 +305,18 @@ impl Engine {
                 code
             }
         })?;
-        let response = self
-            .publish(source, id, &input, &token, Some(plugin))
-            .await?;
+        let response = match self.publish(source, id, &input, &token, Some(plugin)).await {
+            Err("publisher_denied") if !token.starts_with("df-lan-") => {
+                let directory = self.store.0.join("publishing");
+                let url = source.to_owned();
+                let lan = tokio::task::spawn_blocking(move || workstation_token(&directory, &url))
+                    .await
+                    .map_err(|_| "storage_error")?
+                    .map_err(|_| "publisher_denied")?;
+                self.publish(source, id, &input, &lan, Some(plugin)).await?
+            }
+            result => result?,
+        };
         let bytes = axum::body::to_bytes(response.into_body(), 4096)
             .await
             .map_err(|_| "invalid_metadata")?;
@@ -332,6 +400,14 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires a locally built resource-server in DEVICEFORGE_TEST_SERVER"]
     async fn workstation_roundtrip() {
+        roundtrip(false).await
+    }
+    #[tokio::test]
+    #[ignore = "requires DEVICEFORGE_TEST_SERVER"]
+    async fn lan_roundtrip() {
+        roundtrip(true).await
+    }
+    async fn roundtrip(lan: bool) {
         let tmp = tempfile::tempdir().unwrap();
         let bind = std::env::var("DEVICEFORGE_TEST_LAN_IP")
             .unwrap_or_else(|_| "127.0.0.1".into())
@@ -346,11 +422,15 @@ mod tests {
         let manager = uuid::Uuid::new_v4().simple().to_string();
         let mut server =
             tokio::process::Command::new(std::env::var_os("DEVICEFORGE_TEST_SERVER").unwrap())
+                .args(["--publish-auth", if lan { "lan" } else { "strict" }])
                 .args(["--bind", &addr.to_string(), "--data-dir"])
                 .arg(tmp.path().join("market"))
                 .env_remove("DEVICEFORGE_SHARED_CONFIG_ADMIN_TOKEN")
                 .env_remove("DEVICEFORGE_SHARED_CONFIG_PUBLISH_TOKEN")
-                .env("DEVICEFORGE_SHARED_CONFIG_GRANT_TOKEN", &manager)
+                .env(
+                    "DEVICEFORGE_SHARED_CONFIG_GRANT_TOKEN",
+                    if lan { "" } else { manager.as_str() },
+                )
                 .kill_on_drop(true)
                 .spawn()
                 .unwrap();
@@ -363,6 +443,62 @@ mod tests {
         let open =
             || Engine::open(tmp.path(), vec![source.clone()], CancellationToken::new()).unwrap();
         let e = open();
+        let access = |op: &str| json!({"source":source,"operation":op});
+        let action = "publisher_workstation";
+        assert_eq!(
+            e.publisher_command(action, &access("status"))
+                .await
+                .unwrap(),
+            json!({"lan":lan,"enabled":false})
+        );
+        if lan {
+            let enabled = e
+                .publisher_command(action, &access("enable"))
+                .await
+                .unwrap();
+            assert_eq!(enabled, json!({"lan":true,"enabled":true}));
+            let e = open();
+            assert_eq!(
+                e.publisher_command(action, &access("status"))
+                    .await
+                    .unwrap(),
+                enabled
+            );
+            let mut doc = json!({"plugin_id":"demo_alpha","id":"demo_lan","version":"1.0.0","name":"Colors","schema_version":1,"schema":{"type":"object"},"content":{"color":"blue"}});
+            let first = e.publish_mcp(PUBLISH, doc.clone()).await.unwrap();
+            assert_eq!(first["verified"], true);
+            doc["version"] = json!("1.0.1");
+            doc["content"]["color"] = json!("red");
+            doc["expected_revision"] = first["revision"].clone();
+            doc["plugin_id"] = json!("demo_beta");
+            assert_eq!(
+                e.publish_mcp(PUBLISH, doc.clone()).await.unwrap_err(),
+                "publisher_denied"
+            );
+            doc["plugin_id"] = json!("demo_alpha");
+            let second = e.publish_mcp(PUBLISH, doc.clone()).await.unwrap();
+            assert_eq!(second["verified"], true);
+            assert_eq!(
+                e.publisher_command(action, &access("disable"))
+                    .await
+                    .unwrap()["enabled"],
+                false
+            );
+            doc["version"] = json!("1.0.2");
+            doc["content"]["color"] = json!("green");
+            doc["expected_revision"] = second["revision"].clone();
+            assert_eq!(
+                e.publish_mcp(PUBLISH, doc).await.unwrap_err(),
+                "publisher_denied"
+            );
+            server.kill().await.unwrap();
+            return;
+        }
+        assert!(
+            e.publisher_command(action, &access("enable"))
+                .await
+                .is_err()
+        );
         let plugin = "demo_publisher";
         let id = "demo_colors";
         assert_eq!(

@@ -240,8 +240,58 @@ async fn json_body(headers: &HeaderMap, body: Body) -> Result<bytes::Bytes, ApiE
     Ok(bytes)
 }
 
+#[derive(Clone)]
+pub struct LanPublishing;
+type Peer = axum::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>;
+fn trusted_lan(
+    enabled: Option<axum::Extension<LanPublishing>>,
+    peer: Option<Peer>,
+    headers: &HeaderMap,
+) -> bool {
+    enabled.is_some()
+        && peer.is_some_and(|peer| {
+            let ip = peer.0.0.ip().to_canonical();
+            ip.is_loopback() || matches!(ip, std::net::IpAddr::V4(ip) if ip.is_private())
+        })
+        && !["origin", "forwarded", "x-forwarded-for", "x-real-ip"]
+            .iter()
+            .any(|key| headers.contains_key(*key))
+}
+
+pub(crate) async fn workstation(
+    State(state): State<AppState>,
+    enabled: Option<axum::Extension<LanPublishing>>,
+    peer: Option<Peer>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Json<Value>, ApiError> {
+    if !trusted_lan(enabled, peer, &headers) {
+        return Ok(Json(json!({"lan":false,"enabled":false})));
+    }
+    let token = bearer(&headers)?;
+    if !token
+        .strip_prefix("df-lan-")
+        .is_some_and(|s| s.len() == 64 && s.bytes().all(|ch| ch.is_ascii_hexdigit()))
+        || state.publishers.role(token).is_some()
+    {
+        return Err(ApiError::Unauthorized);
+    }
+    let input: Value =
+        serde_json::from_slice(&json_body(&headers, body).await?).map_err(|_| invalid())?;
+    let action = match input["action"].as_str() {
+        Some(a @ ("status" | "enable" | "disable")) => a.to_owned(),
+        _ => return Err(invalid()),
+    };
+    let fp = format!("{:x}", Sha256::digest(token));
+    let active =
+        tokio::task::spawn_blocking(move || state.store.workstation(&action, &fp)).await??;
+    Ok(Json(json!({"lan":true,"enabled":active})))
+}
+
 pub(crate) async fn publish(
     State(state): State<AppState>,
+    enabled: Option<axum::Extension<LanPublishing>>,
+    peer: Option<Peer>,
     Path(id): Path<String>,
     headers: HeaderMap,
     body: Body,
@@ -271,6 +321,7 @@ pub(crate) async fn publish(
             (
                 "publisher",
                 Some(Scope {
+                    lan: token.starts_with("df-lan-") && trusted_lan(enabled, peer, &headers),
                     fingerprint: format!("{:x}", Sha256::digest(token)),
                     plugin_id: plugin_id.to_owned(),
                 }),
@@ -384,6 +435,9 @@ impl Publication {
             visibility,
         };
         if let Some(scope) = scope {
+            if scope.lan {
+                entry.details["lan"] = json!(true);
+            }
             entry.details["plugin_id"] = json!(scope.plugin_id);
             entry.details["publisher"] = json!(scope.plugin_id);
         }

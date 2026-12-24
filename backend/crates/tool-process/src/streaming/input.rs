@@ -37,6 +37,7 @@ pub struct StreamingInput {
     state: Arc<Mutex<State>>,
     revoked: CancellationToken,
     cancel: CancellationToken,
+    until_cancelled: bool,
     deadline: time::Instant,
     chunk_size: usize,
     input_limit: u64,
@@ -56,6 +57,7 @@ pub(crate) fn channel(
         revoked: CancellationToken::new(),
         cancel,
         deadline: options.execution.deadline,
+        until_cancelled: options.until_cancelled,
         chunk_size: options.chunk_size,
         input_limit: options.input_limit,
     };
@@ -83,7 +85,7 @@ impl StreamingInput {
     fn unavailable(&self) -> bool {
         self.revoked.is_cancelled()
             || self.cancel.is_cancelled()
-            || time::Instant::now() >= self.deadline
+            || (!self.until_cancelled && time::Instant::now() >= self.deadline)
     }
 
     async fn admit(&self, bytes: Option<&[u8]>) -> std::result::Result<(), InputError> {
@@ -91,7 +93,7 @@ impl StreamingInput {
             biased;
             _ = self.revoked.cancelled() => return Err(InputError::Closed),
             _ = self.cancel.cancelled() => return Err(InputError::Closed),
-            _ = time::sleep_until(self.deadline) => return Err(InputError::Closed),
+            _ = time::sleep_until(self.deadline), if !self.until_cancelled => return Err(InputError::Closed),
             state = self.state.lock() => state,
         };
         if state.closed || self.unavailable() {
@@ -115,7 +117,7 @@ impl StreamingInput {
             biased;
             _ = self.revoked.cancelled() => return Err(InputError::Closed),
             _ = self.cancel.cancelled() => return Err(InputError::Closed),
-            _ = time::sleep_until(self.deadline) => return Err(InputError::Closed),
+            _ = time::sleep_until(self.deadline), if !self.until_cancelled => return Err(InputError::Closed),
             permit = sender.reserve() => permit.map_err(|_| InputError::Closed)?,
         };
         if self.unavailable() {

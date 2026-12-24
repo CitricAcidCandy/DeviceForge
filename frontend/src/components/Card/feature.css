@@ -1,0 +1,103 @@
+/* 形状只绘在背景层，保持焦点框、长文本和点击区域完整。 */
+.studio-feature-card {
+  --face: var(--card);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+  min-height: 180px;
+  padding: 20px 24px;
+  text-align: left;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+  border-radius: calc(var(--studio-control-radius) + 10px);
+  corner-shape: superellipse(1.3);
+}
+.studio-feature-card::before, .studio-feature-card::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.studio-feature-card::before {
+  inset: 0;
+  border-radius: inherit;
+  corner-shape: inherit;
+  background: var(--face);
+}
+.studio-feature-card .feature-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: auto;
+  padding-bottom: 16px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.studio-feature-card .feature-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--studio-control-ink);
+  color: var(--studio-control-on-ink);
+}
+.studio-feature-card .feature-icon svg { width: 18px; height: 18px; }
+.studio-feature-card .feature-arrow { flex: none; margin-left: auto; }
+.studio-feature-card .feature-label { font-size: 20px; font-weight: 650; line-height: 1.3; }
+.studio-feature-card .feature-detail { font-size: 13px; opacity: .75; }
+
+.studio-feature-card[data-shape="folder"] { padding-top: 32px; }
+.studio-feature-card[data-shape="folder"]::before { top: 18px; border-top-left-radius: 0; }
+.studio-feature-card[data-shape="folder"]::after {
+  inset: 0 auto auto 0;
+  width: 46%;
+  height: 36px;
+  border-radius: 24px 36px 0 0;
+  corner-shape: superellipse(1.25);
+  background: var(--face);
+}
+
+.studio-feature-card[data-shape="ticket"]::before {
+  mask: radial-gradient(circle at left 74px, transparent 9px, black 10px) left / 51% 100% no-repeat,
+        radial-gradient(circle at right 74px, transparent 9px, black 10px) right / 51% 100% no-repeat;
+}
+.studio-feature-card[data-shape="ticket"]::after {
+  inset: 73px 20px auto;
+  border-top: 2px dashed color-mix(in srgb, currentColor 15%, transparent);
+}
+.studio-feature-card[data-shape="ticket"] .feature-heading { padding-bottom: 34px; }
+.studio-feature-card[data-shape="ticket"] .feature-heading > span:nth-child(2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.studio-feature-card[data-shape="ticket"] .feature-icon { background: var(--accent); color: var(--foreground); }
+
+.studio-feature-card[data-shape="orbit"] {
+  --face: var(--studio-control-ink);
+  color: var(--studio-control-on-ink);
+  overflow: hidden;
+  border-radius: 36px 36px 82px 36px;
+  padding-right: 38px;
+}
+.studio-feature-card[data-shape="orbit"]::after {
+  width: 60%;
+  aspect-ratio: 1;
+  top: 44%;
+  right: -23%;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, currentColor 19%, transparent);
+  box-shadow: 0 0 0 13px var(--face), 0 0 0 14px color-mix(in srgb, currentColor 13%, transparent), 0 0 0 27px var(--face), 0 0 0 28px color-mix(in srgb, currentColor 10%, transparent);
+}
+.studio-feature-card[data-shape="orbit"] .feature-icon { background: var(--studio-control-accent); color: var(--studio-control-on-accent); }
+.studio-feature-card[data-shape="orbit"] .feature-label { font-size: 28px; font-variant-numeric: tabular-nums; }
+button.studio-feature-card { cursor: pointer; outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  button.studio-feature-card, .studio-feature-card .feature-arrow { transition: transform var(--studio-control-duration) ease-out; }
+  button.studio-feature-card:hover { transform: translateY(-3px); }
+  button.studio-feature-card:hover .feature-arrow { transform: translate(2px, -2px); }
+  button.studio-feature-card:active { transform: scale(.985); }
+}

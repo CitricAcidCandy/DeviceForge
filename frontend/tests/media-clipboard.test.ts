@@ -1,21 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { MirroringControl } from '../src/features/mirroring-streaming/index.ts';
-import { createMediaClipboardControl } from '../src/pages/devices/screen/media-clipboard.ts';
-import type { MediaClipboardState } from '../src/pages/devices/screen/media-clipboard.ts';
+import { createMediaClipboardControl } from '../plugins/device-views/src/pages/devices/screen/media-clipboard.ts';
+import type { MediaClipboardState } from '../plugins/device-views/src/pages/devices/screen/media-clipboard.ts';
 import { deferred } from './fixtures.ts';
 
-function fixture(write?: (text: string) => Promise<void>) {
+function fixture(write?: (text: string) => Promise<void>, fallback?: (text: string) => void) {
   const sent: MirroringControl[][] = [];
   const writes: string[] = [];
   const states: MediaClipboardState[] = [];
   let active = true;
+  let enabled = true;
   let focused = true;
+  let foreground = true;
   let identity = 'device:session:1';
   let ownershipRevision: number | null = null;
   const control = createMediaClipboardControl({
     active: () => active,
+    enabled: () => enabled,
     focused: () => focused,
+    foreground: () => foreground,
+    ...(fallback ? { fallback } : {}),
     identity: () => identity,
     ownershipRevision: () => ownershipRevision,
     enqueue: (values) => { sent.push([...values]); },
@@ -28,7 +33,9 @@ function fixture(write?: (text: string) => Promise<void>) {
   return {
     control, sent, writes, states,
     setActive: (value: boolean) => { active = value; },
+    setEnabled: (value: boolean) => { enabled = value; },
     setFocused: (value: boolean) => { focused = value; },
+    setForeground: (value: boolean) => { foreground = value; },
     setIdentity: (value: string) => { identity = value; },
     setOwnershipRevision: (value: number | null) => { ownershipRevision = value; },
     state: () => states.at(-1),
@@ -36,6 +43,35 @@ function fixture(write?: (text: string) => Promise<void>) {
 }
 
 const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+test('原生复制写入失败时兼容复制，后台或失权后不重试、不回放', async () => {
+  const copied: string[] = [];
+  const setup = fixture(async (value) => {
+    if (value === '失焦') setup.setForeground(false);
+    if (value === '失权') setup.control.reset();
+    if (value === '关闭') setup.setEnabled(false);
+    throw new Error('denied');
+  }, value => copied.push(value));
+  setup.setOwnershipRevision(5);
+  setup.control.receive('模拟文本🙂', 5);
+  await settled();
+  assert.match(setup.state()?.message ?? '', /已同步/);
+  setup.control.receive('失焦', 5);
+  await settled();
+  setup.control.receive('后台', 5);
+  setup.setForeground(true);
+  await settled();
+  setup.control.receive('失权', 5);
+  await settled();
+  setup.control.receive('关闭', 5);
+  await settled();
+  setup.control.receive('已禁用', 5);
+  assert.equal(setup.control.paste('主动粘贴'), true);
+  await settled();
+  assert.deepEqual(setup.writes, ['模拟文本🙂', '失焦', '失权', '关闭']);
+  assert.deepEqual(copied, ['模拟文本🙂']);
+  setup.control.dispose();
+});
 
 test('设备原生菜单复制仅当前控制修订的客户端自动写入，失权与旧修订均丢弃', async () => {
   const creatorA = fixture();
@@ -295,8 +331,10 @@ test('浏览器写入失败保留本人正文供手动降级，不恢复已消�
   setup.control.receive('无请求回包不得替换降级内容');
   await settled();
   assert.equal(setup.state()?.text, '权限拒绝后仍能手动复制');
+  assert.equal(setup.state()?.needsCopy, true);
   denied = false;
   await setup.control.copyToComputer();
+  assert.equal(setup.state()?.needsCopy, undefined);
   assert.deepEqual(setup.writes, ['权限拒绝后仍能手动复制', '权限拒绝后仍能手动复制']);
   assert.match(setup.state()?.message ?? '', /已同步/);
   setup.control.dispose();

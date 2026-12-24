@@ -49,7 +49,7 @@ pub(super) async fn check_target(
     let args = ["list".into(), "targets".into()];
     let mut command = ToolCommand::new(hdc, &args);
     command.environment = Environment::Restricted;
-    let deadline = time::Instant::from_std(context.deadline())
+    let deadline = context.command_deadline()
         .min(time::Instant::now() + Duration::from_secs(4));
     let output = capture(
         command,

@@ -80,7 +80,7 @@ fn budgets_require_api_two_or_three_and_keep_legacy_defaults() {
     ));
     for api in [2, 3] {
         access.api_version = api;
-        for timeout in [1, 120_000] {
+        for timeout in [1, 120_000, 3_600_000] {
             access.capabilities[0].execution_timeout_ms = Some(timeout);
             let mapped = definition("test", &access, &operations).unwrap();
             assert_eq!(mapped.api_version, api);
@@ -89,7 +89,7 @@ fn budgets_require_api_two_or_three_and_keep_legacy_defaults() {
                 u128::from(timeout)
             );
         }
-        for invalid in [0, 120_001, u64::MAX] {
+        for invalid in [0, 3_600_001, u64::MAX] {
             access.capabilities[0].execution_timeout_ms = Some(invalid);
             assert!(matches!(
                 definition("test", &access, &operations),

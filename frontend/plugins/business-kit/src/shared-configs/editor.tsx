@@ -1,3 +1,6 @@
+import { WorkbenchJsonEditor, WorkbenchSegments } from '../react/index.tsx';
+import { hostUi } from '@deviceforge/plugin-sdk';
+import { ChevronLeft, Download, Upload, Braces } from 'lucide-react';
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import type { ConfigClient, JsonValue, SharedConfigCatalogEntry as Entry, SharedConfigEditor } from './client.ts';
 import { exportJson, suggestNextVersion, validateImportJson } from './model.ts';
@@ -55,6 +58,7 @@ type Collision = {entry: Entry; content: JsonValue};
 export function Editor({client, draft, sources, Form, getEditor, close, published}: Editors & {
   client: ConfigClient; draft: Draft; sources: string[]; close(): void; published(entry: Entry): void;
 }) {
+  const {Button}=hostUi();
   const {entry, copy} = draft;
   const existing = copy ? undefined : entry;
   const [source,setSource] = useState(draft.source || sources[0] || '');
@@ -119,13 +123,21 @@ export function Editor({client, draft, sources, Form, getEditor, close, publishe
       }
     } finally { setPending(false); }
   }
-  return <div className="grid gap-3">
-    <fieldset disabled={pending || !!collision} className="grid min-w-0 gap-3">
-      <div className="flex flex-wrap gap-2">
-        <button onClick={close}>返回</button>
-        {['表单','JSON',...(editor ? ['自定义'] : []),'差异'].map(tab =>
-          <button key={tab} aria-pressed={mode===tab} disabled={!!syntax && tab!=='JSON'} onClick={() => setMode(tab)}>{tab}</button>)}
-        <label className="cursor-pointer rounded-md border border-hairline px-3 py-2">导入 JSON
+  return <div className="mx-auto grid min-w-0 grid-cols-1 gap-5">
+    <header className="flex items-center gap-4 rounded-2xl bg-studio-black p-4 text-studio-white">
+      <button className="inline-flex shrink-0 items-center gap-1 !border-0 !bg-transparent text-studio-white/80 hover:text-studio-lime" disabled={pending||!!collision} onClick={close}><ChevronLeft size={15}/>返回</button>
+      <h3 className="break-all border-l border-studio-white/20 pl-4 text-lg font-semibold">{existing?'编辑配置 · '+existing.name:copy?'复制配置':'新建配置'}</h3>
+    </header>
+    <fieldset disabled={pending || !!collision} className="grid min-w-0 grid-cols-1 gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="mr-auto min-w-0">
+          <WorkbenchSegments label="编辑方式" value={mode} onChange={setMode}
+            options={['表单','JSON',...(editor ? ['自定义'] : []),'差异'].map(label=>({
+              value:label,label,disabled:!!syntax && label!=='JSON',
+            }))}/>
+        </div>
+        {mode==='JSON' && <Button type="button" variant="ghost" size="sm" disabled={!!syntax} onClick={()=>change(value!)}><Braces size={15}/>格式化</Button>}
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs hover:bg-surface-hover focus-within:ring-2"><Upload size={15}/>导入 JSON
           <input className="sr-only" type="file" accept=".json,application/json" onChange={async e => {
             const file = e.target.files?.[0];
             e.target.value = '';
@@ -134,16 +146,18 @@ export function Editor({client, draft, sources, Form, getEditor, close, publishe
             catch { setError('导入失败，请选择有效的 JSON 对象'); }
           }}/>
         </label>
-        <button disabled={!!syntax} onClick={() => downloadJson(id,value!)}>导出 JSON</button>
+        <Button type="button" variant="ghost" size="sm" disabled={!!syntax} onClick={() => downloadJson(id,value!)}><Download size={15}/>导出 JSON</Button>
       </div>
       {mode==='JSON' ? <>
-        <textarea aria-label="配置 JSON" className="min-h-56 font-mono" spellCheck={false} value={raw} onChange={e => setRaw(e.target.value)}/>
-        {syntax ? <span role="alert">{syntax}</span> : <button className="justify-self-start" onClick={() => change(value!)}>格式化</button>}
+        <WorkbenchJsonEditor raw={raw} schema={schema} locked={pending||!!collision} change={setRaw}/>
+        {syntax && <span className="break-all text-destructive" role="alert">{syntax}</span>}
       </> : mode==='差异' ? <Changes before={baseline.content} after={value!}/> :
         mode==='自定义' && editor ? <CustomEditor editor={editor} value={value!} schema={schema} onChange={change}/> :
         <Form value={value!} schema={schema} onChange={change}/>}
       {mode!=='JSON' && syntax && <span role="alert">{syntax}</span>}
-      <div className="grid grid-cols-2 gap-3">
+      <details open={!existing} className="rounded-xl border border-hairline p-4">
+        <summary className="font-medium text-ink">基本信息</summary>
+        <div className="mt-4 grid gap-3 @xl/catalog:grid-cols-2">
         <label>市场来源<select disabled={!!baseline.entry} value={source} onChange={e => setSource(e.target.value)}>
           {sources.map(s => <option key={s}>{s}</option>)}</select></label>
         <label>ID<input disabled={!!baseline.entry} value={id} onChange={e => setId(e.target.value)}/></label>
@@ -151,17 +165,18 @@ export function Editor({client, draft, sources, Form, getEditor, close, publishe
         <label>适用插件<input placeholder="逗号分隔" value={applies} onChange={e => setApplies(e.target.value)}/></label>
         <label>描述<textarea value={description} onChange={e => setDescription(e.target.value)}/></label>
         <label>更新说明<textarea value={notes} onChange={e => setNotes(e.target.value)}/></label>
-      </div>
+        </div>
+      </details>
     </fieldset>
-    <div className="grid grid-cols-2 gap-3">
-      <label>发布版本<input disabled={pending} value={version} onChange={e => setVersion(e.target.value)}/></label>
-      <label>发布令牌<input disabled={pending} ref={token} type="password" autoComplete="off"/></label>
+    <div className="grid gap-3 rounded-xl bg-surface-sunken p-4 @xl/catalog:grid-cols-2">
+      <label className="grid gap-1">发布版本<input disabled={pending} value={version} onChange={e => setVersion(e.target.value)}/></label>
+      <label className="grid gap-1">发布令牌<input disabled={pending} ref={token} type="password" autoComplete="off"/></label>
     </div>
     {!sources.includes(source) && <span>请先在配置同步中添加市场来源</span>}
     {error && <span role="alert">{error}</span>}
     {collision ? <Conflict base={baseline.content} local={value!} remote={collision.content} pending={pending}
       onClose={() => {setCollision(undefined); setError('');}} onConfirm={merged => void submit(merged,collision)}/> :
-      <button className="justify-self-end" disabled={pending || !!syntax || !sources.includes(source) || !name.trim() || !version.trim() || !id.trim()}
-        onClick={() => void submit(value!)}>{pending ? '发布中…' : '发布新版本'}</button>}
+      <Button type="button" className="justify-self-end" disabled={pending || !!syntax || !sources.includes(source) || !name.trim() || !version.trim() || !id.trim()}
+        onClick={() => void submit(value!)}>{pending ? '发布中…' : '发布新版本'}</Button>}
   </div>;
 }

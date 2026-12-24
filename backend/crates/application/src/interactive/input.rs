@@ -3,7 +3,7 @@ use apk_domain::{Error, Result, interactive::SessionStatus};
 
 impl Entry {
     fn available(&self) -> Result<()> {
-        if tokio::time::Instant::now() >= self.deadline {
+        if !self.open_ended && tokio::time::Instant::now() >= self.deadline {
             return Err(Error::Timeout);
         }
         if self.cancel.is_cancelled() {
@@ -25,7 +25,7 @@ impl Entry {
             tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => return Err(Error::Cancelled),
-                _ = tokio::time::sleep_until(self.deadline) => return Err(Error::Timeout),
+                _ = tokio::time::sleep_until(self.deadline), if !self.open_ended => return Err(Error::Timeout),
                 changed = ready.changed() => if changed.is_err() { return Err(Error::CleanupFailed); },
             }
         }
@@ -39,7 +39,7 @@ impl Entry {
         let mut admission = tokio::select! {
             biased;
             _ = self.cancel.cancelled() => return Err(Error::Cancelled),
-            _ = tokio::time::sleep_until(self.deadline) => return Err(Error::Timeout),
+            _ = tokio::time::sleep_until(self.deadline), if !self.open_ended => return Err(Error::Timeout),
             admission = self.admission.lock() => admission,
         };
         self.available()?;
@@ -57,7 +57,7 @@ impl Entry {
         let accepted = tokio::select! {
             biased;
             _ = self.cancel.cancelled() => return Err(Error::Cancelled),
-            _ = tokio::time::sleep_until(self.deadline) => return Err(Error::Timeout),
+            _ = tokio::time::sleep_until(self.deadline), if !self.open_ended => return Err(Error::Timeout),
             result = async {
                 match bytes { Some(bytes) => self.input.send(bytes).await, None => self.input.eof().await }
             } => result,

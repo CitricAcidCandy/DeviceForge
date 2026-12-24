@@ -186,9 +186,22 @@ export function createWebRtcMirroring(gateway: SessionGateway, options: WebRtcMi
     ready: { resolve: () => void; reject: (error: unknown) => void }) {
     const decoder = createWebRtcSignalDecoder();
     let cursor = 0;
+    let pollFailures = 0;
     try {
       while (!signal.aborted && admitted === generation) {
-        const result = await abortable(gateway.output(identity.id, { after: cursor, limit: 100 }, signal), signal);
+        // 协商后媒体独立传输。只重试只读状态请求，不重放 answer 或设备输入。
+        let result;
+        try {
+          result = await abortable(gateway.output(identity.id, { after: cursor, limit: 100 }, signal), signal);
+          pollFailures = 0;
+        } catch (error) {
+          if (signal.aborted || admitted !== generation) return;
+          const transient = error instanceof ApiError && (error.kind === 'network' ||
+            (error.kind === 'http' && [502, 503, 504].includes(error.status ?? 0)));
+          if (!negotiated || !transient || ++pollFailures > 2) throw error;
+          await pause(signal, 500 * pollFailures);
+          continue;
+        }
         if (admitted !== generation) break;
         const page = decodeWebRtcPage(result.data, identity, cursor, 100, result.logId);
         log('output', result.logId);
@@ -208,9 +221,7 @@ export function createWebRtcMirroring(gateway: SessionGateway, options: WebRtcMi
         publish({ session: page.session, cursor });
         if (admitted !== generation || signal.aborted) return;
         if (page.session.status === 'stopping') {
-          ready.reject(new ApiError('protocol', 'mirroring_webrtc_stopping', 'WebRTC 会话已停止'));
-          void release(new AbortController().signal).catch(() => {});
-          return;
+          throw new ApiError('protocol', 'mirroring_webrtc_stopping', '投屏会话已被服务端停止', null, result.logId);
         }
         if (page.session.status === 'finished' && cursor === page.session.output_sequence) {
           decoder.finish();
@@ -226,11 +237,10 @@ export function createWebRtcMirroring(gateway: SessionGateway, options: WebRtcMi
           ].filter((reason): reason is string => typeof reason === 'string' && reason.length > 0);
           const error = !complete
             ? new ApiError('protocol', 'mirroring_webrtc_cleanup_failed', 'WebRTC 会话清理未确认', null, result.logId)
-            : reasons.length ? new ApiError('protocol', 'mirroring_webrtc_session_failed', reasons.join('；'), null, result.logId) : null;
+            : reasons.length ? new ApiError('protocol', 'mirroring_webrtc_session_failed', reasons.join('；'), null, result.logId)
+            : new ApiError('protocol', 'mirroring_webrtc_session_ended', '投屏会话已在服务端结束，未返回原因', null, result.logId);
           // 终态与诊断一次发布，订阅中重开后不再回写旧轮询错误。
-          publish({ session: complete ? null : page.session,
-            ...(error ? { errors: Object.freeze({ ...view.errors, output: error }) } : {}),
-          });
+          publish({ session: complete ? null : page.session, errors: Object.freeze({ ...view.errors, output: error }) });
           return;
         }
         if (!page.chunks.length) await pause(signal, negotiated ? Math.max(interval, 500) : interval);

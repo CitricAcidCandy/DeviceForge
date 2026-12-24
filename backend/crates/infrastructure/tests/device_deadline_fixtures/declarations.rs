@@ -59,7 +59,7 @@ fn version_one_rejects_explicit_budgets_and_version_two_rejects_out_of_range() {
         (1, 30000),
         (1, 120000),
         (2, 0),
-        (2, 120001),
+        (2, 3_600_001),
         (2, u64::MAX),
     ] {
         let manifest: Manifest =

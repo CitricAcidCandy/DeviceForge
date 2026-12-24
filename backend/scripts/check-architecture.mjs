@@ -10,6 +10,7 @@ const boundaries = {
   'deviceforge-observability': { internal: [], external: ['tracing', 'tracing-subscriber', 'tracing-appender', 'tokio', 'uuid', 'serde', 'schemars', 'tempfile', 'thiserror'] },
   'apk-plugin-sdk': { internal: ['deviceforge-plugin-dependencies'], external: ['serde', 'serde_json'] },
   'deviceforge-plugin-dependencies': { internal: [], external: ['serde', 'serde_json', 'schemars', 'semver', 'regex'] },
+  'deviceforge-mirror-runtime': { internal: ['apk-plugin-sdk', 'deviceforge-plugin-runtime'], external: ['serde_json', 'tokio', 'tokio-util'] },
   'deviceforge-plugin-runtime': { internal: ['apk-plugin-sdk'], external: ['serde', 'serde_json', 'tokio', 'tokio-util', 'windows-sys'] },
   'deviceforge-plugin-guide': { internal: [], external: [] },
   'deviceforge-data-codec': { internal: [], external: ['serde', 'serde_json', 'thiserror', 'rmpv'] },
@@ -34,7 +35,12 @@ export function validatePackages(metadata, root) {
   const sources = new Set();
   for (const item of packages) {
     const location = relative(root, item.manifest_path).split(sep).join('/');
-    const rule = location.startsWith('plugins/') ? { internal: ['apk-plugin-sdk', 'deviceforge-data-codec', 'deviceforge-plugin-runtime', 'deviceforge-tool-process', 'deviceforge-tool-repository', 'deviceforge-android-package-core'] } : boundaries[item.name];
+    const mirrorPlugin = ['plugins/mirroring/Cargo.toml', 'plugins/harmony-device/Cargo.toml'].includes(location);
+    const rule = location.startsWith('plugins/') ? { internal: [
+      'apk-plugin-sdk', 'deviceforge-data-codec', 'deviceforge-plugin-runtime', 'deviceforge-tool-process',
+      'deviceforge-tool-repository', 'deviceforge-android-package-core',
+      ...(mirrorPlugin ? ['deviceforge-mirror-runtime'] : []),
+    ] } : boundaries[item.name];
     if (!rule) { failures.push(`${location}: 未定义模块职责和依赖规则`); continue; }
     for (const dependency of item.dependencies.filter((value) => value.kind !== 'dev')) {
       if (sdkNames.has(dependency.name)) {

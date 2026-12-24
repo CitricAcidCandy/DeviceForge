@@ -2,6 +2,7 @@ import type { MirroringControl } from '@deviceforge/business-kit/media';
 import type { MediaClipboardShortcut } from '@deviceforge/business-kit/media';
 
 export interface MediaClipboardState {
+  readonly needsCopy?: boolean;
   readonly text: string | null;
   readonly message: string;
 }
@@ -17,11 +18,14 @@ function validClipboardText(value: string): boolean {
 
 export function createMediaClipboardControl(options: {
   readonly active: () => boolean;
+  readonly enabled?: () => boolean;
   readonly focused: () => boolean;
+  readonly foreground: () => boolean;
   readonly identity: () => string;
   readonly ownershipRevision?: () => number | null;
   readonly enqueue: (values: readonly MirroringControl[]) => void;
   readonly write: (text: string) => Promise<void>;
+  readonly fallback?: (text: string) => void;
   readonly changed: (state: MediaClipboardState) => void;
 }) {
   let identity = options.identity();
@@ -31,8 +35,8 @@ export function createMediaClipboardControl(options: {
   let closed = false;
   let writing = Promise.resolve();
 
-  function publish(message: string) {
-    if (!closed) options.changed({ text, message });
+  function publish(message: string, needsCopy = false) {
+    if (!closed) options.changed({ text, message, ...(needsCopy ? { needsCopy } : {}) });
   }
   function reset() {
     identity = options.identity();
@@ -41,25 +45,32 @@ export function createMediaClipboardControl(options: {
     revision++;
     publish('');
   }
-  function current() {
+  function current(requireSync = true) {
     if (identity !== options.identity()) reset();
-    return !closed && options.active();
+    return !closed && options.active() && (!requireSync || options.enabled?.() !== false);
   }
   function copyToComputer(manual: boolean) {
-    if (!current() || text === null || (!manual && !options.focused())) return;
+    if (!current() || text === null || !options.foreground() || (!manual && !options.focused())) return;
     const admitted = identity;
     const version = revision;
     const value = text;
+    const allowed = () => current() && identity === admitted && revision === version &&
+      options.foreground() && (manual || options.focused());
     writing = writing.then(async () => {
-      if (!current() || identity !== admitted || revision !== version ||
-        (!manual && !options.focused())) return;
+      if (!allowed()) return;
       try {
-        await options.write(value);
+        try {
+          await options.write(value);
+        } catch (error) {
+          // 异步授权期间可能已切页、失权或收到下一条复制。
+          if (!allowed() || !options.fallback) throw error;
+          options.fallback(value);
+        }
         if (current() && identity === admitted && revision === version)
           publish('设备剪贴板已同步到当前电脑');
       } catch {
         if (current() && identity === admitted && revision === version)
-          publish('设备剪贴板已收到，请点击「复制到电脑」或选中文字复制');
+          publish('设备剪贴板已收到，请点击「复制到电脑」或选中文字复制', true);
       }
     });
     return writing;
@@ -92,7 +103,7 @@ export function createMediaClipboardControl(options: {
         manual = pendingCopies.shift();
         if (manual === undefined) return;
       } else {
-        if (options.ownershipRevision?.() !== controlRevision) return;
+        if (options.ownershipRevision?.() !== controlRevision || !options.foreground()) return;
         manual = true;
       }
       text = value;
@@ -106,7 +117,8 @@ export function createMediaClipboardControl(options: {
     },
     copySelection: () => requestCopy('copy', true),
     paste(value: string): boolean {
-      if (!current()) return false;
+      // 自动同步只控制设备到电脑，保留用户主动发起的电脑粘贴。
+      if (!current(false)) return false;
       if (!validClipboardText(value)) {
         publish('粘贴文本须为有效文字，且不超过 2048 字节，请分段粘贴');
         return true;

@@ -167,3 +167,17 @@ test('包规则公共库只由副作用适配器和独立插件消费，宿主�
     else assert.match(failures.join(), /不得依赖/);
   }
 });
+
+test('投屏会话适配层只允许 Android 投屏和鸿蒙插件使用，不能依赖宿主', () => {
+  const runtime = 'deviceforge-mirror-runtime';
+  for (const plugin of ['mirroring', 'harmony-device', 'terminal']) {
+    const metadata = graph(runtime, null, plugin, 'plugins/' + plugin);
+    metadata.workspace_members.push('runtime');
+    metadata.packages.push({ id: 'runtime', name: runtime,
+      manifest_path: resolve(root, 'crates/mirror-runtime/Cargo.toml'), dependencies: [] });
+    const errors = validatePackages(metadata, root);
+    if (plugin === 'terminal') assert.match(errors.join(), /不得依赖/);
+    else assert.deepEqual(errors, []);
+  }
+  assert.match(validatePackages(graph('apk-infrastructure', null, runtime, 'crates/mirror-runtime'), root).join(), /不得依赖/);
+});

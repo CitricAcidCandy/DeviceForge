@@ -130,7 +130,7 @@ impl Device {
                 "shell".into(),
                 recovery::remote::create(&self.ledger.as_ref().ok_or("资源台账缺失")?.record),
             ],
-            context.deadline().into(),
+            context.command_deadline(),
             context.cancellation(),
             self.tool_lease(),
         )
@@ -150,7 +150,7 @@ impl Device {
                     .into(),
                 format!("{}/server.jar", self.directory),
             ],
-            context.deadline().into(),
+            context.command_deadline(),
             context.cancellation(),
             self.tool_lease(),
         )
@@ -169,7 +169,7 @@ impl Device {
                 "tcp:0".into(),
                 format!("localabstract:scrcpy_{}", self.scid),
             ],
-            context.deadline().into(),
+            context.command_deadline(),
             context.cancellation(),
             self.tool_lease(),
         )
@@ -196,7 +196,7 @@ impl Device {
         ];
         let mut tool = ToolCommand::new(&config.adb, &args);
         tool.environment = Environment::Restricted;
-        let mut execution = ExecutionOptions::new(context.deadline().into());
+        let mut execution = ExecutionOptions::new(context.command_deadline());
         execution.stdout_limit = 1024 * 1024;
         execution.stderr_limit = 1024 * 1024;
         self.server_attempted = true;
@@ -205,7 +205,7 @@ impl Device {
         self.server = Some(
             spawn_stream_with_lease(
                 tool,
-                StreamOptions::new(execution),
+                StreamOptions::new(execution).until_cancelled(context.open_ended()),
                 context.cancellation(),
                 self.tool_lease().ok_or("资源台账租约缺失")?,
             )
@@ -216,7 +216,7 @@ impl Device {
             config,
             &open.device_id,
             vec!["shell".into(), self.ready_script()],
-            context.deadline().into(),
+            context.command_deadline(),
             context.cancellation(),
             self.tool_lease(),
         )
@@ -229,7 +229,7 @@ impl Device {
             config,
             &open.device_id,
             vec!["shell".into(), recovery::remote::receipt(record)],
-            context.deadline().into(),
+            context.command_deadline(),
             context.cancellation(),
             self.tool_lease(),
         )

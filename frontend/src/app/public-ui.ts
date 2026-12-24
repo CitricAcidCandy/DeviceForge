@@ -86,8 +86,10 @@ const hostUi = {
   cn,
   mountReact,
   usePortalContentRef,
+  // Optional: older hosts and non-browser renderers keep the plain editor.
+  loadJsonEditor: () => import('./monaco-json.ts'),
   ...components,
-} satisfies HostUi;
+} satisfies HostUi & { loadJsonEditor: () => Promise<typeof import('./monaco-json.ts')> };
 
 export interface HostUiHolder {
   __DEVICEFORGE_HOST_UI__?: HostUi | undefined;

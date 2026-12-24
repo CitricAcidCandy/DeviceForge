@@ -121,12 +121,52 @@ pub(crate) fn get(input: Value) -> Result<Value> {
             .unwrap()
             .push(json!(deviceforge_plugin_guide::frontend::PLUGIN_FINDER));
     }
+    if response["target"] != "backend" {
+        let note = match response["topic"].as_str() {
+            Some("sdk" | "examples") => Some(include_str!("studio-ui.md")),
+            Some("overview" | "validation") => Some(
+                "Studio UI 统一设计语言，不统一外形。查询当前 target 的 sdk 或 examples 主题，在 runtime_notes 查看公共控件选型、主题适配与可调用的 TSX 示例。",
+            ),
+            _ => None,
+        };
+        if let Some(note) = note {
+            response
+                .as_object_mut()
+                .unwrap()
+                .entry("runtime_notes")
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .unwrap()
+                .push(json!(note));
+        }
+    }
     Ok(response)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn studio_guide_is_scoped_and_keeps_other_notes() {
+        for target in ["frontend", "fullstack", "backend"] {
+            for topic in ["sdk", "examples", "overview", "validation", "manifest"] {
+                let result = get(json!({"target":target,"topic":topic})).unwrap();
+                let notes = result["runtime_notes"].to_string();
+                let browser = target != "backend";
+                let full = browser && matches!(topic, "sdk" | "examples");
+                assert_eq!(
+                    notes.contains("统一设计语言"),
+                    browser && topic != "manifest"
+                );
+                assert_eq!(notes.contains("@deviceforge/business-kit/react"), full);
+                assert_eq!(notes.contains("WorkbenchButton"), full);
+                if browser && topic == "validation" {
+                    assert!(notes.contains("dependency_files"));
+                }
+            }
+        }
+    }
 
     #[test]
     fn finder_notes_are_scoped_to_browser_topics() {

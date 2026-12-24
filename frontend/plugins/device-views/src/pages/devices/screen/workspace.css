@@ -3,6 +3,7 @@
  * 应用不再盖住画面——这是把「画面与录制」并进设备页之后唯一要守住的东西。
  * 组合层宽度与重排已迁至 Tailwind 容器查询；此处只保留尚未迁出的画面内部样式。
  */
+@import './dock.css';
 /* 兼容仅输出图标的宿主；新版已有文字节点时不再生成第二份标题。 */
 [data-device-canvas-surface] [data-surface-toolbar] button[data-surface-item]:not([role="menuitem"]):not(:has(span)) {
   width: auto;

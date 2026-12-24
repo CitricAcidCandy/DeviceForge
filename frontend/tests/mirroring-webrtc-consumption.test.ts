@@ -105,6 +105,57 @@ async function openedMirror(input: Partial<MirroringStreamInput> = {}, automatic
   return { mirror, channel };
 }
 
+for (const status of ['stopping', 'finished'] as const) {
+  test(`WebRTC 服务端无原因进入 ${status} 时保留诊断和日志 ID`, { timeout: 3000 }, async t => {
+    const offer = [...encoder.encode('{"version":1,"epoch":1,"type":"offer","sdp":"offer"}\n')];
+    const end = deferred<void>();
+    const { mirror } = await openedMirror({}, true, {
+      async output(_id, query) {
+        if (!query.after) return { data: page([offer]), logId: 'offer' };
+        await end.promise;
+        return { data: { ...page([], 1), session: info(status, 1) }, logId: 'terminal' };
+      },
+    });
+    t.after(() => mirror.dispose());
+    const stopped = deferred<void>();
+    t.after(mirror.subscribe(view => { if (!view.session) stopped.resolve(); }));
+    end.resolve();
+    await stopped.promise;
+    const error = mirror.snapshot().errors.output;
+    assert.equal(error?.logId, 'terminal');
+    assert.equal(error?.code, status === 'stopping' ? 'mirroring_webrtc_stopping' : 'mirroring_webrtc_session_ended');
+  });
+}
+
+for (const failures of [1, 3]) {
+  test(`WebRTC 协商后状态查询连续失败 ${failures} 次：原游标重试，持续失败才释放`, { timeout: 4000 }, async t => {
+    const offer = [...encoder.encode('{"version":1,"epoch":1,"type":"offer","sdp":"offer"}\n')];
+    const cursors: number[] = [];
+    let releases = 0;
+    const done = deferred<void>();
+    const { mirror } = await openedMirror({}, true, {
+      async output(_id, query) {
+        if (!query.after) return { data: page([offer]), logId: 'offer' };
+        cursors.push(query.after);
+        if (cursors.length <= failures) throw new ApiError('network', 'offline', '查询中断');
+        done.resolve();
+        return { data: page([], 1), logId: 'recovered' };
+      },
+      async release() {
+        releases++;
+        done.resolve();
+        return { data: info('finished'), logId: 'released' };
+      },
+    });
+    t.after(() => mirror.dispose());
+    await done.promise;
+    assert.deepEqual(cursors, failures === 1 ? [1, 1] : [1, 1, 1]);
+    assert.equal(releases, failures === 1 ? 0 : 1);
+    assert.equal(mirror.snapshot().errors.output?.code, failures === 1 ? undefined : 'offline');
+    if (failures === 1) assert.equal(mirror.snapshot().session?.id, sessionId);
+  });
+}
+
 test('WebRTC 信令跨块解析且严格拒绝错误代次与过长行', () => {
   const decoder = createWebRtcSignalDecoder();
   const line = [...encoder.encode(`${JSON.stringify({ version: 1, epoch: 1, type: 'offer', sdp: '测试🙂' })}\n`)];

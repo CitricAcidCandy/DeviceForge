@@ -57,6 +57,7 @@ pub fn router_with_grants(
     let publishers = crate::shared_configs::Publishers::new(publisher, admin, manager);
     Router::new()
         .route("/api/v1/shared-config-grants", post(crate::shared_configs::manage))
+        .route("/api/v1/shared-config-workstation", post(crate::shared_configs::workstation))
         .route("/shared-configs/{id}", post(crate::shared_configs::publish))
         .route("/api/v1/shared-configs/{id}", post(crate::shared_configs::publish))
         .route("/api/v1/health", get(health))

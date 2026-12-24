@@ -9,6 +9,7 @@ export interface LaunchSampling {
 }
 
 export interface StudioControls {
+  readonly dock?: readonly import('../../../dock-actions.ts').DockContribution[];
   readonly pages?: readonly { route: string; title: string }[];
   readonly actionTarget: HTMLElement | null;
   readonly launcherRequest?: number;

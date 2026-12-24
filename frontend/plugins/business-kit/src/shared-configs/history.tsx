@@ -1,3 +1,4 @@
+import { ConfigReader } from './reader.tsx';
 import { useEffect, useState } from 'react';
 import type { ConfigClient, SharedConfigCatalogEntry as Entry, JsonValue } from './client.ts';
 import { Changes } from './conflict.tsx';
@@ -33,8 +34,8 @@ export function History({client, entry, source, current, edit}: {
     </select>
     {error && <span role="alert">{error}</span>}
     {value!==undefined && <>
-      <pre>{JSON.stringify(value,null,2)}</pre>
-      <Changes before={current} after={value}/>
+      <ConfigReader key={version} value={value} schema={versions.find(v=>v.version===version)?.details.schema}/>
+      <details><summary>与当前版本比较</summary><Changes before={current} after={value}/></details>
       <button disabled={version===entry.version} onClick={() => edit({entry,source,base:current,value,
         notes:'回滚至 ' + version})}>回滚到此版本</button>
     </>}

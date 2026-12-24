@@ -40,7 +40,7 @@ pub fn definition(definition: &DeviceProviderDefinition, operations: &[Operation
                 || timeout > MAX_EXECUTION_TIMEOUT_MS)
         {
             return Err(Error::Invalid(
-                "能力执行预算仅支持 API 2/3，要求 1–120000 毫秒".into(),
+                "能力执行预算仅支持 API 2/3，要求 1–3600000 毫秒".into(),
             ));
         }
         crate::identifier(&capability.id)?;

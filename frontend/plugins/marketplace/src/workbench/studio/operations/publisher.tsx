@@ -41,13 +41,43 @@ export function Publisher({ connection, initialSource, plugin }: {
         </select>
       </label>
       {source && !safeEndpoint(source) && <p>HTTP 不加密令牌，请确认市场地址和局域网可信。</p>}
-      {source && (safeEndpoint(host) ? <Authorization key={'manage:' + source} api={api} source={source} initialPlugin={plugin}/> :
+      {source && (safeEndpoint(host) ? <Workstation key={'manage:' + source} api={api} source={source} initialPlugin={plugin}/> :
         <p className={panel}>授权管理不可用。请通过 HTTPS 或本机回环地址打开宿主，再输入管理令牌。</p>)}
     </div>}
   </div>;
 }
 
-function Authorization({ api, source, initialPlugin }: { api: Api; source: string; initialPlugin: string }) {
+type AccessProps = { api: Api; source: string; initialPlugin: string };
+
+function Workstation(props: AccessProps) {
+  const { api, source } = props;
+  const [state, update] = useState<{ lan: boolean; enabled: boolean }>();
+  const [busy, pending] = useState(true);
+  const [failed, fail] = useState(false);
+  async function run(action: 'status' | 'enable' | 'disable') {
+    pending(true);
+    fail(false);
+    try { update(await api.workstation(source, action)); }
+    catch { fail(true); }
+    finally { pending(false); }
+  }
+  useEffect(() => { void run('status'); }, [api, source]);
+  if (failed) return <div className={panel} role="alert">未能确认本机发布权限。
+    <button className={button} onClick={() => run('status')}>重新检查</button></div>;
+  if (!state) return <p role="status">正在检查本机发布权限…</p>;
+  if (!state.lan) return <Authorization {...props} />;
+  return <section className={panel}>
+    <h3 className="font-semibold" role="status">{state.enabled ? '本机 Agent 已可发布共享配置' : '局域网发布'}</h3>
+    <p>连接此工作台的 Agent 可通过 MCP 发布和更新局域网共享配置，无需填写令牌。独立授权不受影响。</p>
+    <button className={state.enabled ? button : primary} disabled={busy}
+      onClick={() => run(state.enabled ? 'disable' : 'enable')}>
+      {busy ? '处理中…' : state.enabled ? '关闭本机快捷发布' : '允许本机 Agent 发布'}
+    </button>
+    <details><summary className="cursor-pointer">高级：按插件授权</summary><Authorization {...props} /></details>
+  </section>;
+}
+
+function Authorization({ api, source, initialPlugin }: AccessProps) {
   const token = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<Grant[]>();
   const [mode, setMode] = useState<GrantRequest['action']>('grant');

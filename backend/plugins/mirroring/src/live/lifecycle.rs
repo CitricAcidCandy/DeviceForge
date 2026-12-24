@@ -174,7 +174,7 @@ async fn pump(
     loop {
         tokio::select! {
             biased;
-            _=tokio::time::sleep_until(context.deadline().into())=>return Err("直播业务期限已到期".into()),
+            _=tokio::time::sleep_until(context.deadline().into()), if !context.open_ended() =>return Err("直播业务期限已到期".into()),
             _=cancel.cancelled()=>return Err("直播已取消".into()),
             result=&mut video=>return result,
             result=&mut audio=>return result,

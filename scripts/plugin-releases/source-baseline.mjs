@@ -47,7 +47,7 @@ export async function releaseSourceBaseline(root) {
       if (excluded.has(entry.name.toLowerCase())) continue;
       if (entry.isDirectory()) { if (recursive) await walk(name, extensions); }
       else if (entry.isFile()) {
-        if (extensions.some((extension) => entry.name.endsWith(extension))) local.push(name);
+        if (!extensions || extensions.some((extension) => entry.name.endsWith(extension))) local.push(name);
       } else throw new Error(`发行源码基线拒绝特殊文件：${name}`);
     }
     // 限制同时打开的文件数，仍逐个检查文件身份与内容摘要，最终按路径排序。
@@ -59,8 +59,10 @@ export async function releaseSourceBaseline(root) {
   for (const path of ['package.json', 'package-lock.json', 'backend/Cargo.lock', 'backend/Cargo.toml',
     'frontend/package.json', 'frontend/package-lock.json', 'frontend/vite.config.ts',
     'resource-server/Cargo.toml', 'resource-server/Cargo.lock']) await add(path);
-  for (const path of ['backend/crates', 'backend/plugins']) await walk(path, ['.rs', '.toml', '.json']);
-  await walk('frontend/plugins', ['.ts', '.tsx', '.json']);
+  // 插件可以导入静态资源或通过 include_bytes! 嵌入任意文件。
+  for (const path of ['backend/crates', 'backend/plugins', 'frontend/plugins']) await walk(path);
+  if ((await readdir(join(root, 'frontend'))).includes('sdk-artifacts'))
+    await walk('frontend/sdk-artifacts', ['.tgz']);
   await walk('frontend/src', ['.ts', '.tsx', '.json', '.css']);
   await walk('frontend/scripts', ['.ts', '.tsx', '.json']);
   await walk('examples/browser-debugger/src', ['.ts', '.tsx', '.json', '.css']);

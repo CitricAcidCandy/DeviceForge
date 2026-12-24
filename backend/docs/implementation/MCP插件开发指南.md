@@ -1,5 +1,9 @@
 # MCP 插件开发指南
 
+## Studio 公共控件与风格化
+
+通过 `deviceforge.get_plugin_development_guide` 查询 `{"target":"frontend","topic":"examples"}`。同样适用于 `fullstack` 和 `sdk`。宿主将 [Studio 选型与 TSX 示例](../../crates/server/src/plugin_guide/studio-ui.md) 追加到 `runtime_notes`；`overview` 和 `validation` 只带发现提示，纯后端不带 UI 内容。保留其他运行提示，不改 SDK 指南快照、版本或摘要。此部分随服务端构建生效，不会由在线指南更新替换。
+
 ## 2026-12-21 插件依赖交付检查
 
 开发插件时先查 `dependencies`、`packaging` 和 `validation`。三个主题对前端、后端和完整插件均在 `runtime_notes` 提醒开发者核对安装来源，正文仍由公共 SDK 快照提供。

@@ -27,6 +27,7 @@ struct Input {
     state: Mutex<Admission>,
     cancel: CancellationToken,
     revoked: CancellationToken,
+    open_ended: bool,
     deadline: tokio::time::Instant,
     ready: watch::Receiver<Ready>,
     ready_failure: std::sync::Mutex<Option<Arc<Error>>>,
@@ -48,7 +49,11 @@ pub(super) struct Channels {
     pub revoked: CancellationToken,
 }
 
-pub(super) fn channel(deadline: Instant, cancel: CancellationToken) -> (Handle, Channels) {
+pub(super) fn channel(
+    deadline: Instant,
+    cancel: CancellationToken,
+    open_ended: bool,
+) -> (Handle, Channels) {
     let (sender, commands) = mpsc::channel(CAPACITY);
     let (output, receiver) = mpsc::channel(CAPACITY);
     let (ready, ready_receiver) = watch::channel(None);
@@ -63,6 +68,7 @@ pub(super) fn channel(deadline: Instant, cancel: CancellationToken) -> (Handle, 
         }),
         cancel,
         revoked: revoked.clone(),
+        open_ended,
         deadline: tokio::time::Instant::from_std(deadline),
         ready: ready_receiver.clone(),
         ready_failure: std::sync::Mutex::new(None),
@@ -134,17 +140,19 @@ impl Input {
     fn unavailable(&self) -> bool {
         self.cancel.is_cancelled()
             || self.revoked.is_cancelled()
-            || tokio::time::Instant::now() >= self.deadline
+            || (!self.open_ended && tokio::time::Instant::now() >= self.deadline)
     }
 
     fn closed(&self) -> Arc<Error> {
-        Arc::new(if tokio::time::Instant::now() >= self.deadline {
-            Error::Timeout
-        } else if self.cancel.is_cancelled() {
-            Error::Cancelled
-        } else {
-            Error::Conflict("会话输入已关闭".into())
-        })
+        Arc::new(
+            if !self.open_ended && tokio::time::Instant::now() >= self.deadline {
+                Error::Timeout
+            } else if self.cancel.is_cancelled() {
+                Error::Cancelled
+            } else {
+                Error::Conflict("会话输入已关闭".into())
+            },
+        )
     }
 
     async fn admit(&self, bytes: Option<&[u8]>) -> SessionResult<()> {
@@ -156,7 +164,7 @@ impl Input {
             biased;
             _ = self.cancel.cancelled() => return Err(self.closed()),
             _ = self.revoked.cancelled() => return Err(self.closed()),
-            _ = tokio::time::sleep_until(self.deadline) => return Err(self.closed()),
+            _ = tokio::time::sleep_until(self.deadline), if !self.open_ended => return Err(self.closed()),
             state = self.state.lock() => state,
         };
         if self.unavailable() {
@@ -178,7 +186,7 @@ impl Input {
             biased;
             _ = self.cancel.cancelled() => return Err(self.closed()),
             _ = self.revoked.cancelled() => return Err(self.closed()),
-            _ = tokio::time::sleep_until(self.deadline) => return Err(self.closed()),
+            _ = tokio::time::sleep_until(self.deadline), if !self.open_ended => return Err(self.closed()),
             permit = sender.reserve() => permit.map_err(|_| self.closed())?,
         };
         if self.unavailable() {

@@ -961,7 +961,7 @@ version = "0.1.10"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-data-codec",
- "deviceforge-plugin-runtime",
+ "deviceforge-mirror-runtime",
  "deviceforge-tool-process",
  "serde",
  "serde_json",
@@ -991,7 +991,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-marketplace-plugin"
-version = "0.1.7"
+version = "0.1.9"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-plugin-runtime",
@@ -1017,12 +1017,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "deviceforge-mirror-runtime"
+version = "0.1.0"
+dependencies = [
+ "apk-plugin-sdk",
+ "deviceforge-plugin-runtime",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "deviceforge-mirroring-plugin"
 version = "0.1.2"
 dependencies = [
  "apk-plugin-sdk",
  "bytes",
- "deviceforge-plugin-runtime",
+ "deviceforge-mirror-runtime",
  "deviceforge-tool-process",
  "serde",
  "serde_json",

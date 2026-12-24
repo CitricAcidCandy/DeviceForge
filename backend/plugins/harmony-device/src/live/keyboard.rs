@@ -51,7 +51,7 @@ pub(super) async fn serve(
         let mut cmd = ToolCommand::new(hdc, &args);
         cmd.environment = Environment::Restricted;
         let deadline =
-            Instant::from_std(context.deadline()).min(Instant::now() + Duration::from_secs(4));
+            context.command_deadline().min(Instant::now() + Duration::from_secs(4));
         let ok = capture(cmd, ExecutionOptions::new(deadline), context.cancellation())
             .await
             .is_ok_and(|result| {

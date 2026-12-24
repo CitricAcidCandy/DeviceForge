@@ -1,4 +1,6 @@
 export { StudioIcon, StudioPrimaryButton, StudioSearch, StudioSegments, StudioStatus, StudioTab, StudioTag } from './StudioControls/index.tsx';
+// 只复用展示层，避免把 business-kit 的业务工具和编辑器带入宿主基础组件。
+export * from '../../plugins/business-kit/src/react/studio.tsx';
 export { Alert, AlertTitle, AlertDescription } from './Alert/index.tsx';
 export { Button, buttonVariants } from './Button/index.tsx';
 export { Pressable } from './Pressable/index.tsx';

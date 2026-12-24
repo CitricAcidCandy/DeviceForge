@@ -92,7 +92,8 @@ export async function buildOfficialPluginReleases({
         const result = await (dependencies.execute ?? execute)(process.execPath, [
           join(root, 'frontend/scripts/build-workspace-plugins.ts'), browserOutput,
           '--selected', browserIds.join(','),
-        ], { cwd: join(root, 'frontend'), windowsHide: true, timeout: 1800000 });
+        ], { cwd: join(root, 'frontend'), windowsHide: true, timeout: 1800000,
+          env: { ...process.env, DEVICEFORGE_REUSE_BROWSER_BUILD: process.env.DEVICEFORGE_REUSE_BROWSER_BUILD ?? '1' } });
         if (result.stdout) process.stdout.write(result.stdout);
         if (result.stderr) process.stderr.write(result.stderr);
         return readJson(join(browserOutput, 'build-report.json'));

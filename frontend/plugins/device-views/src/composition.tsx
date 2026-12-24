@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { type DeviceScreenSource } from '@deviceforge/devices/model';
 import { resolveSource } from './sources.ts';
+import { useDockActions } from './dock-actions.ts';
 import { SourceScreen } from './pages/devices/screen/SourceScreen.tsx';
 import type { DeviceRef, HostContext } from '@deviceforge/plugin-sdk';
 import { DeviceScreen } from './pages/devices/screen/index.tsx';
@@ -42,7 +43,8 @@ export function LocalScreen({ context, screenInstanceId, identity, signal, activ
 export function SourceView({ context, screenInstanceId, device, source, signal }: {
   context: HostContext; screenInstanceId: string; device: string; source: DeviceScreenSource; signal: AbortSignal;
 }) {
-  const studio = useStudioTargets(context, screenInstanceId);
+  const studio = { ...useStudioTargets(context, screenInstanceId),
+    dock: useDockActions(context, screenInstanceId, device, signal, true) };
   return <SourceScreen context={context} screenInstanceId={screenInstanceId} device={device} source={source} signal={signal} studio={studio} />;
 }
 
@@ -57,6 +59,7 @@ export function ScreenComposition({ services, context, screenInstanceId, active,
   const [panelOpen, setPanelOpen] = useState(false);
   const [launcherRequest, requestLauncher] = useState(0);
   const { actionTarget, pages } = useStudioTargets(context, screenInstanceId);
+  const dock = useDockActions(context, screenInstanceId, deviceIdentity(reference ?? null), signal ?? context.signal, active);
   useEffect(() => {
     const release = context.extensions?.subscribeEvent(DEVICE_WORKBENCH_PANE_EVENT, (event) => {
       const data = event.data;
@@ -70,5 +73,5 @@ export function ScreenComposition({ services, context, screenInstanceId, active,
   const sampleOnLaunch = launchSampler(context, deviceIdentity(services.devices.snapshot().selection));
   return <DeviceScreen services={services} active={active} onPaneChange={() => setPanelOpen(true)}
     {...(reference ? { canvas: { context, canvasId: screenInstanceId, reference, signal: signal ?? context.signal } } : {})}
-    studio={{ pages, actionTarget, panelOpen: panelOpen && active, setPanelOpen, launcherRequest, sampleOnLaunch }} />;
+    studio={{ pages, actionTarget, dock, panelOpen: panelOpen && active, setPanelOpen, launcherRequest, sampleOnLaunch }} />;
 }

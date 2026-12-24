@@ -96,7 +96,7 @@ pub(crate) async fn checked<T>(
     let cancel = context.cancellation();
     tokio::select! {
         biased;
-        _=tokio::time::sleep_until(context.deadline().into())=>Err("直播业务期限已到期".into()),
+        _=tokio::time::sleep_until(context.deadline().into()), if !context.open_ended() =>Err("直播业务期限已到期".into()),
         _=cancel.cancelled()=>Err("直播已取消".into()),
         result=work=>result,
     }
