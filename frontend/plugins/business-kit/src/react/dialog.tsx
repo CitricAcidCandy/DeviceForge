@@ -32,7 +32,7 @@ function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        'fixed inset-0 z-50 bg-[var(--overlay)] backdrop-blur-[3px] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0',
+        'fixed inset-0 z-50 bg-[var(--overlay)] backdrop-blur-[3px]',
         className,
       )}
       {...props}
@@ -72,7 +72,7 @@ function DialogContentBody({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          '@container fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-auto rounded-studio border bg-surface-elevated p-6 shadow-pop outline-none motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150 sm:max-w-lg',
+          '@container fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-auto rounded-studio border bg-surface-elevated p-6 shadow-pop outline-none sm:max-w-lg',
           '@max-[768px]:[:where(&_button)]:min-h-[44px] @max-[768px]:[:where(&_[data-slot=input])]:min-h-[44px] @max-[768px]:[:where(&_[data-slot=select-trigger])]:min-h-[44px]',
           '@max-[768px]:[:where(&_[data-slot=dialog-close])]:min-w-[44px] @max-[768px]:[:where(&_[data-slot=dialog-close])]:min-h-[44px] @max-[768px]:[:where(&_[data-slot=dialog-close])]:inline-flex @max-[768px]:[:where(&_[data-slot=dialog-close])]:items-center @max-[768px]:[:where(&_[data-slot=dialog-close])]:justify-center',
           '@max-[768px]:[:where(&_[data-slot=dialog-header])]:[--dialog-header-padding-right:36px]',
@@ -116,7 +116,7 @@ function DialogFooter({
   return (
     <div
       data-slot="dialog-footer"
-      className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-end', className)}
+      className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end', className)}
       {...props}
     >
       {children}
@@ -146,7 +146,7 @@ function DialogDescription({
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn('text-sm text-muted-foreground', className)}
+      className={cn('text-sm leading-relaxed text-pretty wrap-anywhere text-muted-foreground', className)}
       {...props}
     />
   );

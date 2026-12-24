@@ -70,7 +70,7 @@ export async function configuration(host, fixture, setting) {
   assert.equal(updated.values.setting, setting);
 }
 export async function rpc(host, name, args = {}) {
-  const response = await fetch(host.base + '/mcp', {
+  const response = await fetch(host.base + '/mcp?mode=full', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',

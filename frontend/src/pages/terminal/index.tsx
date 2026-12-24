@@ -272,7 +272,7 @@ export function TerminalPage({ services }: { services: ProductServices }) {
             aria-hidden="true"
           />
           <span className="shrink-0 text-[13px] text-[color:var(--media-foreground)]">
-            {session ? shortId(session.id) : '未打开'}
+            {session ? shortId(session.id) : '未开始'}
           </span>
           {session && (
             <>
@@ -283,9 +283,9 @@ export function TerminalPage({ services }: { services: ProductServices }) {
             </>
           )}
           <span className="min-w-0 flex-1" />
-          <span className="hidden shrink-0 sm:inline">交互终端</span>
+          <span className="hidden shrink-0 sm:inline">终端</span>
           {session && (
-            <span className="hidden shrink-0 opacity-70 md:inline">游标 {snapshot.cursor}</span>
+            <span className="hidden shrink-0 opacity-70 md:inline">光标 {snapshot.cursor}</span>
           )}
           <button
             type="button"
@@ -320,7 +320,7 @@ export function TerminalPage({ services }: { services: ProductServices }) {
                   void action.run((signal) => terminal.query(signal), { quiet: true })
                 }
               >
-                重查会话状态
+                刷新会话状态
               </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={!session || session.status !== 'finished'}
@@ -384,10 +384,10 @@ export function TerminalPage({ services }: { services: ProductServices }) {
 
         <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 bg-white/[0.03] px-3.5 py-2 text-[12px] text-[color:var(--media-muted)]">
           <span>{session ? inputText[snapshot.inputState] : '选择档案并打开新会话'}</span>
-          <span>
-            点击终端输入 · Tab 补全 · ↑↓ 历史 · Ctrl+C 中断 · Ctrl+Shift+C 复制 · 浏览器粘贴 /
-            Ctrl+Shift+V
-          </span>
+          <details className="min-w-0">
+            <summary className="cursor-pointer">快捷键</summary>
+            <span className="block pt-1">点击终端输入 · Tab 补全 · ↑↓ 历史 · Ctrl+C 中断 · Ctrl+Shift+C 复制 · 浏览器粘贴 / Ctrl+Shift+V</span>
+          </details>
           <button
             type="button"
             className="ml-auto underline underline-offset-2"
@@ -398,7 +398,7 @@ export function TerminalPage({ services }: { services: ProductServices }) {
           </button>
         </div>
         <p className="border-t border-white/10 px-3.5 py-2 text-xs text-[color:var(--media-muted)]">
-          切换功能页可继续保留；刷新或关闭页面将尝试结束当前会话。
+          切换页面会保留会话。刷新或关闭页面会尝试结束会话。
         </p>
       </div>
 

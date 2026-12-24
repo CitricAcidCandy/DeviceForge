@@ -27,7 +27,7 @@ function CursorTools({ samples, span, selected, session, onSelect }: SampleBoard
   return (
     <div data-side={position > 50 ? 'left' : 'right'} data-live-lock={live && locked}
       className="relative flex min-h-8 flex-wrap items-center gap-x-4 text-studio-note text-studio-legend data-[side=right]:justify-end @max-[490px]/plot:pb-9 @max-[670px]/plot:data-[live-lock=true]:pb-9">
-      <span data-time-label={time} className="absolute bottom-0 left-[clamp(56px,var(--time-position),calc(100%-56px))] flex h-8 min-w-20 -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-md bg-studio-tag px-2 font-mono text-studio-action font-medium text-studio-trace"
+      <span data-time-label={time} className="absolute bottom-0 left-[clamp(56px,var(--time-position),calc(100%-56px))] flex h-8 min-w-20 -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-md bg-studio-tag px-2 font-mono text-studio-action font-medium text-studio-readout"
           style={timePosition(position)}>
           {Number.isInteger(time) ? time.toFixed(1) : Number(time.toFixed(3))} s
       </span>
@@ -35,8 +35,8 @@ function CursorTools({ samples, span, selected, session, onSelect }: SampleBoard
         {locked && live && <span className="ml-2">· 落后 {Number(lag.toFixed(3))} s</span>}
       </span>
       {locked && (
-        <button type="button" onClick={action} aria-label={live ? '恢复跟随' : '跳到末尾'}
-          className="min-h-8 shrink-0 rounded px-1 text-studio-action text-studio-trace hover:bg-studio-grid focus-visible:ring-2 focus-visible:ring-studio-trace disabled:opacity-60 motion-safe:transition-colors motion-safe:duration-[120ms]">
+        <button data-feedback="press" type="button" onClick={action} aria-label={live ? '恢复跟随' : '跳到末尾'}
+          className="min-h-8 shrink-0 rounded px-1 text-studio-action text-studio-readout hover:bg-studio-grid focus-visible:ring-2 focus-visible:ring-studio-trace disabled:opacity-60 motion-safe:transition-colors motion-safe:duration-[120ms]">
           {live ? '恢复跟随' : '跳到末尾'} <span aria-hidden="true">→</span>
         </button>
       )}
@@ -71,9 +71,9 @@ function StreamBoard(props: SampleBoardProps) {
     <div aria-label="采样数据面板" data-performance-board className="min-w-0 shrink-0 tabular-nums">
       <div data-shared-time-canvas className="[--readings:190px] [--start:var(--studio-compact)] [--end:25px] @min-[940px]/performance:[--readings:240px] @max-[600px]/performance:[--readings:2rem]">
         {count > pageSize && <div className="flex items-center justify-end gap-4 py-2 text-sm">
-          <button type="button" disabled={!page} onClick={() => setPage(page - 1)}>上一组</button>
+          <button data-feedback="press" type="button" disabled={!page} onClick={() => setPage(page - 1)}>上一组</button>
           <span>{page + 1} / {Math.ceil(count / pageSize)}</span>
-          <button type="button" disabled={(page + 1) * pageSize >= count} onClick={() => setPage(page + 1)}>下一组</button>
+          <button data-feedback="press" type="button" disabled={(page + 1) * pageSize >= count} onClick={() => setPage(page + 1)}>下一组</button>
         </div>}
         {series.map(({ key, metric, values }, index) => {
           const main = index === 0;
@@ -82,7 +82,7 @@ function StreamBoard(props: SampleBoardProps) {
           return (
             <section key={key} aria-label={metric.label} data-stream-metric={metric.id}
               className={main
-                ? 'grid grid-cols-[var(--readings)_minmax(0,1fr)] items-center rounded-studio bg-studio-black py-3 pl-(--start) pr-(--end) text-studio-white [--studio-scope:var(--studio-black)] [--studio-grid:var(--studio-divider)] [--studio-legend:var(--studio-muted)] [--studio-trace:var(--studio-lime)] [--studio-signal:var(--studio-lime)] [--studio-tag:var(--studio-divider)] @max-[600px]/performance:grid-cols-1'
+                ? 'grid grid-cols-[var(--readings)_minmax(0,1fr)] items-center rounded-studio bg-studio-black py-3 pl-(--start) pr-(--end) text-studio-white [--studio-readout:var(--studio-white)] [--studio-scope:var(--studio-black)] [--studio-grid:var(--studio-divider)] [--studio-legend:var(--studio-muted)] [--studio-trace:var(--studio-lime)] [--studio-signal:var(--studio-lime)] [--studio-tag:var(--studio-divider)] @max-[600px]/performance:grid-cols-1'
                 : comparisonRow + ' min-h-[110px] border-b border-hairline'}>
               <div className="min-w-0 pr-8 @max-[600px]/performance:flex @max-[600px]/performance:flex-wrap @max-[600px]/performance:items-center @max-[600px]/performance:gap-3">
                 <h3 className="truncate text-studio-action" title={metric.id}>{metric.label} · {scope}</h3>
@@ -126,7 +126,7 @@ function AndroidBoard(props: SampleBoardProps) {
   const current = samples[selected];
   if (!current) return (
     <div aria-label="等待采样数据" className="flex min-h-[120px] flex-1 items-center justify-center">
-      <p role="status" className="text-studio-action text-muted-foreground">尚无采样数据</p>
+      <p role="status" className="text-studio-action text-muted-foreground">{session?.running ? '正在等待首个样本…' : '尚无采样数据'}</p>
     </div>
   );
   const fps = data.fps[selected] ?? null;
@@ -140,7 +140,7 @@ function AndroidBoard(props: SampleBoardProps) {
           <div className="pt-6 @min-[940px]/performance:pt-8 @max-[600px]/performance:flex @max-[600px]/performance:flex-wrap @max-[600px]/performance:items-center @max-[600px]/performance:gap-3">
             <h3 className="text-studio-action font-medium @min-[940px]/performance:text-studio-section">帧率　/　FPS</h3>
             <div aria-label="帧率当前读数" data-long={fps !== null && fps >= 99.95}
-              className="mt-2 text-studio-display font-semibold tracking-tight text-studio-trace data-[long=true]:text-[40px] @min-[940px]/performance:mt-6 @min-[940px]/performance:text-studio-hero @min-[940px]/performance:data-[long=true]:text-[54px] @max-[600px]/performance:mt-0">
+              className="mt-2 text-studio-display font-semibold tracking-tight text-studio-readout data-[long=true]:text-[40px] @min-[940px]/performance:mt-6 @min-[940px]/performance:text-studio-hero @min-[940px]/performance:data-[long=true]:text-[54px] @max-[600px]/performance:mt-0">
               {fixed(fps)}
             </div>
             <dl className="mt-4 grid w-fit grid-cols-[auto_auto] gap-x-4 gap-y-2 text-studio-note text-studio-legend @min-[940px]/performance:mt-5 @min-[940px]/performance:gap-y-3 @min-[940px]/performance:text-studio-action @max-[600px]/performance:mt-0 @max-[600px]/performance:flex @max-[600px]/performance:flex-wrap @max-[600px]/performance:gap-2">
@@ -176,7 +176,7 @@ function AndroidBoard(props: SampleBoardProps) {
         {(!session || samples.some((sample) => sample.frameUrl)) && <FrameStrip {...props} />}
       </div>
       {!session && <StackSection sample={current} selected={selected} note={stackNote} />}
-      {current.frameNote && <p className="text-studio-meta text-muted-foreground">画面关联：{current.frameNote}</p>}
+      {current.frameNote && <p className="text-studio-meta text-muted-foreground">{current.frameNote}</p>}
     </div>
   );
 }

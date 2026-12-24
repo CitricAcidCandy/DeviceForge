@@ -65,7 +65,7 @@ function MessageItem({ item, controller }: { item: GlobalMessage; controller: Me
       />
       <div className="message-content">
         <ToastPrimitive.Title className="message-title">{item.title}</ToastPrimitive.Title>
-        {item.description && (
+        {item.description && item.description.trim() !== item.title.trim() && (
           <ToastPrimitive.Description className="message-description">
             {item.description}
           </ToastPrimitive.Description>
@@ -96,7 +96,7 @@ function MessageItem({ item, controller }: { item: GlobalMessage; controller: Me
         {hasDetails && (
           <details className="message-diagnostics" data-message-details>
             <summary>查看详情</summary>
-            <div className="message-diagnostics-content">
+            <div data-feedback="popup" className="message-diagnostics-content">
               {item.level === 'error' && <p>{item.title}</p>}
               {diagnostics.map((detail, index) => (
                 <div className="message-detail" key={`${detail.label}-${index}`}>

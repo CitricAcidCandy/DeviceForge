@@ -10,6 +10,7 @@ import type {
 import { createDevices } from '../src/features/devices/models/devices.ts';
 import type { DeviceGateway } from '../src/features/devices/models/devices.ts';
 import { createWorkspaceRegistry } from '../src/plugins/workspace/index.ts';
+import { createPointRegistry } from '../src/plugins/points/registry.ts';
 import { DEVICE_WORKBENCH_INSTANCE_ID, DEVICES_PLUGIN_ID } from '../plugins/devices/src/contracts.ts';
 import { registerCompositionStartupImports } from './composition-startup-imports.ts';
 import { deferred } from './fixtures.ts';
@@ -108,6 +109,8 @@ async function fixture(read: DeviceGateway['refreshProviders'], discover?: Devic
     },
   };
   const forbidden = async (): Promise<never> => { throw new Error('工作台观测单元不得执行任务或真实请求'); };
+  const points = createPointRegistry();
+  const accessPoints = (pluginId: string) => points.access({ pluginId, generation: 1, signal: lifetime.signal, track: release => release });
   const context: HostContext = {
     apiVersion: 2, signal: lifetime.signal, ui, devices, submit: forbidden, getJob: forbidden, cancelJob: forbidden,
     listOperations: async () => ({ data: [], logId: null }),
@@ -117,6 +120,7 @@ async function fixture(read: DeviceGateway['refreshProviders'], discover?: Devic
     },
     onDispose(release) { releases.push(release); return release; },
     extensions: {
+      points: accessPoints(DEVICES_PLUGIN_ID),
       catalog: () => ({ components: [], modules: [], commands: [], services: [] }),
       executeCommand: forbidden, callService: forbidden,
       subscribeEvent(name, listener) {
@@ -151,7 +155,14 @@ async function fixture(read: DeviceGateway['refreshProviders'], discover?: Devic
   });
   let stopped = false;
   return {
-    element, ui, devices, counts, debugEvents, providerSignals,
+    element, ui, devices, counts, debugEvents, providerSignals, accessPoints,
+    async remount() {
+      await act(async () => {
+        await Promise.all([...closing]);
+        assert.ok(ui.mount);
+        await ui.mount(DEVICE_WORKBENCH_INSTANCE_ID, element, lifetime.signal);
+      });
+    },
     observation() {
       const value = states.get(observationKey);
       assert.ok(value && typeof value === 'object' && !Array.isArray(value), '工作台观测须由所属插件的状态入口发布');
@@ -182,7 +193,7 @@ async function fixture(read: DeviceGateway['refreshProviders'], discover?: Devic
     async dispose() {
       try { await this.stop(); }
       finally {
-        model.dispose(); registry.dispose(); await removeUi(); imports.dispose(); browser.window.close();
+        points.dispose(); model.dispose(); registry.dispose(); await removeUi(); imports.dispose(); browser.window.close();
         for (const [name, descriptor] of saved) {
           if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name);
         }
@@ -190,6 +201,41 @@ async function fixture(read: DeviceGateway['refreshProviders'], discover?: Devic
     },
   };
 }
+
+test('资料按完整引用替换选机与工作台显示，撤销后保留原设备选择', async () => {
+  const reference = { providerId: lateProvider.id, generation: lateProvider.generation, localId: 'test-1' };
+  const f = await fixture(async () => ({ data: [lateProvider], logId: null }), async () => ({
+    data: { provider: lateProvider, observedAt: 1000, discoveryJobId: 'found',
+      devices: [{ reference, state: 'online', model: '原型号', capabilities: [] }] }, logId: null }));
+  try {
+    await f.flush();
+    const points = f.accessPoints('example_helper');
+    const point = { id: 'deviceforge_devices.profiles', version: '1' };
+    const entry = { id: 'example_helper.devices', point, data: { revision: 1 }, payload: [
+      { reference: { ...reference, generation: 'stale' }, profile: { alias: '过期资料' } },
+      { reference: { ...reference, providerId: 'other' }, profile: { alias: '其他平台' } },
+      { reference, profile: { alias: 12, unknown: '无效' } },
+      { reference, profile: { alias: '测试手机', system: 'Android 11', cpu: '处理器A', memory: '8G' } },
+      { reference, profile: { alias: '重复资料' } },
+    ] };
+    const handle = await act(async () => points.contribute(entry));
+    assert.doesNotMatch(JSON.stringify(points.catalog()), /测试手机/);
+    const button = f.element.querySelector<HTMLButtonElement>('button[aria-label^="测试手机，"]');
+    assert.ok(button);
+    await act(async () => { button.click(); });
+    assert.match(f.element.textContent ?? '', /处理器A · 8G/);
+    await f.click('使用 测试手机');
+    await f.remount();
+    assert.deepEqual(f.devices.snapshot().selection, reference);
+    assert.equal(f.devices.snapshot().selected?.model, '原型号');
+    assert.equal(f.element.querySelector('h2[title="测试手机"]')?.textContent, '测试手机');
+    assert.match(f.element.querySelector('dl[aria-label="设备信息"]')?.textContent ?? '', /Android 11.*原型号.*处理器A · 8G/);
+    await act(async () => { await handle.dispose(); });
+    assert.ok(f.element.querySelector('h2[title="原型号"]'));
+    assert.deepEqual(f.devices.snapshot().selection, reference);
+    assert.equal(f.counts.selections, 1);
+  } finally { await f.dispose(); }
+});
 
 test('首读挂起时直接进入选机页，确认零提供者后在原列表提示检查插件', async () => {
   const pending = deferred<HostResult<readonly DeviceProviderInfo[]>>();
@@ -201,13 +247,13 @@ test('首读挂起时直接进入选机页，确认零提供者后在原列表�
     assert.ok(f.element.querySelector('[aria-label="设备画布"] img'));
     assert.equal(f.element.querySelector('aside[aria-label="设备选择"]'), null);
     assert.match(f.element.textContent ?? '', /正在读取设备列表/);
-    assert.doesNotMatch(f.element.textContent ?? '', /还没有可用的设备提供者/);
+    assert.doesNotMatch(f.element.textContent ?? '', /暂无可用的设备插件/);
     assert.equal(f.counts.aggregates, 1);
     assert.equal(f.counts.directories, 0);
     pending.resolve({ data: [], logId: 'empty-provider-log' });
     await f.flush();
-    assert.match(f.element.textContent ?? '', /还没有可用的设备提供者/);
-    assert.match(f.element.textContent ?? '', /启用状态和依赖/);
+    assert.match(f.element.textContent ?? '', /暂无可用的设备插件/);
+    assert.match(f.element.textContent ?? '', /是否启用、是否缺少依赖/);
     assert.equal(f.element.querySelector('a[href="#/marketplace"]')?.textContent, '检查插件');
     assert.equal(f.element.querySelector('input[type="search"]'), input);
     assert.doesNotMatch(f.element.textContent ?? '', /正在读取设备列表/);
@@ -296,7 +342,7 @@ test('首读失败显示原日志，显式目录读取成功恢复空态且历�
     await f.flush();
     assert.match(f.element.textContent ?? '', /设备列表读取失败/);
     assert.match(f.element.textContent ?? '', /original-directory-log/);
-    assert.doesNotMatch(f.element.textContent ?? '', /还没有可用的设备提供者/);
+    assert.doesNotMatch(f.element.textContent ?? '', /暂无可用的设备插件/);
     assert.equal(f.counts.aggregates, 1, '失败不自动重试聚合目录');
     assert.equal(f.debugEvents.length, 1);
     assert.equal(f.debugEvents[0]?.metadata?.logId, 'original-directory-log');
@@ -304,7 +350,7 @@ test('首读失败显示原日志，显式目录读取成功恢复空态且历�
     await f.click('刷新设备列表');
     assert.equal(f.observation().status, 'confirmed', '成功的零提供者观测也必须结束失败状态');
     assert.equal(f.element.querySelector('section[aria-label="选择设备"]'), null);
-    assert.match(f.element.textContent ?? '', /还没有可用的设备提供者/);
+    assert.match(f.element.textContent ?? '', /暂无可用的设备插件/);
     assert.doesNotMatch(f.element.textContent ?? '', /设备列表读取失败|original-directory-log/);
     assert.deepEqual(f.debugEvents, historical, '新成功不擦掉本次历史失败诊断');
     assert.equal(f.counts.aggregates, 2);
@@ -337,7 +383,7 @@ test('手动目录接管首读后旧取消和晚到结果不覆盖当前状态�
     await f.flush();
     assert.deepEqual(f.observation(), confirmed);
     assert.deepEqual(f.devices.snapshot().providers, []);
-    assert.match(f.element.textContent ?? '', /还没有可用的设备提供者/);
+    assert.match(f.element.textContent ?? '', /暂无可用的设备插件/);
     assert.doesNotMatch(f.element.textContent ?? '', /设备列表读取失败|late-old-log/);
     assert.equal(f.debugEvents.length, 0, '接管导致的旧取消不登记为新失败');
     assert.equal(f.counts.aggregates, 2);

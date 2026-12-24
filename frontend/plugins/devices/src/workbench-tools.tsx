@@ -20,7 +20,7 @@ export function WorkbenchTools(props: {
     setOwned({ context, operations });
     return () => { controller.abort(); operations.dispose(); };
   }, [props.context]);
-  return owned ? <LoadedTools {...props} owned={owned} /> : <p className="p-5 text-xs text-muted-foreground">正在读取公开能力目录</p>;
+  return owned ? <LoadedTools {...props} owned={owned} /> : <p className="p-5 text-xs text-muted-foreground">正在加载设备工具…</p>;
 }
 function LoadedTools({ kind, owned, provider, reference, onShowPane }: {
   readonly kind: 'connection' | 'capabilities'; readonly owned: { context: HostContext; operations: OperationSource };
@@ -32,7 +32,7 @@ function LoadedTools({ kind, owned, provider, reference, onShowPane }: {
   const refresh = useCallback(() => {
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
-    const timer = setTimeout(() => controller.abort(new Error('能力目录读取超时')), 10000);
+    const timer = setTimeout(() => controller.abort(new Error('加载设备操作超时，请重试')), 10000);
     void owned.operations.list(AbortSignal.any([owned.context.signal, controller.signal])).catch(() => {
       // 公开目录已保留错误和日志，显示由业务表单负责，不重新派发动作。
     }).finally(() => clearTimeout(timer));
@@ -41,7 +41,6 @@ function LoadedTools({ kind, owned, provider, reference, onShowPane }: {
   return <div className="@container/device-tools min-h-0 min-w-0">
     {kind === 'connection'
       ? <DeviceConnections context={owned.context} operations={owned.operations} initialProvider={provider} onRefresh={refresh} />
-      : <><button type="button" onClick={refresh} className="ml-5 mt-4 text-xs text-primary">刷新能力目录</button>
-        <DeviceCapabilities context={owned.context} operations={owned.operations} reference={reference} onShowPane={onShowPane} /></>}
+      : <DeviceCapabilities onRefresh={refresh} context={owned.context} operations={owned.operations} reference={reference} onShowPane={onShowPane} />}
   </div>;
 }

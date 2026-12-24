@@ -180,6 +180,8 @@ node scripts/pack-plugin-release.mjs publish --directory artifacts/my-mirroring-
 
 plan 只读本地完整闭包，输出来源三重身份、资源数量和分类转换，不访问远端。publish 再核验实际字节，HEAD 核对已有 SHA 和长度，缺失才流式上传，release.json 最后上传，catalog 最后提交。任一资源失败不发布目录，不自动覆盖已有 ID/version。旧官方业务分类 device/utility 显式映射为资源服务允许的 function，并在计划中列出前后值。
 
+`--market` 指向的 `market.json` 用 `details.classification` 传递[三维分类](../../cli/README.md)。计划和发布沿用 CLI 校验规则，旧版 `categories` 的映射不影响 `details.classification.categories`。复合包从主组件开始逐维合并并去重，合并后任一维度超过 16 项会报错。未声明的维度不写入目录条目，以便继承。
+
 发布器使用既有资源服务 `/api/v1/resources` 和 `/api/v1/catalog`，该服务响应是普通 JSON；统一安装 API 使用 v2 日志包装。两者不会混用协议。
 
 ## CLI

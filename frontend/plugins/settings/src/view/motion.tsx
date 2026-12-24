@@ -3,7 +3,7 @@ import type { ReactNode, RefObject } from 'react';
 import { gsap } from 'gsap';
 
 function canAnimate(element: HTMLElement) {
-  return !document.hidden && !element.parentElement?.closest('[hidden]') &&
+  return !document.hidden && !element.parentElement?.closest('[hidden], .reduce-motion') &&
     typeof window.matchMedia === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 

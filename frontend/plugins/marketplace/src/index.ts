@@ -5,12 +5,12 @@ import { createMarketplace } from './model/index.ts';
 export interface MarketplacePluginIdentity { readonly id: string; readonly version: string; readonly apiVersion?: 2 }
 
 /** 激活只登记公开能力；管理依赖齐备后开放页面，首次挂载才创建业务模型。 */
-export function createMarketplacePlugin(identity: MarketplacePluginIdentity): WebPlugin {
+export function createMarketplacePlugin(identity: MarketplacePluginIdentity, createController = createMarketplace): WebPlugin {
   return {
     ...identity, apiVersion: 2, panels: [],
     async activate(context) {
       if (!context.extensions?.register) throw new Error('市场插件需要公开动态贡献注册');
-      const marketplace = createMarketplace();
+      const marketplace = createController();
       context.onDispose(marketplace.dispose);
       context.extensions.register({ services: [{
         id: `${identity.id}.preferences`, version: '1',

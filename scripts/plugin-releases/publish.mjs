@@ -1,6 +1,7 @@
 // 仅显式发布才写远端；先校验完整闭包，再上传资源，目录条目最后提交。
 import { createReadStream } from 'node:fs';
 import { basename, join } from 'node:path';
+import { marketDetails } from '../../cli/src/plugin-authoring/core/market.mjs';
 import { readJson, verifyFile } from './io.mjs';
 import { releaseResources } from './contract.mjs';
 import { dependencyDelivery } from './dependencies.mjs';
@@ -90,7 +91,6 @@ function catalogEntry(metadata, manifest, sha256) {
     'license',
     'homepage',
     'visibility',
-    'details',
   ];
   const entry = Object.fromEntries(
     fields.filter((key) => metadata[key] !== undefined).map((key) => [key, metadata[key]]),
@@ -102,7 +102,7 @@ function catalogEntry(metadata, manifest, sha256) {
     categories,
     resource_id: sha256,
     details: {
-      ...(metadata.details ?? {}),
+      ...marketDetails(metadata),
       release_format_version: manifest.format_version,
       host_api_version: manifest.host_api_version,
     },

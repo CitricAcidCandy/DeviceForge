@@ -1,4 +1,5 @@
 import { Button } from '../../../../components/Button/index.tsx';
+import { feedback } from '../../../../components/Pressable/index.tsx';
 import {
   Select,
   SelectContent,
@@ -32,14 +33,21 @@ export interface ThreadStatusView {
 
 const modeLabels: Readonly<Record<AiMode, string>> = {
   stream: '实时回答',
-  single: '单次任务',
-  turn: '线程续聊',
-  assistant: '编排助手',
+  single: '单次回答',
+  turn: '继续对话',
+  assistant: '任务助手',
 };
 
+function sessionStatusLabel(status: string) {
+  if (status === 'running' || status === 'pending') return '进行中';
+  if (status === 'succeeded' || status === 'completed' || status === 'finished') return '已完成';
+  if (status === 'failed') return '失败';
+  if (status === 'cancelled' || status === 'canceled') return '已停止';
+  return status;
+}
+
 /**
- * 对话设置抽屉：连接方式、执行方式、项目与线程、线程操作。
- * 主界面不再常驻这些内容，配置类动作统一收在这里。
+ * 对话设置抽屉只放低频配置。常用输入留在主区，低频会话维护操作收进高级区。
  */
 export function AiSettingsSheet({
   open,
@@ -104,11 +112,17 @@ export function AiSettingsSheet({
             对话设置
           </SheetTitle>
           <SheetDescription className="text-[12px] text-[color:var(--text-faint)]">
-            连接方式与线程操作只影响新请求。
+            调整后会保留当前输入内容。
           </SheetDescription>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+          {busy && (
+            <div role="status" data-feedback="panel" className="flex items-center gap-2 rounded-lg bg-[color:var(--accent)] px-3 py-2 text-[12px] text-[color:var(--primary)]">
+              <span className="size-1.5 animate-pulse rounded-full bg-[color:var(--primary)]" aria-hidden="true" />
+              正在处理，请稍候…
+            </div>
+          )}
           <section className="flex flex-col gap-2">
             <h3 className="text-[11px] font-medium tracking-[0.12em] text-[color:var(--text-faint)]">
               连接方式
@@ -118,9 +132,11 @@ export function AiSettingsSheet({
                 <button
                   key={item}
                   type="button"
+                  disabled={busy}
+                  data-feedback="press"
                   onClick={() => onProviderChange(item)}
                   className={cn(
-                    'flex-1 rounded-[5px] py-1.5 text-[12px] font-medium transition-colors',
+                    `flex-1 rounded-[5px] py-1.5 text-[12px] font-medium ${feedback.choice}`,
                     provider === item
                       ? 'bg-[color:var(--card)] text-[color:var(--text-strong)] shadow-sm'
                       : 'text-[color:var(--text-muted)]',
@@ -133,8 +149,8 @@ export function AiSettingsSheet({
           </section>
 
           <section className="flex flex-col gap-2">
-            <h3 className="text-[11px] font-medium tracking-[0.12em] text-[color:var(--text-faint)]">
-              执行方式
+              <h3 className="text-[11px] font-medium tracking-[0.12em] text-[color:var(--text-faint)]">
+              回答方式
             </h3>
             <Select
               value={mode}
@@ -144,7 +160,7 @@ export function AiSettingsSheet({
                   onModeChange(value);
               }}
             >
-              <SelectTrigger aria-label="执行方式">
+               <SelectTrigger aria-label="回答方式">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -160,32 +176,35 @@ export function AiSettingsSheet({
 
           <section className="flex flex-col gap-3">
             <h3 className="text-[11px] font-medium tracking-[0.12em] text-[color:var(--text-faint)]">
-              项目与线程
+              项目与会话
             </h3>
             <Field
-              label="项目 ID"
+              label="项目"
               value={project}
               onChange={onProjectChange}
-              placeholder="服务器白名单中的 ID"
+              placeholder="输入项目名称或 ID"
             />
-            <Field label="线程 ID" value={thread} onChange={onThreadChange} placeholder="留空则新建" />
+             <Field label="会话 ID" value={thread} onChange={onThreadChange} placeholder="留空，新建会话" />
           </section>
 
           <section className="flex flex-col gap-2">
             <h3 className="text-[11px] font-medium tracking-[0.12em] text-[color:var(--text-faint)]">
-              实时会话
+              历史会话
             </h3>
             {records.length === 0 ? (
-              <p className="text-[12px] text-[color:var(--text-ghost)]">还没有记录。</p>
+               <p className="text-[12px] text-[color:var(--text-ghost)]">还没有可继续的会话。</p>
             ) : (
               <div className="flex flex-col gap-0.5">
                 {records.map((item) => (
                   <button
                     key={item.id}
                     type="button"
+                    data-feedback="press"
+                    aria-pressed={resumeId === item.id}
+                    title={item.id}
                     onClick={() => onResumeIdChange(item.id)}
                     className={cn(
-                      'flex items-center justify-between gap-2 rounded-[5px] px-2 py-1.5 text-left transition-colors',
+                      `flex items-center justify-between gap-2 rounded-[5px] px-2 py-1.5 text-left ${feedback.item}`,
                       resumeId === item.id
                         ? 'bg-[color:var(--accent)]'
                         : 'hover:bg-[color:var(--surface-hover)]',
@@ -195,7 +214,7 @@ export function AiSettingsSheet({
                       {item.id.slice(0, 12)}
                     </span>
                     <span className="shrink-0 text-[11px] text-[color:var(--text-faint)]">
-                      {item.status}
+                       {sessionStatusLabel(item.status)}
                     </span>
                   </button>
                 ))}
@@ -207,48 +226,38 @@ export function AiSettingsSheet({
               disabled={!resumeId || !project || busy}
               onClick={onResume}
             >
-              恢复所选会话
+                继续此会话
             </Button>
           </section>
 
           <section className="flex flex-col gap-2">
             <h3 className="text-[11px] font-medium tracking-[0.12em] text-[color:var(--text-faint)]">
-              线程操作
+              状态与操作
             </h3>
             <div className="flex flex-wrap gap-1.5">
-              <Button size="sm" variant="ghost" disabled={busy} onClick={onRefresh}>
-                刷新目录
+              <Button size="sm" variant="outline" disabled={busy} onClick={onRefresh}>
+                刷新项目
               </Button>
-              <Button size="sm" variant="ghost" disabled={!canStatus || busy} onClick={onCheckStatus}>
-                检查配置
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!thread || !project || !canQuery || busy}
-                onClick={onQueryThread}
-              >
-                查询线程
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!thread || !project || !canClose || busy}
-                onClick={onCloseThread}
-              >
-                关闭线程
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!hasSession || busy}
-                onClick={onQuerySession}
-              >
-                查询会话状态
+              <Button size="sm" variant="outline" disabled={!canStatus || busy} onClick={onCheckStatus}>
+                检查连接
               </Button>
             </div>
+            <details className="rounded-lg border border-[color:var(--hairline)] px-3 py-2">
+              <summary data-feedback="press" className="cursor-pointer text-[12px] text-[color:var(--text-muted)]">更多会话操作</summary>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Button size="sm" variant="ghost" disabled={!thread || !project || !canQuery || busy} onClick={onQueryThread}>
+                  查看会话状态
+                </Button>
+                <Button size="sm" variant="ghost" disabled={!thread || !project || !canClose || busy} onClick={onCloseThread}>
+                  结束会话
+                </Button>
+                <Button size="sm" variant="ghost" disabled={!hasSession || busy} onClick={onQuerySession}>
+                  刷新当前状态
+                </Button>
+              </div>
+            </details>
             {qualification && (
-              <p className="text-[12px] leading-[1.6] text-[color:var(--text-muted)]">
+              <p role="status" data-feedback="panel" className="text-[12px] leading-[1.6] text-[color:var(--text-muted)]">
                 <span
                   className={cn(
                     'mr-1',
@@ -259,19 +268,20 @@ export function AiSettingsSheet({
                 >
                   ●
                 </span>
-                {qualification.ready ? '运行资格就绪' : '运行资格未就绪'}
+                  {qualification.ready ? '连接已就绪' : '连接未就绪'}
                 {qualification.reason ? ` · ${qualification.reason}` : ''}
               </p>
             )}
             {qualification && qualification.projects.length > 0 && (
-              <p className="font-mono text-[11px] leading-[1.6] text-[color:var(--text-ghost)]">
-                可用项目：{qualification.projects.join('、')}
-              </p>
+              <details className="text-[11px] text-[color:var(--text-ghost)]">
+                <summary data-feedback="press" className="cursor-pointer">可用项目（{qualification.projects.length}）</summary>
+                <p className="mt-1 break-words font-mono leading-[1.6]">{qualification.projects.join('、')}</p>
+              </details>
             )}
             {threadStatus && (
-              <p className="text-[12px] leading-[1.6] text-[color:var(--text-muted)]">
-                线程{threadStatus.closed ? '已关闭' : '开放'} · {threadStatus.turns} 轮 ·{' '}
-                {threadStatus.uncertain ? '状态待确认' : '状态已确认'}
+              <p role="status" data-feedback="panel" className="text-[12px] leading-[1.6] text-[color:var(--text-muted)]">
+                会话{threadStatus.closed ? '已结束' : '进行中'} · {threadStatus.turns} 轮 ·{' '}
+                {threadStatus.uncertain ? '结果待确认' : '状态已确认'}
               </p>
             )}
           </section>

@@ -2,13 +2,12 @@ import { useId } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 
-const { Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } = hostUi();
 export interface SelectFieldOption {
   readonly value: string;
   readonly label: ReactNode;
   readonly disabled?: boolean;
 }
-export type SelectFieldProps = Omit<ComponentProps<typeof Select>, 'children'> & {
+export type SelectFieldProps = Omit<ComponentProps<ReturnType<typeof hostUi>['Select']>, 'children'> & {
   readonly options: readonly SelectFieldOption[];
   readonly id?: string;
   readonly label?: ReactNode;
@@ -25,6 +24,7 @@ export function SelectField({
   options, id, label, placeholder = '请选择', hint, error, className, triggerClassName,
   'aria-label': ariaLabel, 'aria-describedby': describedBy, 'aria-invalid': ariaInvalid, ...props
 }: SelectFieldProps) {
+  const { Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } = hostUi();
   const generatedId = useId(), controlId = id ?? generatedId;
   const description = [describedBy, hint ? `${controlId}-hint` : null, error ? `${controlId}-error` : null]
     .filter(Boolean).join(' ');

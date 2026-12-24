@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /** 对已启动并安装 examples/extensions 的宿主核对 MCP 指南、设备提供者与自动化任务。 */
 import assert from 'node:assert/strict';
+import { fullMcpUrl } from './mcp-endpoint.mjs';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const host = process.argv[2] ?? 'http://127.0.0.1:17030';
-const mcp = process.argv[3] ?? 'http://127.0.0.1:17032/mcp';
+const mcp = fullMcpUrl(process.argv[3] ?? 'http://127.0.0.1:17032/mcp');
 const output = resolve(process.argv[4] ?? join(root, 'artifacts/extensions-acceptance/host-report.json'));
 const report = { timestamp: new Date().toISOString(), host, mcp, scope: '真实安装后的公开 HTTP/MCP；设备示例为模拟提供者；不含真机', cases: [] };
 const cases = report.cases;

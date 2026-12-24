@@ -2,6 +2,11 @@
 .schema-form > button { justify-self: end; }
 .schema-object { display: grid; gap: 1rem; min-width: 0; margin: 0; padding: 1rem; border: 1px solid var(--border); border-radius: .75rem; }
 .schema-object > legend { padding: 0 .35rem; font-weight: 650; }
+.schema-form > .schema-object { padding: 0; border: 0; gap: 1.25rem; }
+.schema-form > .schema-object > legend { margin-bottom: 1rem; padding: 0; }
+.schema-object .form-item { margin: 0; }
+.schema-object .form-item-content:has(> [data-slot='checkbox']) { padding-block: .5rem; }
+.schema-object > legend, .schema-object .form-item > label { overflow-wrap: anywhere; }
 .schema-object-row,.schema-array-row { display: flex; gap: .75rem; align-items: start; min-width: 0; }
 .schema-object-row > :first-child,.schema-array-row > :first-child { flex: 1; min-width: 0; }
 .schema-map-add { display: flex; align-items: center; gap: .5rem; }

@@ -192,7 +192,9 @@ impl FilePluginConfigurations {
         {
             return Err(Error::Invalid("插件目录必须为普通部署目录".into()));
         }
-        let manifest: apk_plugin_sdk::Manifest = storage::json(&directory.join("manifest.json"))?;
+        let runtime: crate::plugin_catalog::ServerManifest =
+            storage::json(&directory.join("manifest.json"))?;
+        let manifest = runtime.manifest;
         if manifest.id != id {
             return Err(Error::Invalid("插件配置身份与部署不一致".into()));
         }

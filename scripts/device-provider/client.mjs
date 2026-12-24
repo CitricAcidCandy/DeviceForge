@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
+import { requestUrl } from '../mcp-endpoint.mjs';
 
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/;
 
@@ -14,7 +15,7 @@ export async function poll(read, predicate, label, timeout = 12000) {
 }
 
 // 只处理公开 HTTP/MCP 与共享任务，不导入宿主内部实现。
-export function createClient(base, report) {
+export function createClient(base, report, { mcp } = {}) {
   let requestId = 0;
   const logIds = new Set();
   const call = async (path, options = {}) => {
@@ -24,7 +25,7 @@ export function createClient(base, report) {
     let response;
     let body;
     try {
-      response = await fetch(`${base}${path}`, {
+      response = await fetch(requestUrl(base, path, mcp), {
         headers: { 'content-type': 'application/json' },
         signal: AbortSignal.timeout(20000),
         ...options,
@@ -79,7 +80,7 @@ export function createClient(base, report) {
       headers: {
         'content-type': 'application/json',
         accept: 'application/json, text/event-stream',
-        origin: base,
+        origin: mcp ? new URL(mcp).origin : base,
       },
       body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
     });

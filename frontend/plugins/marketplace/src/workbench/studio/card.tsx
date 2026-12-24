@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type Ref } from 'react';
+import { memo, useState, type ReactNode, type Ref } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import { motion, useReducedMotion, type Transition } from 'motion/react';
 import { ArrowDownToLine, ArrowRight } from 'lucide-react';
@@ -15,6 +15,10 @@ import { Card, CardAction, CardContent, CardFooter, CardHeader, CardTitle } from
 import { PaintBackground } from './paint-background.tsx';
 import { paintThemeFor } from './paint-theme.ts';
 import { Badge } from './library/badge.tsx';
+
+export const VersionTag = memo(function VersionTag({ version }: { version: string }) {
+  return <Tag color="#87d068" variant="solid" data-marketplace-card-version className="min-w-0 max-w-full"><span className="block min-w-0 break-words whitespace-normal">v{version}</span></Tag>;
+});
 
 export interface StudioCardProps {
   entry: MarketplaceEntry;
@@ -120,7 +124,7 @@ export function StudioCard({ entry, installed, installedTab = false, installatio
     className="h-auto min-h-0 w-full min-w-0 justify-start p-0 text-left text-[21px] leading-7 font-bold tracking-tight whitespace-normal break-words text-studio-black"><span data-resource-title>{entry.name}</span></Button>;
   const preview = <motion.div className="absolute bottom-5 left-5" variants={{ idle: { y: 0 }, active: { y: -2 } }} transition={transition}><StudioPreview entry={entry} usage="catalogue" compact className="size-14 border border-border/70 bg-card text-card-foreground shadow-sm [&_svg]:size-7" triggerRef={previewTriggerRef} onOpen={(button) => open(button, onPreviewDetail)} /></motion.div>;
   return <motion.article data-studio-card data-installed={installedTab} data-card-library="shadcn-ui/card" data-emphasized={emphasized || undefined}
-    initial={false} animate={motionState} variants={{ idle: { y: 0 }, active: { y: -4 } }} transition={transition}
+    initial={false} animate={motionState} variants={{ idle: { y: 0 }, active: { y: -2 } }} transition={transition}
     onHoverStart={() => setHovered(true)} onHoverEnd={() => setHovered(false)} onFocusCapture={() => setFocused(true)}
     onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
     className="group/card relative isolate h-full w-full min-w-0">
@@ -132,7 +136,7 @@ export function StudioCard({ entry, installed, installedTab = false, installatio
         </div>
         <CardTitle className="flex min-h-[100px] min-w-0 flex-col items-start gap-2 px-5 py-5">
           <h3 className="w-full min-w-0">{title}</h3>
-          <Tag color="#87d068" variant="solid" data-marketplace-card-version className="min-w-0 max-w-full"><span className="block min-w-0 break-words whitespace-normal">v{installed?.version || entry.version}</span></Tag>
+          <VersionTag version={installed?.version || entry.version} />
         </CardTitle>
         {stateLabel && <CardAction className="absolute top-4 right-4 z-10 col-start-1 row-span-1 row-start-1 flex max-w-[calc(100%_-_2rem)] flex-col items-end gap-2">
           <Badge variant="secondary" role="status" className="min-h-6 max-w-full border-border bg-card whitespace-normal text-[11px] leading-4 text-card-foreground">{stateLabel}</Badge>

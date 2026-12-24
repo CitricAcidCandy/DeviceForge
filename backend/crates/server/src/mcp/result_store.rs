@@ -100,9 +100,7 @@ impl ResultOwner {
         let peer = parts
             .and_then(|p| p.extensions.get::<ConnectInfo<ClientConnection>>())
             .map(|client| client.0.peer_ip);
-        let index = parts
-            .and_then(|p| p.uri.query())
-            .is_some_and(|q| q.split('&').any(|s| s == "mode=index"));
+        let index = parts.is_some_and(|p| super::ingress::mode(p.uri.query()) == Ok("index"));
         let scope = parts
             .and_then(|p| p.headers.get("x-deviceforge-result-scope"))
             .map(|h| Sha256::digest(h.as_bytes()).into());
@@ -883,7 +881,8 @@ mod tests {
         assert_eq!(one, owner("[::ffff:127.0.0.1]:4567", "alpha", uri));
         assert_ne!(one, owner("127.0.0.2:5678", "alpha", uri));
         assert_ne!(one, owner("127.0.0.1:5678", "beta", uri));
-        assert_ne!(one, owner("127.0.0.1:5678", "alpha", "/mcp"));
+        assert_eq!(one, owner("127.0.0.1:5678", "alpha", "/mcp"));
+        assert_ne!(one, owner("127.0.0.1:5678", "alpha", "/mcp?mode=full"));
     }
 
     #[test]

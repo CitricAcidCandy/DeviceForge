@@ -5,10 +5,17 @@ export interface Entrypoint {
   path: string;
   dependency?: { id: string; entry: string };
 }
+export type ConfigSubscription = {
+  id: string; version?: string; required?: boolean; auto_update?: boolean;
+  allow_local_override?: boolean; protected_fields?: string[];
+  array_merge?: 'replace' | 'append' | `key:${string}`;
+  schema_version?: number; schema?: { [key: string]: Json } | boolean;
+  defaults?: { [key: string]: Json }; source?: string;
+};
 export interface Component {
   id: string; version: string; kind: 'server' | 'browser'; root: string;
   package_name: string; files: string[]; entrypoints: Record<string, Entrypoint>;
-  plugin: { [key: string]: Json };
+  plugin: { [key: string]: Json } & { config_subscriptions?: ConfigSubscription[] };
   contributions?: Partial<Record<'components' | 'modules' | 'commands' | 'services' | 'beforeTaskSubmit' | 'themes', string[]>>;
 }
 export interface DependencySource {
@@ -37,9 +44,10 @@ export interface Release {
   tools?: { id: string; version: string; required?: boolean; variants: Variant[]; bindings: Json[] }[];
   requirements?: Json[]; dependencies?: Dependencies;
 }
+export type MarketClassification = { projects?: string[]; scopes?: string[]; categories?: string[] };
 export interface Manifest {
   manifest_version: 1; id: string; version: string; name: string; description: string;
-  market?: { [key: string]: Json }; components: Component[]; release: Release;
+  market?: { [key: string]: Json } & { classification?: MarketClassification }; components: Component[]; release: Release;
   dependency_files: Record<string, DependencyFile | DependencyFile[]>;
 }
 export interface MarketMetadata {
@@ -48,7 +56,7 @@ export interface MarketMetadata {
   platforms: string[]; architectures: string[]; supports_mcp: 'none' | 'client' | 'server' | 'both';
   supports_agent: boolean;
   restart_policy: 'none' | 'browser_refresh' | 'plugin_reload' | 'service_restart' | 'device_restart';
-  visibility: 'market' | 'internal'; details: { [key: string]: Json };
+  visibility: 'market' | 'internal'; details: { [key: string]: Json } & { classification?: MarketClassification };
   author?: string; license?: string; homepage?: string;
 }
 export function normalizeManifest(value: unknown): Manifest;

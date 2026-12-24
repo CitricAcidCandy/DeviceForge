@@ -11,6 +11,7 @@ export interface ReleasePublicationResource {
 }
 
 export interface ReleasePublicationPlan {
+  readonly classification?: Partial<import('../classification.ts').PluginClassification>;
   readonly manifest: ReleaseManifest;
   readonly file: File;
   readonly resources: readonly ReleasePublicationResource[];

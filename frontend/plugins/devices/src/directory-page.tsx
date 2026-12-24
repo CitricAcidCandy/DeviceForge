@@ -1,7 +1,8 @@
+import { WorkbenchSearch, WorkbenchSegments } from '@deviceforge/business-kit/react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { ReactNode } from 'react';
 import type { DeviceProviderInfo, DeviceRef, DeviceSnapshot } from '@deviceforge/plugin-sdk';
-import { ChevronLeft, ChevronRight, PlugZap, RefreshCw, Search } from './icons.tsx';
+import { ChevronLeft, ChevronRight, PlugZap, RefreshCw } from './icons.tsx';
 import { DeviceBadge } from './directory-badge.tsx';
 import { devicePlatformLetter, devicePlatformLabel, devicePlatformTone, deviceStateCaption,
   deviceStateLabel, deviceStateTone, deviceKey, providerKey, sameDevice } from './directory-display.ts';
@@ -59,7 +60,7 @@ export function DirectoryPage({
   onQueryChange?: (value: string) => void;
   onSourceChange?: (value: string) => void;
 }) {
-  const { Button, Input, cn } = hostUi();
+  const { Button, cn } = hostUi();
   const { useState } = hostUi().React;
   const [query, setQueryValue] = useState(initialQuery);
   const [source, setSourceValue] = useState(initialSource);
@@ -78,6 +79,7 @@ export function DirectoryPage({
       (effectiveSource === 'all' || directory.provider.definition.platform === effectiveSource) &&
       [
         device.model ?? '',
+        'originalModel' in device && typeof device.originalModel === 'string' ? device.originalModel : '',
         device.reference.localId,
         device.rawState ?? '',
         directory.provider.id,
@@ -138,7 +140,7 @@ export function DirectoryPage({
     ? devices.length
       ? '没有匹配的设备'
       : '尚未发现设备'
-    : '还没有可用的设备提供者';
+    : '暂无可用的设备插件';
   const emptyHint = snapshot.providers.length
     ? devices.length
       ? '换个搜索词或来源。'
@@ -163,7 +165,7 @@ export function DirectoryPage({
             </h1>
             <p className="mt-1 text-xs text-faint">
               {countLabel}
-              {pending ? ' · 正在读取目录' : ''}
+              {pending ? ' · 正在刷新列表…' : ''}
             </p>
           </div>
         </div>
@@ -187,73 +189,18 @@ export function DirectoryPage({
       </header>
       {feedback}
       <div className="flex shrink-0 items-center gap-3.5 border-b border-hairline px-7 py-3.5 @max-[1180px]/directory:px-5 @max-[1180px]/directory:py-3 @max-[900px]/directory:flex-wrap">
-        <div className="flex h-9 min-w-[180px] flex-1 basis-[340px] items-center gap-2 rounded-[10px] border border-hairline bg-card px-2.5 text-ghost focus-within:border-primary/45">
-          <Search aria-hidden="true" className="size-3.5 shrink-0" />
-          <Input
-            aria-label="搜索设备"
-            placeholder="搜索名称、标识或提供者"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="h-[30px] border-0 bg-transparent px-0 text-[13px] shadow-none focus-visible:ring-0"
-          />
-        </div>
-        <div
-          role="group"
-          aria-label="设备来源"
-          className="flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none]"
-        >
-          <button
-            type="button"
-            aria-pressed={effectiveSource === 'all'}
-            onClick={() => setSource('all')}
-            className={cn(
-              'inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-[13px]',
-              effectiveSource === 'all'
-                ? 'border-transparent bg-accent font-semibold text-primary'
-                : 'border-hairline bg-card text-body hover:border-hairline-strong',
-            )}
-          >
-            全部
-            <b
-              className={cn(
-                'font-normal',
-                effectiveSource === 'all' ? 'text-primary' : 'text-faint',
-              )}
-            >
-              {devices.length}
-            </b>
-          </button>
-          {platforms.map((platform) => {
-            const pressed = effectiveSource === platform;
-            return (
-              <button
-                key={platform}
-                type="button"
-                aria-pressed={pressed}
-                onClick={() => setSource(platform)}
-                className={cn(
-                  'inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-[13px]',
-                  pressed
-                    ? 'border-transparent bg-accent font-semibold text-primary'
-                    : 'border-hairline bg-card text-body hover:border-hairline-strong',
-                )}
-              >
-                {devicePlatformLabel(platform)}
-                <b className={cn('font-normal', pressed ? 'text-primary' : 'text-faint')}>
-                  {countOf(platform)}
-                </b>
-              </button>
-            );
-          })}
+        <WorkbenchSearch className="flex-[1_1_15rem]" aria-label="搜索设备"
+          placeholder="搜索名称、设备 ID 或来源" value={query} onChange={event => setQuery(event.target.value)} />
+        <div className="flex min-w-0 items-center gap-2">
+          <WorkbenchSegments label="设备来源" value={effectiveSource} onChange={setSource}
+            options={[{ value: 'all', label: '全部', count: devices.length },
+              ...platforms.map(value => ({ value, label: devicePlatformLabel(value), count: countOf(value) }))]} />
           {platforms.length === 0 ? (
             <span className="inline-flex h-8 items-center rounded-full border border-hairline bg-card px-3 text-[13px] text-ghost">
-              无提供者
+              无设备插件
             </span>
           ) : null}
         </div>
-        <span className="ml-auto whitespace-nowrap text-xs text-ghost @max-[1180px]/directory:hidden">
-          最近在线优先
-        </span>
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_380px] gap-7 px-7 pb-6 pt-[18px] @max-[1180px]/directory:grid-cols-[minmax(0,1fr)_320px] @max-[1180px]/directory:gap-5 @max-[1180px]/directory:px-5 @max-[1180px]/directory:pb-5 @max-[1180px]/directory:pt-4 @max-[900px]/directory:grid-cols-1 @max-[900px]/directory:auto-rows-max @max-[900px]/directory:content-start @max-[900px]/directory:overflow-y-auto">
         <div
@@ -268,19 +215,19 @@ export function DirectoryPage({
               {group.rows.map(({ directory, device }) => {
                 const platform = directory.provider.definition.platform;
                 const current = sameDevice(snapshot.selection, device.reference);
-                const usable = device.capabilities.filter((item) => item.available).length;
                 const idle = device.state !== 'online';
                 return (
                   <button
                     type="button"
                     key={deviceKey(device.reference)}
                     data-selected={current ? 'true' : undefined}
+                    data-feedback="card"
                     data-device-reference={deviceKey(device.reference)}
                     aria-pressed={current}
                     aria-label={`选择设备 ${device.model ?? device.reference.localId}，${platform}，${device.reference.localId}`}
                     onClick={() => select(device.reference)}
                     className={cn(
-                      'grid h-[92px] w-full grid-cols-[44px_minmax(0,1fr)_auto_16px] items-center gap-3.5 rounded-[12px] border bg-card px-4 text-left transition-colors',
+                      'grid min-h-20 w-full grid-cols-[44px_minmax(0,1fr)_auto_16px] items-center gap-3.5 rounded-[12px] border bg-card px-4 py-3 text-left',
                       current
                         ? 'border-primary bg-accent/20'
                         : 'border-hairline hover:border-hairline-strong hover:shadow-card',
@@ -296,12 +243,9 @@ export function DirectoryPage({
                       <span className="truncate text-[15px] font-semibold text-ink">
                         {device.model ?? device.reference.localId}
                       </span>
-                      <span className="truncate font-mono text-xs text-faint">
-                        {device.reference.localId}
-                      </span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {devicePlatformLabel(platform)} · {usable} 项能力 ·{' '}
-                        {timeOf(directory.observedAt)} 观测
+                      <span className="truncate text-xs leading-5 text-muted-foreground" title={device.reference.localId}>
+                        {devicePlatformLabel(platform)}
+                        {device.model && device.model !== device.reference.localId && <> · <bdi className="font-mono">{device.reference.localId}</bdi></>}
                       </span>
                     </span>
                     <span
@@ -358,9 +302,9 @@ export function DirectoryPage({
                     <strong className="block truncate text-[19px] font-semibold text-ink">
                       {selected.model ?? selected.reference.localId}
                     </strong>
-                    <span className="mt-0.5 block truncate font-mono text-xs text-faint">
+                    {selected.model && selected.model !== selected.reference.localId && <span className="mt-0.5 block truncate font-mono text-xs text-faint" title={selected.reference.localId}>
                       {selected.reference.localId}
-                    </span>
+                    </span>}
                   </div>
                 </div>
                 <span
@@ -382,13 +326,13 @@ export function DirectoryPage({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] text-faint">提供者</dt>
+                    <dt className="text-[11px] text-faint">设备插件</dt>
                     <dd className="mt-0.5 truncate font-mono text-[13px] text-ink">
                       {selected.reference.providerId}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] text-faint">观测</dt>
+                    <dt className="text-[11px] text-faint">上次更新</dt>
                     <dd className="mt-0.5 truncate font-mono text-[13px] text-ink">
                       {selectedDirectory ? timeOf(selectedDirectory.observedAt) : '—'}
                     </dd>
@@ -441,14 +385,14 @@ export function DirectoryPage({
             )}
           </section>
           <section
-            aria-label="设备提供者"
+            aria-label="设备插件"
             className="flex flex-col gap-0.5 rounded-[14px] border border-hairline bg-card p-[18px] @max-[1180px]/directory:p-4 @max-[1024px]/directory:hidden @max-[900px]/directory:block"
           >
             <h2 className="mb-2 text-[11px] font-semibold tracking-[0.06em] text-faint">
-              设备提供者
+              设备插件
             </h2>
             {snapshot.providers.length === 0 ? (
-              <p className="text-xs text-ghost">还没有加载设备提供者。</p>
+              <p className="text-xs text-ghost">尚未加载设备插件。</p>
             ) : null}
             {snapshot.providers.map((provider) => {
               const directory = snapshot.directories.find(
@@ -468,8 +412,8 @@ export function DirectoryPage({
                   <span className="truncate font-mono text-[11.5px] text-body">{provider.id}</span>
                   <span className="whitespace-nowrap text-[11px] text-faint @max-[1024px]/directory:hidden">
                     {directory
-                      ? `${directory.devices.length} 台 · ${timeOf(directory.observedAt)} 观测`
-                      : '尚无观测'}
+                      ? `${directory.devices.length} 台 · ${timeOf(directory.observedAt)} 更新`
+                      : '尚未刷新'}
                   </span>
                   <button
                     type="button"

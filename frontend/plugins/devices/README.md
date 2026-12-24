@@ -2,6 +2,24 @@
 
 设备工作区通过公开 SDK 登记 `/devices`、工作区、目录视图和工具扩展点。新插件不导入宿主 `app`、`features` 或 `pages`，不接收私有 `ProductServices`，不依设备平台分支决定功能。
 
+## 扩展设备显示
+
+设备工作区 0.1.10 开放 `deviceforge_devices.profiles@1`。设备目录、选机预览、切换面板和工作台共享显示资料。插件只提供数据，工作区保留设备选择、发现和操作。新增类似能力时，建议公开带版本的扩展点，并说明输入、优先级、卸载与无数据时的行为，方便其他插件独立接入。
+
+```ts
+// reference 取自 context.devices.snapshot() 当前目录中的 device.reference
+const handle = context.extensions?.points?.contribute({
+  id: 'example_helper.profiles', // 使用自己的插件 ID 作为前缀
+  point: { id: 'deviceforge_devices.profiles', version: '1' }, mode: 'append',
+  data: { revision: 1 },
+  payload: [{ reference, profile: { alias: '测试机 1', model: 'M1', memory: '8G' } }],
+});
+```
+
+公开目录的 data 仅含非负整数 revision。资料放在浏览器本地 payload 中，按 providerId、generation、localId 完整匹配。可选字段 alias、manufacturer、model、system、cpu、architecture、memory、type 均为不超过 160 个字符的非空字符串。多个插件提供同一设备时按 order 升序、贡献 ID 升序取首条有效记录。缺少别名时仍使用设备型号或标识。
+
+更新时调用 handle.update，保留贡献 ID 和扩展点，递增 revision 并传入新的 payload 数组。资料失效时提交空数组，停用时释放订阅并调用 handle.dispose()。工作区自动恢复原显示，原始快照和选择引用保持不变。
+
 ## 组合与目标
 
 最近采样通过公开扩展点 `deviceforge_performance.telemetry@1` 读取当前设备、当前代次最近一分钟内最多 60 条样本。固定采样读取 `points`，流式采样读取 `streamPoints` 并保留插件返回的名称、单位和范围。切换设备后不复用旧来源的曲线。

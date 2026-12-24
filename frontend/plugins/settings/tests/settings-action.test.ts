@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
-const { useAction } = await import('../src/view-support.tsx');
+import { registerCompositionStartupImports } from '../../../tests/composition-startup-imports.ts';
+
+const imports = registerCompositionStartupImports();
+const { useAction } = await import('../src/view-support.tsx').finally(() => imports.dispose());
 const { SettingsWaitFailure } = await import('../src/model/index.ts');
 
 test('取消等待仍展示原已接受任务回执，后续独立成功不受旧结果污染', async () => {

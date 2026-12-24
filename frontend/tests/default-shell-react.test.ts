@@ -99,11 +99,14 @@ function fixture(render?: NonNullable<UiAccess['mount']>) {
     cleanup, counts: () => ({ mounts, releases }) };
 }
 
-function recoveryFixture(state: ShellHostSnapshot, connection?: ProductConnection) {
+function recoveryFixture(state: ShellHostSnapshot, connection?: ProductConnection, pluginIds: string[] = []) {
   const f = fixture();
   const services = createProductServices({
     baseUrl: 'http://127.0.0.1:7031', workspaceStorage: null, panelTarget: () => null,
     ...(connection ? { connection } : {}),
+    ...(pluginIds.length ? { officialPlugins: { sources: pluginIds.map((id) => ({
+      id, title: id, version: '1.0.0', loader: async () => { throw new Error('离线时不应加载插件'); },
+    })) } } : {}),
     transport: async () => { throw new Error('恢复界面单元不应发送业务请求'); },
   });
   let retries = 0;
@@ -235,6 +238,23 @@ test('紧凑卡头在同一行显示来源，更多操作保留回调、焦点�
   } finally { await f.cleanup(); }
 });
 
+test('服务离线时指出服务地址，多个插件的相同错误只提示一次', async () => {
+  const f = recoveryFixture({ state: 'failed', active: null, requested: null,
+    error: null, errorLogId: null, cleanupErrors: [] }, {
+    baseUrl: 'http://127.0.0.1:7031', async reconnect() {},
+  }, ['deviceforge_shell', 'deviceforge_files']);
+  try {
+    await f.services.officialPlugins?.start(new AbortController().signal);
+    await act(async () => { f.root.render(createElement(PlatformRecovery, { services: f.services, shell: f.shell })); });
+    assert.equal(f.target.querySelector('h1')?.textContent, '无法连接到服务器');
+    assert.ok(f.target.textContent?.includes(f.services.baseUrl));
+    buttonNamed(f.target, '检查连接');
+    await act(async () => { buttonNamed(f.target, '管理插件').click(); });
+    assert.equal(f.target.textContent?.match(/无法取得服务器响应/g)?.length, 1);
+    assert.match(f.target.textContent ?? '', /2 个插件未能加载/);
+  } finally { await f.cleanup(); }
+});
+
 test('恢复诊断只复制本次失败日志ID，复制失败如实反馈', async () => {
   const f = recoveryFixture({ state: 'failed', active: null, requested: 'broken.shell',
     error: '本次外壳失败', errorLogId: 'shell-failure-log', cleanupErrors: ['另一条历史错误'] });
@@ -314,7 +334,7 @@ test('无壳恢复使用56和48像素独立顶底栏，简洁入口仍可选择�
     assert.equal(f.target.querySelector('form'), null);
     assert.equal(f.target.querySelector('[aria-label="插件管理"]'), null);
     assert.equal(points.selected(SHELL_POINT), null);
-    await act(async () => { buttonNamed(f.target, '选择官方外壳').click(); });
+    await act(async () => { buttonNamed(f.target, '打开默认工作区').click(); });
     assert.equal(points.selected(SHELL_POINT)?.id, 'deviceforge_shell.shell');
     assert.equal(f.retries(), 1);
     await act(async () => { buttonNamed(f.target, '管理插件').click(); });
@@ -323,7 +343,7 @@ test('无壳恢复使用56和48像素独立顶底栏，简洁入口仍可选择�
     assert.match(management.textContent ?? '', /deviceforge_shell/);
     await act(async () => { buttonNamed(management, '停用').click(); });
     assert.notEqual(f.services.runtime.webPlugins.diagnosticSnapshot().find((item) => item.id === plugin.id)?.state, 'loaded');
-    await act(async () => { buttonNamed(f.target, '返回恢复概览').click(); });
+    await act(async () => { buttonNamed(f.target, '返回概览').click(); });
     await act(async () => { buttonNamed(f.target, '检查连接').click(); });
     const form = f.target.querySelector('form'), window = f.target.ownerDocument.defaultView;
     assert.ok(form && window);
@@ -337,8 +357,8 @@ test('恢复概览保留已选外壳的显式重试，不要求重新启用插�
     error: '所选提供者暂不可用', errorLogId: null, cleanupErrors: [] });
   try {
     await act(async () => { f.root.render(createElement(PlatformRecovery, { services: f.services, shell: f.shell })); });
-    await act(async () => { buttonNamed(f.target, '选择其他外壳').click(); });
-    await act(async () => { buttonNamed(f.target, '重新准备所选外壳').click(); });
+    await act(async () => { buttonNamed(f.target, '切换工作区界面').click(); });
+    await act(async () => { buttonNamed(f.target, '重试打开工作区').click(); });
     assert.equal(f.retries(), 1);
     assert.equal(f.services.runtime.webPlugins.diagnosticSnapshot().length, 0);
   } finally { await f.cleanup(); }
@@ -683,7 +703,7 @@ test('单视图等待、加载与失败可按语义读取当前详情，重试�
       await act(async () => { f.root.render(createElement(ViewContent, {
         instanceId: instance.instanceId, state, pool: f.pool,
       })); });
-      const label = reason === 'owner_inactive' ? '视图所属插件已停用' : '等待视图提供者';
+      const label = reason === 'owner_inactive' ? '视图所属插件已停用' : '正在等待插件加载';
       assert.equal(f.target.querySelector('[role="status"]')?.getAttribute('aria-label'), label);
       assert.equal(f.target.querySelector('[role="alert"]'), null);
       const note = f.target.querySelector('[role="note"]');

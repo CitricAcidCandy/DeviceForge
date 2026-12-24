@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 const { Button } = hostUi();
-import { useAction } from '@deviceforge/business-kit/react';
+import { ActionFeedback, useAction } from '@deviceforge/business-kit/react';
 import type { TerminalSessions } from '../services.ts';
 import type { SessionInfoView } from '../model/index.ts';
 
@@ -23,7 +23,7 @@ export function TerminalHistory({
 }) {
   const action = useAction();
   useEffect(() => {
-    void action.run((signal) => terminal.refreshRecords(signal), { quiet: true });
+    void action.run((signal) => terminal.refreshRecords(signal), { pending: '正在读取会话记录…' });
     return () => action.cancel();
     // 只在进入终端时读取；后续通过显式刷新确认远端状态。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -43,7 +43,7 @@ export function TerminalHistory({
         <div>
           <h2 className="text-sm font-medium text-[color:var(--text-strong)]">服务器终端记录</h2>
           <p className="text-xs text-[color:var(--text-muted)]">
-            可关闭并释放刷新前的终端，或删除已结束记录；此处不接回交互。
+            旧会话可关闭，无法接着输入。
           </p>
         </div>
         <Button
@@ -51,13 +51,14 @@ export function TerminalHistory({
           variant="outline"
           disabled={action.pending}
           onClick={() =>
-            void action.run((signal) => terminal.refreshRecords(signal), { success: null })
+            void action.run((signal) => terminal.refreshRecords(signal), { pending: '正在刷新记录…', success: '记录已更新' })
           }
         >
           刷新记录
         </Button>
       </div>
-      {history.length === 0 ? (
+      <ActionFeedback {...action} />
+      {history.length === 0 ? (!action.pending && !Boolean(action.error) &&
         <p className="text-xs text-[color:var(--text-muted)]">没有其他终端记录</p>
       ) : (
         <ul className="flex flex-col gap-2">
@@ -87,7 +88,7 @@ export function TerminalHistory({
                       record.status === 'finished'
                         ? terminal.removeTerminalRecord(record.id, signal)
                         : terminal.closeTerminalRecord(record.id, signal),
-                    { success: null },
+                    { pending: record.status === 'finished' ? '正在删除记录…' : '正在关闭旧会话…' },
                   )
                 }
               >
@@ -96,12 +97,6 @@ export function TerminalHistory({
             </li>
           ))}
         </ul>
-      )}
-      {!!action.error && (
-        <p role="alert" className="text-sm text-red-600">
-          {action.error instanceof Error ? action.error.message : '终端记录操作失败'}
-          {action.logId ? `；日志ID：${action.logId}` : ''}
-        </p>
       )}
     </section>
   );

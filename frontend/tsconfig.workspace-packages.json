@@ -7,11 +7,17 @@
       "@/*": [
         "./src/*"
       ],
+      "@deviceforge/business-kit/shared-configs/client": [
+        "./plugins/business-kit/src/shared-configs/client.ts"
+      ],
       "@deviceforge/marketplace/browser-management": [
         "./plugins/marketplace/src/browser-management.ts"
       ],
       "@deviceforge/business-kit/dropdown-menu": [
         "./plugins/business-kit/src/react/dropdown-menu.tsx"
+      ],
+      "@deviceforge/business-kit/shared-configs": [
+        "./plugins/business-kit/src/shared-configs/manager.tsx"
       ],
       "@deviceforge/business-kit/select-field": [
         "./plugins/business-kit/src/react/select-field.tsx"

@@ -1,5 +1,5 @@
 import type { Dispose, JsonValue, SurfaceContributionInfo, SurfaceLayout, SurfaceRef } from '../../plugin-sdk/index.ts';
-import type { Rect } from './geometry.ts';
+import type { Rect, WindowLayoutMode } from './geometry.ts';
 
 export type SurfaceWindowState = 'open' | 'minimized';
 export interface SurfaceWindowSnapshot {
@@ -10,9 +10,12 @@ export interface SurfaceWindowSnapshot {
   readonly description: string | null;
   readonly icon: string | null;
   readonly state: SurfaceWindowState;
+  readonly layoutMode: WindowLayoutMode;
   readonly collapsed: boolean;
+  readonly interacting: boolean;
   readonly rect: Rect | null;
   readonly cell: Rect | null;
+  readonly bounds: Rect | null;
   readonly minimum: { width: number; height: number };
   readonly maximum: { width: number; height: number };
   readonly resizable: boolean;
@@ -55,6 +58,8 @@ export interface SurfaceController {
   commitWindowRect(id: string, rect: Rect): void;
   cancelWindowInteraction(id: string): void;
   minimizeWindow(id: string): void;
+  focusWindow(id: string): void;
+  setWindowLayoutMode(id: string, mode: WindowLayoutMode): void;
   resetWindowLayout(id: string): void;
   closeWindow(id: string): void;
 }

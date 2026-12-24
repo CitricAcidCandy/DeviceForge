@@ -3,7 +3,8 @@ import { cn } from '../../utils/classnames.ts';
 import './styles.css';
 
 export function Card({ className, ...props }: ComponentProps<'div'>) {
-  return <div data-slot="card" className={cn('ui-card', className)} {...props} />;
+  return <div data-slot="card" data-feedback={props.onClick || props.role === 'button' ? 'card' : undefined}
+    className={cn('ui-card', className)} {...props} />;
 }
 
 export function CardHeader({ className, ...props }: ComponentProps<'div'>) {

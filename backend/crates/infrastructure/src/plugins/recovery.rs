@@ -78,6 +78,7 @@ pub(super) async fn run(
             timeout: Duration::from_millis(access.timeout_ms),
             deadline: Some(deadline),
             configuration: configuration.as_deref(),
+            shared_configs: plugin.shared_configs.as_deref(),
             resources: resources.as_deref(),
         },
         plugin.unresolved.clone(),

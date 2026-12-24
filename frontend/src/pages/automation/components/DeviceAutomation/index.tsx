@@ -260,7 +260,7 @@ export function DeviceAutomation({ services }: { services: ProductServices }) {
               <span className="rounded bg-muted px-2 py-1 text-xs text-muted-foreground">{steps.length} 步</span>
             </div>
             <div className="flex items-center gap-3">
-              <span className="hidden text-xs text-faint sm:inline">当前草稿</span>
+              <span className="hidden text-xs text-faint sm:inline">未保存草稿</span>
               <Button
                 size="sm"
                 disabled={!ready || !sequenceAvailable || steps.length === 0 || action.pending}
@@ -270,7 +270,7 @@ export function DeviceAutomation({ services }: { services: ProductServices }) {
                   )
                 }
               >
-                <Play aria-hidden="true" />运行流程
+                <Play aria-hidden="true" />{action.pending ? '正在运行…' : '运行流程'}
               </Button>
               {action.pending && <Button size="sm" variant="outline" onClick={action.cancel}>取消等待</Button>}
             </div>
@@ -283,6 +283,7 @@ export function DeviceAutomation({ services }: { services: ProductServices }) {
                 <div className="flex min-h-64 flex-col items-center justify-center gap-3 py-10 text-center">
                   <button
                     type="button"
+                    data-feedback="press"
                     aria-label="添加第一个步骤"
                     onClick={openAddStep}
                     className="flex size-11 items-center justify-center rounded-xl border border-dashed border-border bg-surface-elevated text-primary transition-colors hover:border-primary hover:bg-accent focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
@@ -326,6 +327,7 @@ export function DeviceAutomation({ services }: { services: ProductServices }) {
                   ) : (
                     <button
                       type="button"
+                      data-feedback="press"
                       onClick={openAddStep}
                       className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border py-3 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                     >
@@ -340,7 +342,7 @@ export function DeviceAutomation({ services }: { services: ProductServices }) {
           <div className="border-t border-border bg-surface-elevated px-5 py-5 sm:px-6">
             <div className="mb-4 flex items-center justify-between gap-2">
               <h3 className="flex items-center gap-2 text-sm font-medium"><Repeat2 className="size-4 text-muted-foreground" aria-hidden="true" />重复点击</h3>
-              <span className="text-xs text-faint">独立运行</span>
+              <span className="text-xs text-faint">单独执行</span>
             </div>
             <div className="grid grid-cols-2 items-end gap-3 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
               <Field label="重复点击 X" value={x} onChange={setX} type="number" min={0} max={65535} />
@@ -354,17 +356,17 @@ export function DeviceAutomation({ services }: { services: ProductServices }) {
             </div>
           </div>
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3 text-xs text-faint sm:px-6">
-          <span>回执确认输入派发，界面效果需另行观察。</span>
-          <span>{action.pending ? '正在执行' : output ? '已有执行回执' : '尚无本次执行回执'}</span>
+          <span>服务会返回派发结果，设备画面需另行确认。</span>
+          <span role="status" aria-live="polite">{action.pending ? '正在执行…' : output ? '已收到执行结果' : '还没有执行结果'}</span>
         </footer>
       </div>
       <ActionFeedback {...action} />
       {output && (
         <section className="min-w-0 rounded-lg border border-border bg-card p-5">
-          <h3 className="mb-3 text-sm font-semibold">设备执行回执</h3>
+          <h3 className="mb-3 text-sm font-semibold">执行结果</h3>
           {JSON.stringify(output.reference) !== JSON.stringify(snapshot.selection) && <p className="mb-2 text-xs text-warning">以下属于先前设备的历史结果。</p>}
           <p className="text-sm">设备 {output.outcome.data.device_id} · 已派发 {output.outcome.data.dispatched} 次输入 · 派发流程已结束</p>
-          <p className="mt-2 break-all text-xs text-muted-foreground">界面效果尚未确认。任务 ID：{output.outcome.job.id}</p>
+          <p className="mt-2 break-all text-xs text-muted-foreground">设备画面需另行确认。任务 ID：{output.outcome.job.id}</p>
           <JsonResult value={output.outcome} />
         </section>
       )}

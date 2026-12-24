@@ -116,6 +116,7 @@ export function createMarketplaceServices(context: HostContext, marketplace: Mar
     context, client, marketplace, management, packages, installed, installations,
     migrationFactory: migrationFactory ?? createHttpMigrationFactory(client),
     pluginConfigurations: configurations, settings, toolSupply, artifacts,
+    configConnection: { transport: context.transport, signal: context.signal },
     installationArtifacts: {
       upload: (filename: string, content: Blob, signal: AbortSignal) =>
         client.call(uploadInstallationArtifactEndpoint, { filename, content }, signal),

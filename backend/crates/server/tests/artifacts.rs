@@ -260,7 +260,7 @@ async fn binary_upload_above_json_limit_and_mcp_metadata_tool() {
     assert_eq!(response.status(), StatusCode::CREATED);
     let metadata = json(response).await;
     let id = metadata["id"].as_str().unwrap();
-    let request = Request::builder().method("POST").uri("/mcp")
+    let request = Request::builder().method("POST").uri("/mcp?mode=full")
         .header("host","127.0.0.1:7031").header("authorization","Bearer artifacts-test")
         .header("content-type","application/json").header("accept","application/json, text/event-stream")
         .header("MCP-Protocol-Version","2026-07-28").header("Mcp-Method","tools/call").header("Mcp-Name","artifact.inspect")

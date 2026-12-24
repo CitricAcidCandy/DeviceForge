@@ -78,6 +78,29 @@ pub(crate) fn management_tools(management: bool) -> Vec<Tool> {
     }
     for (name, description, schema, read_only) in [
         (
+            crate::shared_configs::publisher::LATEST,
+            "读取已配置市场（HTTPS、回环或可信私有 IPv4 HTTP）的共享配置最新公开版本、revision 和资源摘要。无公开条目返回 found:false。市场仅一个可用源时可省略 source。",
+            json!({"type":"object","properties":{"id":{"type":"string"},"source":{"type":"string"}},"required":["id"],"additionalProperties":false}),
+            true,
+        ),
+        (
+            crate::shared_configs::publisher::PUBLISH,
+            "使用本机已授权插件凭据追加共享配置版本，不传令牌。首次可省略 expected_revision；更新须提供已核对的 revision；冲突不得盲重试。成功回读核验。仅一个可用源时可省略 source。",
+            json!({"type":"object","properties":{
+                "id":{"type":"string"},"source":{"type":"string"},"plugin_id":{"type":"string"},
+                "version":{"type":"string"},"name":{"type":"string"},"schema_version":{"type":"integer","minimum":1},
+                "schema":{"type":"object"},"content":{"type":"object"},"expected_revision":{"type":"string"},
+                "description":{"type":"string"},"notes":{"type":"string"},"compatible_range":{"type":"string"}
+            },"required":["id","plugin_id","version","name","schema_version","schema","content"],"additionalProperties":false}),
+            false,
+        ),
+        (
+            crate::mcp::config_diagnostics::NAME,
+            "只读查询共享配置订阅版本、检查时间和同步状态，仅返回白名单元数据，不触发同步或返回正文、来源及错误原文。",
+            json!({"type":"object","additionalProperties":false}),
+            true,
+        ),
+        (
             "deviceforge.instance_info",
             "返回当前 DeviceForge 实例身份、目录修订与调试浏览器连接诊断（不含凭据或内部路径）",
             json!({"type":"object","additionalProperties":false}),

@@ -1,4 +1,5 @@
 use apk_application::Application;
+pub mod shared_configs;
 use apk_domain::{Error, Job, JobEvent, Operation};
 use axum::{
     Json, Router,
@@ -442,6 +443,9 @@ fn build_router_with_dependencies(
         .merge(debugger::router())
         .merge(realtime::router(&state))
         .route("/api/v2/services", get(services::list))
+        .route("/api/v2/shared-configs", get(shared_configs::list).post(shared_configs::change)
+            .layer(DefaultBodyLimit::max(2 * 1024 * 1024)))
+        .route("/api/v2/shared-configs/events", get(shared_configs::events))
         .route("/api/v2/services/{id}/calls", post(services::call))
         .route("/api/v2/diagnostics/logging", get(runtime::logging))
         .route("/api/v2/diagnostics/logs", get(runtime::logs))

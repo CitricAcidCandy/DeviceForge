@@ -17,8 +17,26 @@ export function clearRetainedDeviceTools(ui: UiAccess): void {
 export function synchronizeDeviceTools(context: HostContext): Dispose {
   const ui = context.ui, points = context.extensions?.points;
   if (!ui || !points) return () => {};
-  const bindings = new Map<string, { instanceId: string; provider: WorkspaceViewRef }>();
+  const bindings = new Map<string, { instanceId: string; provider: WorkspaceViewRef; pluginId: string; locationId: string }>();
   let sequence = 0, closed = false, updating = false;
+  const unregister = context.navigation?.registerPresenter((request, signal) => {
+    if (closed || signal.aborted || context.signal.aborted || (request.route && request.route !== '/devices')) return;
+    const matches = [...bindings.values()].filter(entry =>
+      (entry.pluginId === request.pluginId && entry.locationId === request.locationId) ||
+      (entry.provider.pluginId === request.pluginId && 'view:' + entry.provider.viewId === request.locationId));
+    const entry = matches[0];
+    if (!entry || matches.length !== 1) return;
+    const layout = ui.readLayout(DEVICES_WORKSPACE_ID);
+    if (!layout) return;
+    const root = layout.root;
+    const tabs = root?.kind === 'split' ? root.children[1] : root;
+    if (tabs?.kind !== 'tabs' || !tabs.items.some(item => item.id === entry.instanceId)) return;
+    if (tabs.active !== entry.instanceId) {
+      const next = { ...tabs, active: entry.instanceId };
+      ui.writeLayout(DEVICES_WORKSPACE_ID, { ...layout, root: root?.kind === 'split'
+        ? { ...root, children: root.children.map(child => child === tabs ? next : child) } : next });
+    }
+  });
   let lastApplied = '';
   function refresh() {
     if (closed || updating || context.signal.aborted || !ui || !points) return;
@@ -30,7 +48,8 @@ export function synchronizeDeviceTools(context: HostContext): Dispose {
         const data = entry.data;
         const title = data && typeof data === 'object' && !Array.isArray(data) ? data.title : undefined;
         return entry.state === 'active' && entry.mode === 'append' && provider && typeof title === 'string'
-          ? [{ key: JSON.stringify([entry.provider.pluginId, entry.provider.generation, entry.id, provider]), provider, title }]
+          ? [{ key: JSON.stringify([entry.provider.pluginId, entry.provider.generation, entry.id, provider]), provider, title,
+            pluginId: entry.provider.pluginId, locationId: 'point:' + entry.id }]
           : [];
       });
       const plan = JSON.stringify(entries.map(({ key, title }) => [key, title]));
@@ -56,7 +75,7 @@ export function synchronizeDeviceTools(context: HostContext): Dispose {
           continue;
         }
         opened.push(instanceId);
-        bindings.set(entry.key, { instanceId, provider: entry.provider });
+        bindings.set(entry.key, { instanceId, provider: entry.provider, pluginId: entry.pluginId, locationId: entry.locationId });
       }
       const current = ui.readLayout(DEVICES_WORKSPACE_ID);
       if (current) {
@@ -89,6 +108,7 @@ export function synchronizeDeviceTools(context: HostContext): Dispose {
   return () => {
     if (closed) return;
     closed = true;
+    void unregister?.();
     void release();
     if (context.signal.aborted || !ui) return;
     const owned = new Set([...bindings.values()].map((binding) => binding.instanceId));

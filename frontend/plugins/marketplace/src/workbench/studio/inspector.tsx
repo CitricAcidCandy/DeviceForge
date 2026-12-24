@@ -8,10 +8,12 @@ import type { InstallationBrowserStatus } from '../browser-state.ts';
 import type { InstallationClientState, PluginInstallation } from '../installations.ts';
 import { categoryLabels, describeDetail, installBlock, kindLabels, mcpLabels, newerVersion, restartLabels } from '../presentation.ts';
 import { resourceKey, distinctSummary, platformName } from './identity.ts';
-import { inspectionId } from './card.tsx';
+import { inspectionId, VersionTag } from './card.tsx';
 import { StudioToggle } from './toggle.tsx';
 import { StudioPreview, StudioStripes } from './preview.tsx';
-import { describeStudioState } from './installed-catalogue.ts';
+import { catalogueCategories, describeStudioState } from './installed-catalogue.ts';
+import { readClassification } from '../classification.ts';
+import { ClassificationEditor, type ClassificationEditorProps } from './classification-editor.tsx';
 import { isLegacyCleanupWarning } from '../installations.ts';
 import { studioContentWidth, studioScrollContent, studioScrollViewport } from './scroll.ts';
 import { studioTheme } from './theme.ts';
@@ -32,6 +34,7 @@ function ManagementAction({ label, icon, disabled, onClick, children }: {
 }
 
 export interface StudioInspectorProps {
+  classificationEditor?: Omit<ClassificationEditorProps, 'value'> | undefined;
   entry: MarketplaceEntry | null;
   installed: Pick<PackageInfo, 'version'> | undefined;
   installedVersionAtOpen?: string | null;
@@ -49,6 +52,7 @@ export interface StudioInspectorProps {
   onRetryBrowser?: (() => void) | undefined;
   configureAvailable?: boolean;
   onConfigure?: (() => void) | undefined;
+  onSharedConfigs?: (() => void) | undefined;
   removable?: boolean;
   removeDisabled?: boolean;
   onRemove?: (() => void) | undefined;
@@ -149,22 +153,27 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
   const summary = entry.summary.trim();
   const summaryDetails: readonly [string, string][] = summary && summary !== content && summary !== bundledError && summary !== defaultSummary
     ? [['用途', summary]] : [];
-  const facts: [string, string][] = [
+  const classification = readClassification(entry.details);
+  const identityFacts: [string, string][] = [
     ['标识', entry.id], ['版本', entry.version], ['来源', entry.sourceName || entry.source],
-    ['分类', entry.categories.map(value => categoryLabels[value] ?? value).join(' · ')],
     ['应用方式', restartLabels[entry.restart_policy]],
   ];
+  const classificationFacts: [string, string][] = entry.kind === 'plugin' ? [
+      ['归属项目', classification.projects.join(' · ') || '通用'],
+      ['使用范围', classification.scopes.join(' · ') || '未分类'],
+      ['功能分类', catalogueCategories(entry).join(' · ')],
+    ] : [['分类', entry.categories.map(value => categoryLabels[value] ?? value).join(' · ')]];
   const details: readonly [string, string][] = [
     ['类型', kindLabels[entry.kind]], ...summaryDetails,
     ['平台', entry.platforms.map(platformName).join(' · ') || '未声明'], ['架构', entry.architectures.join(' · ') || '未声明'],
-    ['适用范围', entry.applies_to.join(' · ') || '未声明'],
+    ['适用对象', entry.applies_to.join(' · ') || '未声明'],
     ['调用支持', `${mcpLabels[entry.supports_mcp]}${entry.supports_agent ? ' · Agent' : ''}`], ...(entry.license ? [['许可证', entry.license] as [string, string]] : []),
     ['资源摘要', entry.resource_id || '未提供'], ...Object.entries(entry.details)
-      .filter(([key]) => entry.details['bundled'] !== true || key !== 'bundled_error')
+      .filter(([key]) => key !== 'classification' && (entry.details['bundled'] !== true || key !== 'bundled_error'))
       .map(([key, value]): [string, string] => [key, describeDetail(value)]),
   ];
   const factRows = (rows: readonly [string, string][]) => rows.map(([label, value], index) => value &&
-    <div key={`${label}:${index}`} className="grid grid-cols-[minmax(64px,25%)_1fr] gap-4 py-1.5 text-[13px] leading-5 [overflow-wrap:anywhere]">
+    <div key={`${label}:${index}`} className="grid grid-cols-[minmax(64px,25%)_minmax(0,1fr)] gap-3 py-1.5 text-[13px] leading-5 [overflow-wrap:anywhere]">
       <dt className="text-studio-legend">{label}</dt>
       <dd className={`whitespace-pre-wrap text-body ${label === '标识' || label === '版本' || label === '资源摘要' ? 'font-mono' : ''}`}>{value}</dd>
     </div>);
@@ -190,9 +199,12 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
           <StudioPreview entry={entry} usage="inspector" compact />
           <div className="min-w-0 flex-1 basis-48">
             <h1 data-resource-title className="break-words text-[28px] leading-9 font-bold tracking-tight text-balance">{entry.name}</h1>
-            <p className="mt-1 break-words text-[13px] leading-5 text-muted-foreground"><span className="font-mono">v{installed?.version || entry.version}</span>{entry.author ? ` · ${entry.author}` : ''}</p>
+            <p className="mt-2 flex flex-wrap items-center gap-2 break-words text-[13px] leading-5 text-muted-foreground"><VersionTag version={installed?.version || entry.version} />{entry.author ? ` · ${entry.author}` : ''}</p>
             {!confirming && update && installationWarning && <p role="status" className={`mt-2 ${warningClass}`}>{installationWarning}</p>}
           </div>
+          {props.onSharedConfigs && !confirming && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={props.onSharedConfigs}>
+            {entry.kind === 'config' ? '管理配置' : '配置订阅'}
+          </Button>}
           {installed && <div className="ml-auto flex flex-wrap items-center gap-5">
             {stateLabel && <span role="status" className="text-[13px] font-medium text-[color-mix(in_srgb,var(--warning)_60%,var(--foreground))]">{stateLabel}</span>}
             <StudioToggle name={entry.name} enabled={enabled} busy={busy} pending={props.enablePending ?? false} checking={props.enableChecking ?? false} disabled={!!recoveryBlocked && !enabled} onChange={props.onSetEnabled} onCheck={props.onCheckState} unavailable={props.onSetEnabled || props.onCheckState ? undefined : '此安装方式不支持启停'} />
@@ -204,7 +216,7 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
       </header>
       {(!installed || hasManagement) && <aside data-cover-obstacle aria-label={`${entry.name} 管理`} hidden={!installed && confirming} className="min-w-0">
           {installed ? <>
-            {hasManagement ? <div className="flex flex-wrap items-center gap-1 border-b pb-4">
+            {hasManagement ? <div className="flex flex-wrap items-center gap-2 rounded-xl bg-studio-action-soft p-2">
               {configurable && props.onConfigure && <ManagementAction label={`配置 ${entry.name}`} icon={<Settings2 className="size-[18px]" />} disabled={busy} onClick={props.onConfigure}>配置插件</ManagementAction>}
               {onDependencies && <ManagementAction label="管理依赖" icon={<Blocks className="size-[18px]" />} disabled={busy} onClick={onDependencies}>管理依赖</ManagementAction>}
               {onDebug && <ManagementAction label="调试" icon={<Bug className="size-[18px]" />} disabled={busy} onClick={onDebug}>打开调试</ManagementAction>}
@@ -229,12 +241,14 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
       <div className={`grid min-w-0 items-start gap-6 ${hasOverview ? '@min-[820px]/inspection:grid-cols-[minmax(0,1fr)_320px] @min-[820px]/inspection:gap-x-10' : ''}`}>
         <div data-marketplace-overview hidden={!hasOverview} className="min-w-0 space-y-3">
           {content && <h2 className="flex items-center gap-3 text-base font-semibold"><StudioStripes />简介</h2>}
-          {content && <p className="whitespace-pre-wrap break-words text-sm leading-7 text-body">{content}</p>}
+          {content && <p className="max-w-[42em] whitespace-pre-wrap break-words text-sm leading-7 text-body">{content}</p>}
           {homepage && <a href={homepage} target="_blank" rel="noreferrer" className="inline-flex min-h-8 items-center gap-1 text-[13px] text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">项目主页<ArrowUpRight className="size-3.5" /></a>}
         </div>
         <section data-marketplace-technical className={hasOverview ? 'min-w-0 @min-[820px]/inspection:border-l @min-[820px]/inspection:pl-6' : 'min-w-0 max-w-2xl'}>
-          <h2 className="mb-2 text-base font-semibold">技术资料</h2>
-          <dl data-cover-obstacle>{factRows(facts)}</dl>
+          <h2 className="mb-3 flex items-center gap-3 text-base font-semibold"><StudioStripes />技术资料</h2>
+          <dl data-cover-obstacle>{factRows(identityFacts)}</dl>
+          <dl data-cover-obstacle className="mt-3 border-t pt-3">{factRows(classificationFacts)}</dl>
+          {props.classificationEditor && <ClassificationEditor key={resourceKey(entry)} {...props.classificationEditor} value={classification} />}
           <details open={props.initialPanel === 'technical'} className="group mt-2 border-t">
             <summary className="flex cursor-pointer list-none items-center justify-between py-3 text-[13px] font-medium">更多技术信息<ChevronDown aria-hidden className="size-4 group-open:rotate-180" /></summary>
             <dl>{factRows(details)}</dl>
@@ -242,9 +256,9 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
         </section>
       </div>
       <div data-cover-obstacle className="min-w-0">
-        {recoveryBlocked && <p role="status" className={`mt-6 ${warningClass}`}>本次安装恢复受阻，请查看恢复信息。</p>}
+        {recoveryBlocked && <p role="status" className={`mt-6 ${warningClass}`}>安装恢复受阻，请查看恢复信息。</p>}
         {installed && !update && !confirming && installationWarning && <p role="status" className={`mt-6 ${warningClass}`}>{installationWarning}</p>}
-        {(props.cleanupWarning || isLegacyCleanupWarning(installation)) && <p role="status" className="mt-4 text-[12px] leading-6 text-[color-mix(in_srgb,var(--warning)_55%,var(--foreground))]">存在历史清理告警，可查看旧报告；当前独立操作仍可继续。</p>}
+        {(props.cleanupWarning || isLegacyCleanupWarning(installation)) && <p role="status" className="mt-4 text-[12px] leading-6 text-[color-mix(in_srgb,var(--warning)_55%,var(--foreground))]">上次清理未完成，可查看清理报告。你仍可继续操作。</p>}
         {props.clientState?.message && <p className="mt-4 break-words text-[12px] leading-6 text-muted-foreground">{props.clientState.message}</p>}
         {props.activity}
       </div>

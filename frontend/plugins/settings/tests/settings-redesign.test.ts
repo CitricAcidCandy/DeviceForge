@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import type { HostContext, HostResult, JsonValue } from '@deviceforge/plugin-sdk';
 import { registerCompositionStartupImports } from '../../../tests/composition-startup-imports.ts';
 
-async function fixture(mcpDirectory: JsonValue[] = []) {
+async function fixture(mcpDirectory: JsonValue[] = [], application: Pick<HostContext, 'navigation' | 'extensions' | 'transport'> = {}) {
   const imports = registerCompositionStartupImports();
   const page = new JSDOM('<!doctype html><html><body><main></main></body></html>', { url: 'http://unit.test/', pretendToBeVisual: true });
   const w = page.window;
@@ -34,7 +34,7 @@ async function fixture(mcpDirectory: JsonValue[] = []) {
   let mcpFailure = false;
   let address = 'http://127.0.0.1:7031', market = 'http://127.0.0.1:7040';
   const context: HostContext = {
-    apiVersion: 2, signal: controller.signal, onDispose: (release) => release,
+    apiVersion: 2, signal: controller.signal, onDispose: (release) => release, ...application,
     listOperations: async () => ({ data: [], logId: null }), subscribeOperations: () => () => {},
     submit: async () => { throw new Error('本单元不得提交配置'); },
     getJob: async () => { throw new Error('连接不得查询配置任务'); },
@@ -74,8 +74,10 @@ async function fixture(mcpDirectory: JsonValue[] = []) {
     async render() { await act(async () => { root.render(createElement(SettingsView, { services })); }); },
     async click(label: string) { await act(async () => button(label).click()); },
     async edit(label: string, value: string) {
-      const source = [...target.querySelectorAll('label')].find((entry) => entry.textContent === label); assert.ok(source);
-      const input = w.document.getElementById(source.htmlFor); assert.ok(input instanceof w.HTMLInputElement);
+      const source = [...target.querySelectorAll('label')].find((entry) => entry.textContent === label);
+      const input = source ? w.document.getElementById(source.htmlFor)
+        : [...target.querySelectorAll('input')].find(entry => entry.getAttribute('aria-label') === label);
+      assert.ok(input instanceof w.HTMLInputElement);
       const setter = Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value')?.set; assert.ok(setter);
       await act(async () => { setter.call(input, value); input.dispatchEvent(new w.Event('input', { bubbles: true })); });
     },
@@ -88,17 +90,100 @@ async function fixture(mcpDirectory: JsonValue[] = []) {
   };
 }
 
-test('新工作台首次即见服务器输入，六项任务独立且分类往返保留候选', async () => {
+test('自动同步定位展开配置同步，只读状态并绑定开关本身', async () => {
+  type Nav = NonNullable<HostContext['navigation']>;
+  const presenters = new Set<Parameters<Nav['registerPresenter']>[0]>();
+  const targets = new Map<string, HTMLElement>();
+  const methods: string[] = [];
+  const value = await fixture([], {
+    navigation: {
+      version: 1, reveal: async () => ({ ok: false, code: 'unused' }), bind: () => () => {},
+      registerPresenter(fn) { presenters.add(fn); return () => { presenters.delete(fn); }; },
+      bindControl(node, key) { targets.set(key, node); return () => { targets.delete(key); }; },
+    },
+    transport: {
+      async request(spec) {
+        methods.push(spec.method ?? 'GET');
+        return { data: { auto: true, interval_secs: 30, sources: [], items: [] }, logId: null };
+      },
+      async stream() { return { data: new ReadableStream<Uint8Array>(), logId: null }; },
+      async bytes() { throw new Error('无需下载'); },
+    },
+  });
+  const reveal = (signal: AbortSignal) => act(async () => {
+    for (const present of presenters) await present({ pluginId: 'deviceforge_settings', entryId: 'sync.auto',
+      locationId: 'control:sync.auto', surface: 'control' }, signal);
+  });
+  try {
+    await value.render();
+    await reveal(AbortSignal.abort());
+    assert.equal(targets.size, 0);
+    await reveal(new AbortController().signal);
+    const node = targets.get('sync.auto');
+    assert.equal(node?.getAttribute('role'), 'switch');
+    assert.equal(node?.getAttribute('aria-checked'), 'true');
+    assert.equal(node?.closest('[hidden], [inert]'), null);
+    assert.ok(methods.length > 0 && methods.every(method => method === 'GET'));
+    await value.click('服务器');
+    assert.equal(targets.size, 0);
+  } finally { await value.dispose(); }
+  assert.equal(presenters.size, 0);
+});
+
+test('仅匹配提供者的有效导航展开设置扩展，卸载解绑', async () => {
+  type Nav = NonNullable<HostContext['navigation']>;
+  let present!: Parameters<Nav['registerPresenter']>[0];
+  const targets = new Map<string, HTMLElement>();
+  const value = await fixture([], {
+    extensions: { points: {
+      list: () => [{ id: 'example.options', state: 'active', mode: 'append',
+        provider: { pluginId: 'example', generation: 1 }, data: { title: '示例选项' } }],
+      subscribe: () => () => {},
+    } } as unknown as NonNullable<HostContext['extensions']>,
+    navigation: {
+      version: 1, reveal: async () => ({ ok: false, code: 'unavailable' }),
+      registerPresenter(callback) { present = callback; return () => {}; },
+      bind(node, id, owner) {
+        const key = owner + '/' + id;
+        targets.set(key, node);
+        return () => { targets.delete(key); };
+      },
+    },
+  });
+  try {
+    await value.render();
+    const request = { pluginId: 'example', entryId: 'example.options', surface: 'settings', locationId: 'point:example.options' };
+    const target = targets.get('example/' + request.locationId);
+    assert.ok(target);
+    assert.ok(target.closest('[hidden]'));
+    await act(async () => {
+      await present(request, AbortSignal.abort());
+      await present({ ...request, pluginId: 'other' }, new AbortController().signal);
+    });
+    assert.ok(target.closest('[hidden]'));
+    await act(async () => { await present(request, new AbortController().signal); });
+    assert.equal(target.closest('[hidden], [inert]'), null);
+  } finally { await value.dispose(); }
+  assert.equal(targets.size, 0);
+});
+
+test('新工作台首次即见服务器输入，七项任务独立且分类往返保留候选', async () => {
   const value = await fixture();
   try {
     await value.render();
     const navigation = value.target.querySelector('[aria-label="设置任务"]'); assert.ok(navigation);
-    assert.deepEqual([...navigation.querySelectorAll('button')].map((button) => button.textContent), ['服务器', '插件市场', 'MCP 接入', '工具配置', '外观主题', '插件扩展']);
+    assert.deepEqual([...navigation.querySelectorAll('button')].map((button) => button.textContent), ['服务器', '插件市场', '配置同步', 'MCP 接入', '工具配置', '外观主题', '插件扩展']);
     const form = value.target.querySelector<HTMLFormElement>('[aria-label="连接服务器"] form'); assert.ok(form);
     assert.equal(form.hidden, false);
     assert.equal(value.target.querySelector('button[aria-label="更改连接"]'), null);
     await value.edit('要连接的服务器', 'http://draft.local:7031');
+    await value.edit('访问令牌', 'draft-token');
+    await value.click('显示服务令牌');
+    const token = form.querySelector<HTMLInputElement>('input[autocomplete="off"]');
+    assert.equal(token?.type, 'text');
     await value.click('外观主题'); await value.click('服务器');
+    assert.equal(token?.type, 'password');
+    assert.equal(token?.value, 'draft-token');
     assert.equal(form.querySelector('input')?.value, 'http://draft.local:7031');
     assert.equal(value.calls.filter((call) => call.action === 'reconnect').length, 0);
     assert.equal(value.calls.filter((call) => call.service === 'host.mcp').length, 0);
@@ -125,7 +210,7 @@ test('设置分类随实际挂载宽度切换，窄栏切回保留当前分类�
   } finally { await value.dispose(); }
 });
 
-test('MCP 目录分批展示，按名称和说明本地筛选，只展开所选工具的输入契约', async () => {
+test('MCP 目录分批展示，按名称和说明本地筛选，只展开所选工具的输入参数', async () => {
   const value = await fixture(Array.from({ length: 31 }, (_, index) => ({
     name: `tool_${index}`, title: `工具 ${index}`, description: index === 30 ? '读取文件' : '查看列表',
     inputSchema: { type: 'object', title: `schema_${index}` },
@@ -139,7 +224,7 @@ test('MCP 目录分批展示，按名称和说明本地筛选，只展开所选�
     assert.equal(directory.querySelectorAll('article').length, 31);
     await value.edit('筛选工具', '文件');
     assert.equal(directory.querySelectorAll('article').length, 1);
-    await value.click('输入契约');
+    await value.click('输入参数');
     assert.match(directory.querySelector('pre')?.textContent ?? '', /schema_30/);
     await value.edit('筛选工具', 'TOOL_29');
     assert.equal(directory.querySelectorAll('pre').length, 0);
@@ -252,7 +337,7 @@ test('市场保存取消只停止等待，晚到结果不覆盖确认，手动�
     await value.finishMarket();
     assert.equal(value.target.querySelector('[data-market-summary]')?.textContent, 'http://127.0.0.1:7040');
     assert.equal(value.button('保存市场地址').disabled, true);
-    await value.click('读取市场地址核对');
+    await value.click('重新读取地址');
     assert.equal(value.target.querySelector('[data-market-summary]')?.textContent, 'http://applied-market.local:7040');
     const label = [...value.target.querySelectorAll('label')].find((entry) => entry.textContent === '市场地址'); assert.ok(label);
     const input = value.w.document.getElementById(label.htmlFor); assert.ok(input instanceof value.w.HTMLInputElement);

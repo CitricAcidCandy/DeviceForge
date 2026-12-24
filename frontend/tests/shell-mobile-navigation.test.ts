@@ -51,7 +51,7 @@ type Page = 'devices' | 'files';
 const pages = { devices: { title: '设备', group: '工作台' }, files: { title: '文件', group: '深度调试' } };
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-async function fixture(unit: TestContext, initialWidth: number) {
+async function fixture(unit: TestContext, initialWidth: number, application: Pick<HostContext, 'navigation' | 'shortcuts'> = {}) {
   window.history.replaceState(null, '', '#/devices');
   const target = document.createElement('section');
   target.dataset.deviceforgePlugin = 'deviceforge_shell';
@@ -86,13 +86,20 @@ async function fixture(unit: TestContext, initialWidth: number) {
       assert.ok(current); return current;
     };
     const provider = snapshot().provider; assert.ok(provider);
+    if (provider.viewId === 'navigation_files.toolbar') {
+      const view = registry.resolveView(instanceId); assert.ok(view);
+      return view.definition.mount(root, context, view.instance);
+    }
     const page = registry.resolvePage(provider.viewId); assert.ok(page?.definition.mount);
-    return page.definition.mount(root, context, {
+    const release = await page.definition.mount(root, context, {
       signal, snapshot, subscribeVisibility: (listener) => access.subscribe(() => listener(snapshot().visible)),
     });
+    // 与 workspace-mounts 一致：页面在实际挂载成功后才提供定位根。
+    const unbind = context.navigation?.bind(root, 'page:' + provider.viewId, provider.pluginId);
+    return async () => { await unbind?.(); await release(); };
   } };
   const context: HostContext = {
-    apiVersion: 2, signal: owner.signal, ui,
+    apiVersion: 2, signal: owner.signal, ui, ...application,
     listOperations: async () => ({ data: [], logId: null }), submit: forbidden, getJob: forbidden, cancelJob: forbidden,
     subscribeOperations: () => () => {}, onDispose(release) {
       finalizers.add(release); return () => { finalizers.delete(release); return release(); };
@@ -104,8 +111,18 @@ async function fixture(unit: TestContext, initialWidth: number) {
       getState: () => undefined, setState() {}, subscribeState: () => () => {},
     },
   };
+  if (application.navigation) {
+    const point = { id: 'deviceforge_shell.header', version: '1' };
+    context.extensions?.points?.define({ ...point, title: '顶部工具' });
+    points.access({ pluginId: 'navigation_files', generation: 1, signal: owner.signal, track: release => release })
+      .contribute({ id: 'navigation_files.tool', point, data: { placement: 'tools', pageId: 'navigation_files.main',
+        pluginId: 'navigation_files', viewId: 'navigation_files.toolbar' } });
+  }
   for (const page of ['devices', 'files'] as const) {
     registry.access({ pluginId: `navigation_${page}`, generation: 1, signal: owner.signal }).register({
+      views: page === 'files' ? [{ id: 'navigation_files.toolbar', title: '文件工具',
+        async mount(root) { return hostUi().mountReact(root, createElement('button', null, '文件工具')); },
+      }] : [],
       pages: [{ id: `navigation_${page}.main`, title: pages[page].title, route: `/${page}`,
         navigation: { group: pages[page].group, order: page === 'devices' ? 10 : 20 },
         async mount(root, _context, instance) {
@@ -167,6 +184,67 @@ function routeButton(root: ParentNode, page: Page) {
   const button = root.querySelector<HTMLButtonElement>(`nav[aria-label="工作区导航"] button[title="${pages[page].title}"]`);
   assert.ok(button, '抽屉应复用原分组导航的真实页面目录'); return button;
 }
+
+test('导航跨页、展开移动抽屉并释放绑定；宿主独占 Ctrl+K 仲裁', async unit => {
+  const targets = new Map<string, HTMLElement>();
+  type Nav = NonNullable<HostContext['navigation']>;
+  type Keys = NonNullable<HostContext['shortcuts']>;
+  let present!: Parameters<Nav['registerPresenter']>[0];
+  let shortcut!: Parameters<Keys['register']>[0];
+  const disposed = new Set<string>();
+  const f = await fixture(unit, 1200, {
+    navigation: {
+      version: 1, reveal: async () => ({ ok: false, code: 'unavailable' }),
+      registerPresenter(callback) { present = callback; return () => {}; },
+      bind(node, id, owner) {
+        const key = owner + '/' + id;
+        targets.set(key, node);
+        return () => { targets.delete(key); };
+      },
+    },
+    shortcuts: {
+      version: 1, list: () => [],
+      register(input) {
+        if (input.keys === 'Ctrl+K') shortcut = input;
+        return { status: () => ({ state: 'conflict', keys: input.keys, delivery: 'unverified' }),
+          subscribe: () => () => {}, dispose: () => { disposed.add(input.keys); } };
+      },
+    },
+  });
+  assert.equal(shortcut.keys, 'Ctrl+K');
+  assert.ok((shortcut.priority ?? 0) < 0);
+  assert.equal(f.target.querySelector('kbd'), null);
+  assert.ok(document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true })));
+  await act(async () => { await shortcut.handler(); });
+  assert.equal(document.activeElement, f.target.querySelector('input[aria-label="搜索页面"]'));
+  const request = { pluginId: 'navigation_files', entryId: 'navigation_files.main', route: '/files',
+    surface: 'page', locationId: 'page:navigation_files.main' };
+  await act(async () => { await present(request, AbortSignal.abort()); });
+  assert.equal(window.location.hash, '#/devices');
+  await act(async () => {
+    await present({ pluginId: 'navigation_files', entryId: 'navigation_files.tool', surface: 'point',
+      locationId: 'point:navigation_files.tool' }, new AbortController().signal);
+    await settle();
+  });
+  const tool = targets.get('navigation_files/point:navigation_files.tool');
+  assert.ok(tool?.closest('header'));
+  assert.equal(tool?.getAttribute('aria-label'), '文件工具');
+  assert.equal(tool?.querySelector('button')?.textContent, '文件工具');
+  assert.equal(targets.get('navigation_files/view:navigation_files.toolbar'), tool);
+  assert.equal(window.location.hash, '#/files');
+  assert.ok(targets.get('navigation_files/' + request.locationId)?.contains(f.input('files')));
+  const previous = targets.get('navigation_devices/page:navigation_devices.main');
+  assert.ok(!previous?.isConnected || previous.closest('[hidden], [inert]'));
+  await f.resize(480);
+  assert.deepEqual(disposed, new Set(['Ctrl+K', 'Meta+K']));
+  await act(async () => {
+    await present({ ...request, surface: 'sidebar', locationId: 'sidebar:navigation_files.main' }, new AbortController().signal);
+    await settle();
+  });
+  assert.equal(targets.get('navigation_files/sidebar:navigation_files.main'), routeButton(sheet(), 'files'));
+  await f.closeShell();
+  assert.equal(targets.size, 0);
+});
 
 test('480px实际容器使用导航抽屉，Escape返焦点和路由往返均保留业务草稿', async (unit) => {
   const f = await fixture(unit, 480);

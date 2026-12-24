@@ -58,7 +58,7 @@ async function fixture(unit: TestContext, supported = true) {
   });
   const render = async (ids: readonly string[], active = true, warning = '') => {
     await act(async () => root.render(createElement(StudioMasonry,
-      { layoutKey: ids.join(':'), active }, ids.map((id) => createElement(Item, { id, warning: warning === id, key: id })))));
+      { layoutKey: ids.join(':'), active, children: ids.map((id) => createElement(Item, { id, warning: warning === id, key: id })) })));
   };
   const surface = () => { const value = target.querySelector<HTMLElement>('[data-studio-masonry]'); assert.ok(value); return value; };
   const item = (id: string) => { const value = target.querySelector<HTMLElement>(`[data-item="${id}"]`); assert.ok(value); return value; };

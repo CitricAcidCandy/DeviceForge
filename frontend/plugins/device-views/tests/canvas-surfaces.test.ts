@@ -6,7 +6,7 @@ import { JSDOM } from 'jsdom';
 import { act, createElement, useRef } from 'react';
 import ts from 'typescript';
 import type {
-  DeviceSnapshot, HostContext, JsonValue, SurfaceContribution, SurfaceDefinition,
+  DeviceSnapshot, HostContext, JsonValue, NavigationAccess, SurfaceContribution, SurfaceDefinition,
   SurfacePresentationOptions, SurfaceRef,
 } from '@deviceforge/plugin-sdk';
 import type { CanvasToolItem, CanvasToolsController } from '../src/pages/devices/screen/canvas-tools-model.ts';
@@ -45,7 +45,7 @@ function fixture(layouts = true) {
   const contributions = new Map<string, SurfaceContribution>();
   const calls: JsonValue[] = [];
   const surfaces = {
-    features: layouts ? ['surface.owner@1', 'surface.layouts@1'] : ['surface.owner@1'],
+    features: layouts ? ['surface.owner@1', 'surface.layouts@1', 'surface.presentation.floating@1'] : ['surface.owner@1'],
     define(definition: SurfaceDefinition) { definitions.push(definition); },
     present(ref: SurfaceRef, options: SurfacePresentationOptions) {
       const record = { ref, options, updates: [] as JsonValue[], disposed: 0 };
@@ -70,6 +70,8 @@ test('画面插件定义工具与只读标注，旧版仅保留默认工具栏',
     ['deviceforge_device_views.canvas-tools', '1', ['action', 'view']],
     ['deviceforge_device_views.canvas-overlay', '1', ['view']],
   ]);
+  assert.ok(definitions[0]!.features?.includes('surface.presentation.floating@1'));
+  assert.ok(!definitions[1]!.features?.includes('surface.presentation.floating@1'));
   assert.deepEqual(fixture(false).definitions, []);
 });
 
@@ -101,6 +103,40 @@ test('标注不抢输入，仅传画布尺寸和播放状态，旋转复用挂�
 });
 
 const reference = { providerId: 'p', generation: '1', localId: 'd' };
+test('旧画布贡献按原插件绑定宿主入口别名，不执行命令，撤销后释放', async () => {
+  const { context, calls, contributions } = fixture();
+  const aliases = new Map<string, string>();
+  const navigation: NavigationAccess = {
+    version: 1,
+    async reveal() { throw new Error('定位不应递归'); },
+    registerPresenter() { throw new Error('展开交给宿主工具组'); },
+    bind() { throw new Error('不重复绑定 DOM'); },
+    alias(source, location) {
+      const key = source.pluginId + '/' + source.locationId;
+      aliases.set(key, location);
+      return () => { aliases.delete(key); };
+    },
+  };
+  const lifetime = new AbortController();
+  const controller = {} as CanvasToolsController;
+  const items = [{ id: 'tool.key', order: 1, provider: { pluginId: 'tool', generation: 1 },
+    data: { kind: 'command', commandId: 'tool.run', title: '测试', icon: 'bolt', when: 'visible' } }] as unknown as CanvasToolItem[];
+  function Probe() {
+    return useCanvasHostSurface({ context: { ...context, navigation }, items, controller, stage: useRef(null), reference,
+      canvasId: 'test', signal: lifetime.signal, active: true, input: true, control: false, mode: 'session', streaming: true }).element;
+  }
+  const container = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(container);
+  try {
+    await act(() => root.render(createElement(Probe)));
+    assert.equal(contributions.size, 1);
+    assert.deepEqual([...aliases], [['tool/point:tool.key', 'surface:' + CANVAS_TOOLS_SURFACE.id + ':' + [...contributions.keys()][0]]]);
+    assert.deepEqual(calls, []);
+    lifetime.abort();
+    assert.equal(aliases.size, 0);
+  } finally { await act(() => root.unmount()); container.remove(); }
+});
+
 test('帧来源输入要求选中同一代在线设备和可写 input@1', () => {
   const cap = { id: 'input', version: 1, available: true };
   const selected = { reference, state: 'online', capabilities: [cap] };

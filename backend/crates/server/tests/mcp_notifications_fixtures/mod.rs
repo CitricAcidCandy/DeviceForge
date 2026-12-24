@@ -104,7 +104,7 @@ pub fn setup(
 }
 
 pub async fn request(router: &Router, method: &str, params: Value, token: &str) -> Response {
-    request_at(router, "/mcp", method, params, token).await
+    request_at(router, "/mcp?mode=full", method, params, token).await
 }
 
 pub async fn request_at(

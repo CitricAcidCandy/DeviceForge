@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { request } from 'node:http';
-import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve, relative } from 'node:path';
 import { tmpdir, networkInterfaces } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { start } from '../src/start.mjs';
 import { loadRuntime } from '../src/runtime.mjs';
 import { inside } from '../src/paths.mjs';
+import { verifyMcpModes } from './mcp-contract.mjs';
 
 // 不让其他端测试的部署配置影响本次真实启动；测试目录和进程各自拥有。
 const cleanEnvironment = (directory) => ({
@@ -84,7 +85,9 @@ test('真实后端通过独立前端/API 与 MCP 端口共享任务，取消关�
   );
   // 同时观察启动错误，失败测试不等待未触发的 onReady。
   try {
-    await Promise.race([ready, running]);
+    const message = await Promise.race([ready, running]);
+    assert.ok(message.includes(`MCP：http://127.0.0.1:${mcp.port}/mcp\n`));
+    assert.match(message, /MCP \/mcp（宿主内置）：Index/);
     const base = `http://127.0.0.1:${web.port}`;
     const headers = { authorization: `Bearer ${token}` };
     const page = await fetch(base);
@@ -111,20 +114,8 @@ test('真实后端通过独立前端/API 与 MCP 端口共享任务，取消关�
       });
       assert.equal(denied.status, 401);
     }
-    const reply = await fetch(`http://127.0.0.1:${mcp.port}/mcp`, {
-      method: 'POST',
-      headers: {
-        ...headers,
-        origin: base,
-        accept: 'application/json, text/event-stream',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
-    });
-    assert.equal(reply.status, 200);
-    assert.ok(
-      (await reply.json()).result.tools.some((tool) => tool.name === 'deviceforge.get_job'),
-    );
+    await verifyMcpModes(`http://127.0.0.1:${mcp.port}/mcp`, base, headers);
+    await verifyMcpModes(`${base}/mcp`, base, headers);
     assert.equal(
       (await fetch(`http://127.0.0.1:${mcp.port}/api/v1/health`, { headers })).status,
       404,
@@ -158,7 +149,51 @@ test('真实后端通过独立前端/API 与 MCP 端口共享任务，取消关�
   }
 });
 
-// 这些真实用例须在主代理重建 runtime 后运行；旧 Rust 程序仍可能拒绝空令牌。
+test('真实后端使用管理员相对绑定，缺少 Index 时明确拒绝，Web 和内置 compact 仍可用', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'deviceforge-ingress-'));
+  const config = join(directory, '管理员.json');
+  const web = await reserve();
+  const mcp = await reserve();
+  await web.close();
+  await mcp.close();
+  const controller = new AbortController();
+  const { promise, resolve: onReady } = Promise.withResolvers();
+  let running;
+  try {
+    await writeFile(config, '{"version":1}');
+    running = start(
+      { ip: '127.0.0.1', port: web.port, mcpPort: mcp.port, dataDirectory: join(directory, 'data') },
+      {
+        signal: controller.signal,
+        environment: {
+          ...cleanEnvironment(directory),
+          DEVICEFORGE_INGRESS_CONFIG: relative(process.cwd(), config),
+        },
+        onReady,
+      },
+    );
+    const message = await Promise.race([promise, running]);
+    assert.match(message, /外部 DEVICEFORGE_INGRESS_CONFIG.*HTTP 503.*未绑定 Index/);
+    const base = `http://127.0.0.1:${web.port}`;
+    assert.equal((await fetch(base)).status, 200);
+    assert.equal((await fetch(base + '/api/v2/health')).status, 200);
+    const reply = await fetch(`http://127.0.0.1:${mcp.port}/mcp?mode=compact`, {
+      method: 'POST',
+      headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      signal: AbortSignal.timeout(3000),
+    });
+    assert.equal(reply.status, 200);
+    assert.ok((await reply.json()).result.tools.some((tool) => tool.name === 'deviceforge.call_tool'));
+    assert.equal(await readFile(config, 'utf8'), '{"version":1}');
+  } finally {
+    controller.abort();
+    await running?.catch(() => {});
+    await removeTemporary(directory);
+  }
+});
+
+// 真实启动用例使用统一重建后的 runtime。
 for (const ip of ['127.0.0.1', '0.0.0.0']) {
   test(`免令牌 ${ip === '127.0.0.1' ? '回环' : '局域网'} 启动支持 HTTP/MCP 并正常退出`, async () => {
     const directory = await mkdtemp(join(tmpdir(), 'deviceforge-start-open-'));
@@ -214,23 +249,7 @@ for (const ip of ['127.0.0.1', '0.0.0.0']) {
         });
         assert.equal(plugins.status, 200, '免鉴权部署的管理接口必须可用');
         assert.deepEqual((await plugins.json()).data, []);
-        const reply = await fetch(`http://${address}:${mcp.port}/mcp`, {
-          method: 'POST',
-          headers: {
-            origin: base,
-            accept: 'application/json, text/event-stream',
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
-          signal: AbortSignal.timeout(3000),
-        });
-        assert.equal(reply.status, 200);
-        const body = await reply.json();
-        assert.equal(
-          body.result._meta['deviceforge/log_id'],
-          reply.headers.get('x-deviceforge-log-id'),
-        );
-        assert.ok(body.result.tools.some((tool) => tool.name === 'deviceforge.get_job'));
+        await verifyMcpModes(`http://${address}:${mcp.port}/mcp`, base);
       }
       if (ip === '127.0.0.1') {
         // 中止启动器触发内部无 Authorization 的正常关闭请求。

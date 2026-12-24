@@ -21,6 +21,12 @@ pub(super) struct Empty {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct DebugQuery {
+    pub command: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Packages {
     #[serde(default)]
     pub launcher: bool,

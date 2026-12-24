@@ -458,3 +458,11 @@ deviceforge plugin pack examples/extensions/automation/manifest.json --out dist-
 ```
 
 依次用现有本地导入或 CLI 安装生成的 ZIP，并按启用意图激活。不要为了示例添加宿主清单字段或把模拟结果当作真实设备验收。四项示例的预期与验收边界见 `validation` 主题。
+
+## 应用交互示例（0.4.1 本地包）
+
+独立 SDK 示例 examples/plugin-finder 使用 Mod+K 打开全局模态，订阅插件目录并以 pluginId 和 locationId 定位。第三方自己实现检索、排序与历史；不读取宿主私有 DOM。先检查各入口 version === 1；无快捷键时可由自有入口打开。
+
+## 市场共享配置
+
+`examples/shared-config-profiles` 演示服务器离线快照、浏览器热更新、个人偏好、表格编辑和冲突处理。运行 `node --test examples/shared-config-profiles/tests/example.test.mjs`；完整接入说明见 sdk 主题。

@@ -3,6 +3,16 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./shared-configs": {
+      "development": "./src/shared-configs/manager.tsx",
+      "types": "./dist/shared-configs/manager.d.ts",
+      "import": "./dist/shared-configs/manager.js"
+    },
+    "./shared-configs/client": {
+      "development": "./src/shared-configs/client.ts",
+      "types": "./dist/shared-configs/client.d.ts",
+      "import": "./dist/shared-configs/client.js"
+    },
     "./dropdown-menu": {
       "development": "./src/react/dropdown-menu.tsx",
       "types": "./dist/react/dropdown-menu.d.ts",
@@ -74,7 +84,7 @@
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
-    "@deviceforge/plugin-sdk": "file:../../sdk-artifacts/deviceforge-plugin-sdk-0.3.0.tgz",
+    "@deviceforge/plugin-sdk": "file:../../sdk-artifacts/deviceforge-plugin-sdk-0.4.0.tgz",
     "@deviceforge/contracts": "https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/contracts-v0.1.1/deviceforge-contracts-0.1.1.tgz"
   },
   "version": "0.1.0"

@@ -9,6 +9,7 @@ import type {
 } from '@deviceforge/plugin-sdk';
 import { createScreenServices } from './services.ts';
 import { useState } from 'react';
+import { useFrameApplications } from './pages/devices/screen/FrameApplications.tsx';
 import { SharedFrames, frameSource } from './pages/devices/screen/FrameShare.tsx';
 import { parseMediaShare } from './pages/devices/screen/media-share.ts';
 import { DeviceScreen } from './pages/devices/screen/index.tsx';
@@ -20,6 +21,21 @@ import { defineCanvasSurfaces } from './canvas-surfaces.ts';
 function Player({ services }: { services: ReturnType<typeof createScreenServices> }) {
   const [panelOpen, setPanelOpen] = useState(false);
   return <DeviceScreen services={services} active applicationPane={false} studio={{ actionTarget: null, panelOpen, setPanelOpen }} />;
+}
+
+// 应用列表依赖设备操作，投屏插件离线时仍可使用。仅在当前工作台可见时订阅。
+function WithoutScreen({ context, identity, instanceId }: {
+  context: HostContext; identity: string; instanceId: string;
+}) {
+  const apps = useFrameApplications(context, identity, instanceId);
+  return <div className="[container:device-screen/size] flex h-full min-h-0 flex-col items-center justify-end gap-3 px-5 py-4">
+    <p role="status" className="my-auto text-center text-sm leading-6 text-muted-foreground">无法投屏，请检查设备连接和投屏插件。</p>
+    {apps.apps && <div className="relative flex w-full max-w-[552px] justify-center [&>[data-app-launcher]]:h-[min(510px,calc(100cqh-82px))]">
+      <button ref={apps.appRef} type="button" aria-haspopup="dialog" aria-expanded={apps.launcherOpen}
+        onClick={apps.toggleLauncher} data-feedback="press" className="rounded-lg border border-hairline bg-card px-4 py-2 text-sm text-primary">打开设备应用</button>
+      {apps.launcher}
+    </div>}
+  </div>;
 }
 
 export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'apiVersion' | 'version'>): WebPlugin {
@@ -101,7 +117,7 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
           body = <div role="status" className="px-6 py-12 text-center">
             <p className="text-sm font-semibold text-ink">设备目标已变化</p>
             <p className="mt-2 text-xs leading-6 text-muted-foreground">
-              当前观测与此实例的完整设备引用不一致，已停止显示交互。请重新核对工作区目标，不会自动改选设备或重放操作。
+              已暂停显示和控制。请在设备列表中重新选择设备。
             </p>
           </div>;
         } else if (screenServices) {
@@ -111,13 +127,22 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
                 {...(reference ? { canvas: { context, canvasId: initial.instanceId, reference, signal } } : {})} />;
         } else if (source && 'capture' in source) {
           body = visible ? <SourceView context={context} screenInstanceId={initial.instanceId} device={identity} source={source} signal={signal} /> : null;
+        } else if (!shared && applicationInstance && visible) {
+          body = <WithoutScreen context={context} identity={identity} instanceId={initial.instanceId} />;
         } else {
           body = <p role="status" className="px-6 py-12 text-center text-sm text-muted-foreground">
             {shared ? '未找到可用的直播来源，请检查分享链接和投屏适配插件。' : '暂无可用画面来源，请检查设备连接和对应的投屏适配插件。'}
           </p>;
         }
         root.render(<section key={revision} hidden={!visible} inert={!visible}
-          ref={(element) => { if (element && !disposed) target.inert = !visible || !matches; }}
+          ref={(element) => {
+            if (!element || disposed || signal.aborted) return;
+            target.inert = !visible || !matches;
+            if (target.inert || !context.navigation) return;
+            const release = context.navigation.bind(element, shared
+              ? 'view:deviceforge_device_views.shared' : 'view:deviceforge_device_views.screen');
+            return () => { void release(); };
+          }}
           data-device-view="screen" data-device-instance={initial.instanceId}
           data-device-generation={initial.generation} aria-label={title}
           className="h-full min-h-0 min-w-0">{body}</section>);

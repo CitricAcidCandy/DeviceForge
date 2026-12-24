@@ -286,6 +286,16 @@ test('发现页预览跟随选中项，同版合并展示，有更新时保留�
     assert.ok(pane);
     return pane;
   };
+  assert.deepEqual(rowNames(state.target), ['资源 49', '资源 48'], '保留更新和新插件，隐藏同版及低版本');
+  const firstRow = state.target.querySelector('[data-studio-card]');
+  const version = firstRow?.querySelector('[data-marketplace-card-version]');
+  assert.equal(version?.textContent, 'v1.0.0', '更新前版本签保留本地版本');
+  assert.equal(version?.parentElement?.previousElementSibling, firstRow?.querySelector('[data-resource-title]'));
+  assert.match(version?.parentElement?.textContent ?? '', /→ 1.3.2/u);
+  assert.match(preview().textContent ?? '', /可更新1.3.2/u);
+  await click(named(state.target, '显示已安装'));
+  assert.deepEqual(rowNames(state.target), ['资源 50', '资源 49', '资源 48', '资源 47']);
+  await click(named(state.target, '选择 资源 50'));
   assert.equal(preview().querySelector('h2')?.textContent, '资源 50');
   assert.equal(preview().textContent?.match(/1.0.0/gu)?.length, 1);
   assert.match(preview().textContent ?? '', /版本一致/u);
@@ -299,6 +309,30 @@ test('发现页预览跟随选中项，同版合并展示，有更新时保留�
   await click(named(state.target, '选择 资源 47'));
   assert.match(preview().textContent ?? '', /已安装1.0.0.*市场版本0.9.0/u);
   assert.doesNotMatch(preview().textContent ?? '', /版本一致|可更新/u);
+  assert.equal(state.writes(), 0);
+});
+
+test('发现页先隐藏无更新的安装项再分页，跨页补齐并保留目录顺序', async unit => {
+  const catalog = Array.from({ length: 105 }, (_, index) => entry(index));
+  const state = await fixture(unit, { catalog, installations: Array.from({ length: 80 }, (_, index) => installation(index)) });
+  assert.deepEqual(rowNames(state.target), catalog.slice(80, 104).map(item => item.name));
+  assert.equal(state.target.querySelector('[aria-label="市场分页信息"]')?.textContent, '1–24 / 25');
+  const reads = state.queries.length;
+  await click(named(state.target, '市场下一页'));
+  assert.deepEqual(rowNames(state.target), [catalog[104]?.name]);
+  await click(named(state.target, '显示已安装'));
+  assert.deepEqual(rowNames(state.target), catalog.slice(0, 24).map(item => item.name));
+  assert.equal(state.queries.length, reads);
+  assert.equal(state.writes(), 0);
+});
+
+test('发现页全部已安装时可主动显示，停用项也默认隐藏', async unit => {
+  const state = await fixture(unit, { catalog: [entry(0)], installations: [{ ...installation(0), enabled: false }] });
+  assert.match(state.target.textContent ?? '', /插件均已安装，暂无更新/u);
+  await click(named(state.target, '查看全部匹配项'));
+  assert.deepEqual(rowNames(state.target), [entry(0).name]);
+  await click(named(state.target, '显示已安装'));
+  assert.equal(state.target.querySelector('[data-marketplace-catalogue]'), null);
   assert.equal(state.writes(), 0);
 });
 
@@ -477,6 +511,16 @@ test('在市场版本返回前筛选可更新，补齐资料后自动显示匹�
   await state.flush();
   assert.equal(named(state.target, '可更新 1').getAttribute('aria-pressed'), 'true');
   assert.deepEqual(rowNames(state.target), ['资源 50']);
+  assert.equal(state.writes(), 0);
+});
+
+test('取消发布后焦点回到打开浮层的按钮，目录保持只读', async (unit) => {
+  const state = await fixture(unit, { catalog: [entry(0)], installations: [] });
+  const trigger = named(state.target, '上传发布');
+  await click(trigger);
+  await click(named(state.document, '取消'));
+  await state.settle();
+  assert.ok(state.document.activeElement === trigger);
   assert.equal(state.writes(), 0);
 });
 

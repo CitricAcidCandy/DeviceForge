@@ -1,4 +1,5 @@
 mod bridge;
+mod keyboard;
 use apk_plugin_sdk::{
     cooperative::{CleanupOutcome, REQUEST_LIMIT},
     session::{SESSION_CHUNK_LIMIT, SessionOpen, SessionStream},
@@ -104,9 +105,15 @@ async fn forward_touch(
     mut input: SessionInput,
     pipe: Option<&mut tokio::process::ChildStdin>,
     enabled: bool,
+    keys: tokio::sync::mpsc::Sender<Vec<u8>>,
 ) -> Result<(), String> {
     let pipe = pipe.ok_or("投屏触控管道不可用")?;
     while let Some(bytes) = input.recv().await.map_err(|_| "读取投屏触控数据失败")? {
+        // 手势坐标上限 32767，首字节永远不会是 0xff。
+        if enabled && bytes.first() == Some(&255) && keyboard::valid(&bytes) {
+            keys.try_send(bytes).map_err(|_| "投屏键盘输入过快")?;
+            continue;
+        }
         if !enabled || !valid_touch(&bytes) {
             return Err("当前会话未开启触控或手势无效".into());
         }
@@ -135,12 +142,14 @@ async fn execute(
             Ok(bridge) => bridge, Err(error) => return Execution::complete(Err(error)),
         }
     };
+    let (keys, receiver) = tokio::sync::mpsc::channel(1);
     let result = tokio::select! {
         biased;
         _ = cancel.cancelled() => Err("投屏已取消".into()),
         _ = time::sleep_until(context.deadline().into()) => Err("投屏超时".into()),
-        result = forward_touch(input, bridge.child.stdin.as_mut(), touch) =>
+        result = forward_touch(input, bridge.child.stdin.as_mut(), touch, keys) =>
             result.map(|_| json!({"stopped":true}).into()),
+        error = keyboard::serve(receiver, &context, &bridge.hdc, &bridge.serial, &output) => Err(error),
         error = relay(&mut bridge.video, &output) => Err(error),
     };
     let hdc = bridge.hdc.clone();

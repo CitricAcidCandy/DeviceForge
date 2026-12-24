@@ -1,5 +1,6 @@
 //! 便携清单映射和公开进程插件门禁，不执行入口。
 use super::paths;
+use crate::plugin_catalog::ServerManifest;
 use crate::plugins::ProcessPlugin;
 use apk_domain::{Error, Executor, Operation, Result, now, plugin_packages::*, plugins::plugin_id};
 use apk_plugin_sdk::{Manifest, packages::*};
@@ -143,7 +144,10 @@ pub(crate) fn validate_with_dependencies(
                     "服务器程序入口不得占用生成清单 manifest.json".into(),
                 ));
             }
-            let portable: PortableServerManifest =
+            let ServerManifest {
+                manifest: portable,
+                config_subscriptions,
+            }: ServerManifest<PortableServerManifest> =
                 paths::json(root, &package.deviceforge.manifest)?;
             plugin_id(&portable.id)?;
             if portable.operations.len() > 4096 {
@@ -251,8 +255,11 @@ pub(crate) fn validate_with_dependencies(
             {
                 return Err(Error::Invalid("包不得自带宿主生成的运行时描述".into()));
             }
-            let bytes = serde_json::to_vec(&manifest)
-                .map_err(|_| Error::Invalid("清单无法序列化".into()))?;
+            let bytes = serde_json::to_vec(&ServerManifest {
+                manifest,
+                config_subscriptions,
+            })
+            .map_err(|_| Error::Invalid("清单无法序列化".into()))?;
             if bytes.len() > PLUGIN_MANIFEST_LIMIT {
                 return Err(Error::size_limit(
                     format!("插件 {} 的生成运行清单 manifest.json", portable.id),

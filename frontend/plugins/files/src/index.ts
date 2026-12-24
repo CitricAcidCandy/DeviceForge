@@ -50,7 +50,7 @@ return {
       pages: [{
         id: 'deviceforge_files.page', title: '服务器文件', route: '/files',
         workspaceId: FILES_WORKSPACE_ID,
-        navigation: { group: '文件与分析', order: 75, icon: 'folder', description: '上传本地文件，按产物 ID 打开任务文件、预览 ZIP 目录或下载原文件' },
+        navigation: { group: '文件与分析', order: 75, icon: 'folder', description: '按文件 ID 打开任务文件，查看 ZIP 内容或上传、下载文件' },
       }],
       views: [{
         id: FILES_VIEW_ID, title: '服务器文件', provides: ['files.browser'], mount,

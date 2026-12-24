@@ -72,6 +72,7 @@ export function MarketplaceDetail({
   onDownload,
   onInstall,
   onDependencies,
+  onSharedConfigs,
   onDebug,
 }: {
   entry: MarketplaceEntry | null;
@@ -82,6 +83,7 @@ export function MarketplaceDetail({
   onDownload(): void;
   onInstall(): void;
   onDependencies?: (() => void) | undefined;
+  onSharedConfigs?: (() => void) | undefined;
   onDebug?: (() => void) | undefined;
 }) {
   if (!entry) return null;
@@ -177,6 +179,7 @@ export function MarketplaceDetail({
 
         <SheetFooter className="flex-row flex-wrap items-center gap-2 border-t border-[color:var(--hairline)] p-4">
           {onDebug && <Button variant="outline" disabled={busy} onClick={onDebug}>调试此插件</Button>}
+          {onSharedConfigs && <Button variant="outline" onClick={onSharedConfigs}>{entry.kind === 'config' ? '管理配置' : '配置订阅'}</Button>}
           {onDependencies && <Button variant="outline" onClick={onDependencies}>管理依赖</Button>}
           <Button variant="outline" disabled={busy || !entry.resource_id} onClick={onDownload}>
             <Download />

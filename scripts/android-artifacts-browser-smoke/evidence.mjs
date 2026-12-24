@@ -92,7 +92,7 @@ export function jobShape(value) {
 }
 export async function mcp(name, arguments_, report) {
   const id = crypto.randomUUID();
-  const response = await fetch('/mcp', {
+  const response = await fetch('/mcp?mode=full', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',

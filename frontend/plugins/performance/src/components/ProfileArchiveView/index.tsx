@@ -16,66 +16,11 @@ import { ProfileFrameView } from '../ProfileFrameView/index.tsx';
 import { ProfileStackList } from '../ProfileStackList/index.tsx';
 import type { OpenedProfileArchive } from '../../android-profile/index.ts';
 
-function metricText(value: number | null | undefined, unit = ''): string {
-  return value == null
-    ? '—'
-    : `${Number.isInteger(value) ? value : value.toFixed(2)}${unit ? ` ${unit}` : ''}`;
-}
-
-function Metric({
-  value,
-  unit,
-  reason,
-}: {
-  value: number | null | undefined;
-  unit: string;
-  reason?: string | null | undefined;
-}) {
-  const explanation =
-    reason === 'permission_denied'
-      ? '来源权限不足（permission_denied）'
-      : reason === 'unsupported'
-        ? '来源不支持（unsupported）'
-        : reason;
-  return (
-    <>
-      <span>{metricText(value, unit)}</span>
-      {value == null && (
-        <small className="block text-xs text-muted-foreground">
-          {explanation || '本采样点没有有效观测'}
-        </small>
-      )}
-    </>
-  );
-}
-
-// 对象 URL 只属于当前 Blob；更换结果和卸载时释放。
-function useBlobUrl(blob: Blob | null): string | null {
-  const [current, setCurrent] = useState<{ blob: Blob; url: string } | null>(null);
-  useEffect(() => {
-    if (!blob) {
-      setCurrent(null);
-      return;
-    }
-    const url = URL.createObjectURL(blob);
-    setCurrent({ blob, url });
-    return () => URL.revokeObjectURL(url);
-  }, [blob]);
-  return current?.blob === blob ? current.url : null;
-}
-
-function BlobDownload({ blob, filename, label }: { blob: Blob; filename: string; label: string }) {
-  const url = useBlobUrl(blob);
-  return url ? (
-    <a className="artifact-download" href={url} download={filename}>
-      {label}
-    </a>
-  ) : (
-    <span className="text-xs text-muted-foreground">正在准备下载链接</span>
-  );
-}
+import { Metric, metricText } from '../Metric.tsx';
+const { BlobDownload } = hostUi();
 
 export function ProfileArchiveView({ archive }: { archive: OpenedProfileArchive }) {
+  const [showGraph, setShowGraph] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [association, setAssociation] = useState<
     'metric' | 'frame' | 'unassociated' | 'without-frame'
@@ -96,37 +41,33 @@ export function ProfileArchiveView({ archive }: { archive: OpenedProfileArchive 
           ? selected?.frameStacks
           : selected?.stacks;
   return (
-    <section className="profile-archive" aria-label="已验证性能归档">
-      <h3 className="text-[15px] font-semibold">采样报告 · {archive.index.package}</h3>
-      <p className="text-xs text-muted-foreground">
-        设备 {archive.index.device_id} · PID {archive.index.pid} · 进程开始标识{' '}
-        {archive.index.process_start_ticks} · Root {archive.timeline.rootAccess} · 丢失计数{' '}
-        {archive.index.lost_count}
+    <section className="profile-archive min-w-0 space-y-4 text-sm" data-feedback="panel" aria-label="已验证性能归档">
+      <h3 className="break-all font-semibold">{archive.index.package}</h3>
+      <p className="text-muted-foreground">
+        {archive.timeline.stackStatus === 'captured' ? archive.stacks.length + ' 条调用栈' : '未采集到调用栈'} · {' '}
+        {archive.timeline.frameStatus === 'disabled' ? '未开启截图' : archive.frames.length + ' 张截图'}
       </p>
-      <p>
-        调用栈：{archive.timeline.stackStatus === 'captured' ? '已取得录制结果' : '不可用'}
-        {archive.timeline.stackReason && ` · ${archive.timeline.stackReason}`} · 画面：
-        {archive.timeline.frameStatus === 'captured'
-          ? '已取得采样画面'
-          : archive.timeline.frameStatus === 'disabled'
-            ? '未请求'
-            : '不可用'}
-        {archive.timeline.frameReason && ` · ${archive.timeline.frameReason}`}
-      </p>
-      <p className="capability-notice">
-        符号资格：reported_symbols_only，只展示工具报告的符号；没有匹配构建身份或完整符号化保证。全部关联使用同次录制
-        boottime 纳秒区间，display_frame_complete=false，不表示每个显示帧或精确逐帧指标。
-      </p>
+      {archive.timeline.stackReason && <p>调用栈　{archive.timeline.stackReason}</p>}
+      {archive.timeline.frameReason && <p>截图　{archive.timeline.frameReason}</p>}
+      <details className="text-xs leading-5 text-muted-foreground">
+        <summary className="cursor-pointer">设备与指标说明</summary>
+        <div data-feedback="popup" className="space-y-1 break-words pt-2">
+          <p>设备 {archive.index.device_id} · PID {archive.index.pid} · Root {archive.timeline.rootAccess}</p>
+          <p>进程启动标识 {archive.index.process_start_ticks} · 丢失 {archive.index.lost_count} 个样本</p>
+          <p>CPU 和内存取自应用主进程。整机电池功率为正表示充电，为负表示放电。</p>
+          <p>截图和指标按设备启动后的时间匹配，无法精确到每一帧。函数名来自采集工具，可能不完整。</p>
+        </div>
+      </details>
       <div className="table-scroll">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>选点 / 区间 ns</TableHead>
+              <TableHead>采样点</TableHead>
               <TableHead>CPU 总占比</TableHead>
               <TableHead>CPU 核心占比</TableHead>
               <TableHead>FPS</TableHead>
               <TableHead>PSS / RSS</TableHead>
-              <TableHead>净电池功率</TableHead>
+              <TableHead>整机电池功率</TableHead>
               <TableHead>画面 / 栈</TableHead>
             </TableRow>
           </TableHeader>
@@ -140,14 +81,12 @@ export function ProfileArchiveView({ archive }: { archive: OpenedProfileArchive 
                   <Button
                     size="sm"
                     variant={selected === item ? 'default' : 'ghost'}
+                    title={item.sample.begin_ns + '–' + item.sample.end_ns + ' ns'}
                     aria-pressed={selected === item}
                     onClick={() => setSelectedIndex(item.sample.index)}
                   >
                     采样点 {item.sample.index}
                   </Button>
-                  <small className="block text-[13px]">
-                    {item.sample.begin_ns}–{item.sample.end_ns}
-                  </small>
                 </TableCell>
                 <TableCell>
                   <Metric
@@ -204,48 +143,48 @@ export function ProfileArchiveView({ archive }: { archive: OpenedProfileArchive 
           </TableBody>
         </Table>
       </div>
-      <p className="text-xs text-muted-foreground">
-        CPU/PSS/RSS 属于目标主进程；FPS
-        保留实际展示窗口来源。净电池功率属于整台设备电池侧，正值充电、负值放电，不是游戏独占功耗。空值保留原因，不填零。
-      </p>
       {selected && (
         <>
-          <h4>采样点 {selected.sample.index} 的画面与来源</h4>
+          <h4>采样点 {selected.sample.index}</h4>
           <ProfileFrameView archive={archive} sample={selected.sample} />
           <JsonResult value={selected.sample} />
         </>
       )}
-      <div className="action-row" aria-label="调用栈关联范围">
+      <div className="flex flex-wrap gap-2" aria-label="调用栈关联范围">
         <Button
-          variant="outline"
+          size="sm" variant="outline" className="aria-pressed:bg-studio-selected"
           aria-pressed={association === 'metric'}
           onClick={() => setAssociation('metric')}
         >
           当前指标区间
         </Button>
         <Button
-          variant="outline"
+          size="sm" variant="outline" className="aria-pressed:bg-studio-selected"
           aria-pressed={association === 'frame'}
           onClick={() => setAssociation('frame')}
         >
           当前画面区间
         </Button>
         <Button
-          variant="outline"
+          size="sm" variant="outline" className="aria-pressed:bg-studio-selected"
           aria-pressed={association === 'unassociated'}
           onClick={() => setAssociation('unassociated')}
         >
           未关联指标（{archive.timeline.unassociated.length}）
         </Button>
         <Button
-          variant="outline"
+          size="sm" variant="outline" className="aria-pressed:bg-studio-selected"
           aria-pressed={association === 'without-frame'}
           onClick={() => setAssociation('without-frame')}
         >
-          没有关联画面（{archive.timeline.withoutFrame.length}）
+          未关联画面（{archive.timeline.withoutFrame.length}）
         </Button>
       </div>
-      <ProfileFlamegraphView
+      <ProfileStackList associations={associations ?? []} />
+      {archive.stacks.length > 0 && <Button variant="outline" aria-expanded={showGraph} onClick={() => setShowGraph(!showGraph)}>
+        {showGraph ? '收起火焰图' : '查看火焰图'}
+      </Button>}
+      {showGraph && <ProfileFlamegraphView
         stacks={archive.stacks}
         intervals={archive.timeline.samples.map((item) =>
           closedFlameInterval(
@@ -254,12 +193,11 @@ export function ProfileArchiveView({ archive }: { archive: OpenedProfileArchive 
             item.sample.end_ns,
           ),
         )}
-      />
-      <ProfileStackList associations={associations ?? []} />
+      />}
       {archive.quality && (
         <details className="result-details">
           <summary>
-            展开与符号质量 · 实际解析 {archive.quality.counts.parsed_sample_count} 栈 · 最大深度{' '}
+            调用栈解析详情 · 已解析 {archive.quality.counts.parsed_sample_count} 栈 · 最大深度{' '}
             {archive.quality.counts.max_callchain_depth}
           </summary>
           <p>{archive.quality.symbolication.reason}</p>
@@ -278,7 +216,7 @@ export function ProfileArchiveView({ archive }: { archive: OpenedProfileArchive 
         />
       )}
       {archive.perf && (
-        <BlobDownload blob={archive.perf} filename="perf.bin" label="下载归档中的原始 perf.bin" />
+        <BlobDownload blob={archive.perf} filename="perf.bin" label="下载 perf.bin" />
       )}
     </section>
   );

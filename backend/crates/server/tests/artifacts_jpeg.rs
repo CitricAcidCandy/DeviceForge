@@ -99,7 +99,7 @@ async fn jpeg_upload_http_download_and_mcp_metadata_share_one_artifact() {
     }
     let request = Request::builder()
         .method("POST")
-        .uri("/mcp")
+        .uri("/mcp?mode=full")
         .header("host", "127.0.0.1:7031")
         .header("content-type", "application/json")
         .header("accept", "application/json, text/event-stream")

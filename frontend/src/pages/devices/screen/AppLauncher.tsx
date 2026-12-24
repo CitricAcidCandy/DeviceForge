@@ -1,7 +1,7 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { RefObject } from 'react';
-import { CircleStop, FileDown, PackagePlus, RefreshCw, RotateCcw, Search, Settings, Trash2, X } from 'lucide-react';
+import { ArrowLeft, CircleStop, FileDown, PackagePlus, RefreshCw, RotateCcw, Search, Settings, Trash2, X } from 'lucide-react';
 import type { LaunchSampling, StudioControls } from './StudioStage.tsx';
 import { RecentTasks, type RecentHandle } from './RecentTasks.tsx';
 import { Switch } from '../../../components/Switch/index.tsx';
@@ -296,6 +296,16 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
   const grid = useRef<HTMLUListElement>(null);
   const hoverTimer = useRef<number | undefined>(undefined);
   const [query, setQuery] = useState('');
+  const hasSettings = !!sampleOnLaunch;
+  const settingsOpen = configuring && hasSettings;
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const scrollBeforeSettings = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (settingsOpen || scrollBeforeSettings.current === null) return;
+    if (grid.current) grid.current.scrollTop = scrollBeforeSettings.current;
+    scrollBeforeSettings.current = null;
+    settingsButton.current?.focus({ preventScroll: true });
+  }, [settingsOpen]);
   const task = useAction();
   const [toolbar, setToolbar] = useState<{ identifier: string; top: number; left: number; above: boolean } | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -380,7 +390,8 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
     (error && !list ? '读取应用失败，请重试' : null);
   const iconButton = 'grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-studio-selected hover:text-studio-black disabled:opacity-50';
 
-  return <div ref={panel} data-app-launcher="" role="dialog" aria-label="设备应用" onDrop={(event) => {
+  // 点击卡片留白时让焦点留在抽屉内，避免外层可聚焦容器触发 focusin 关闭。
+  return <div ref={panel} data-app-launcher="" tabIndex={-1} role="dialog" aria-label="设备应用" onDrop={(event) => {
     if (!event.dataTransfer.types.includes('Files')) return;
     event.preventDefault();
     if (!confirmation && !task.pending && !installing) drop(event.dataTransfer.files);
@@ -388,9 +399,14 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
     if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.stopPropagation();
       if (confirmation) setConfirmation(null);
+      else if (settingsOpen) setConfiguring(false);
       else dismiss();
     }
   }} className="absolute bottom-full left-0 z-10 mb-3 flex h-[min(510px,calc(100cqh-164px))] max-h-[75vh] w-full max-w-[552px] flex-col rounded-[26px] bg-card bg-linear-to-b from-studio-action-soft/75 to-transparent to-48% p-3 shadow-[0_18px_54px_-10px_#19183140,0_2px_8px_#19183112] ring-1 ring-black/5 @max-[216px]/device-screen:mb-12">
+    {dragging && !confirmation && !task.pending && <div className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-3 rounded-[20px] border-2 border-dashed border-studio-black bg-card/95">
+      <PackagePlus className="size-9" /><strong>拖动到此处进行安装</strong>
+      <span className="text-xs text-muted-foreground">APK · APKS · AAB</span>
+    </div>}
     {confirmation ? <div role="alertdialog" aria-label={confirmation.action === 'app.reset' ? '重置数据' : '卸载应用'}
       className="my-auto flex flex-col items-center gap-3 overflow-auto p-3 text-center">
       <AppIcon app={confirmation.app} />
@@ -404,15 +420,43 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
         <button type="button" className="rounded-full bg-red-600 px-5 py-2 text-white hover:bg-red-700"
           onClick={() => perform(confirmation.action, confirmation.app)}>{confirmation.action === 'app.reset' ? '确认重置' : '确认卸载'}</button>
       </div>
-    </div> : <>
+    </div> : settingsOpen ? <>
+    <div className="mb-3 flex shrink-0 items-center gap-2">
+      <button type="button" autoFocus className={iconButton} aria-label="返回应用列表" onClick={() => setConfiguring(false)}>
+        <ArrowLeft className="size-[18px]" />
+      </button>
+      <h3 className="mr-auto text-base font-semibold">应用设置</h3>
+      <button type="button" className={iconButton} aria-label="关闭应用列表" onClick={dismiss}><X className="size-[18px]" /></button>
+    </div>
+    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1 pb-2 text-sm">
+      <div className="divide-y divide-hairline rounded-2xl bg-card px-3 ring-1 ring-black/5">
+        <label className="flex cursor-pointer items-center justify-between gap-3 py-3 font-medium">
+          启动应用时自动采样<Switch aria-label="启动应用时自动采样" checked={autoSample} onCheckedChange={toggleSample} />
+        </label>
+        <label className="flex items-center justify-between gap-2 py-2">采样间隔
+          <select className="rounded-lg bg-muted px-2 py-1" value={settings.interval_ms / 1000}
+            onChange={event => configure({ ...settings, interval_ms: Number(event.target.value) * 1000 })}>
+            {intervals.map(n => <option key={n} value={n}>{n} 秒</option>)}
+          </select>
+        </label>
+        <label className="flex items-center justify-between gap-2 py-2">最长时长
+          <select className="rounded-lg bg-muted px-2 py-1" value={settings.duration_secs / 60}
+            onChange={event => configure({ ...settings, duration_secs: Number(event.target.value) * 60 })}>
+            {durations.map(n => <option key={n} value={n}>{n} 分钟</option>)}
+          </select>
+        </label>
+      </div>
+    </div>
+    </> : <>
     <div className="mb-3 flex items-center gap-1 pl-2">
       <h3 className="text-base font-semibold">应用</h3>
       <span className="mr-auto ml-1 text-xs tabular-nums text-muted-foreground">{list && apps.length}</span>
-      {sampleOnLaunch && <label className="flex items-center gap-2 text-xs" title={`每 ${settings.interval_ms / 1000} 秒一次，最长 ${settings.duration_secs / 60} 分钟`}>
-        启动应用时自动采样<Switch aria-label="启动应用时自动采样" checked={autoSample} onCheckedChange={toggleSample} />
-      </label>}
-      {sampleOnLaunch && <button type="button" className={iconButton} title="自动采样设置" aria-label="自动采样设置"
-        aria-expanded={configuring} onClick={() => setConfiguring(!configuring)}><Settings className="size-4" /></button>}
+      {hasSettings && <button type="button" ref={settingsButton} className={iconButton} title="应用设置" aria-label="应用设置"
+        onClick={() => {
+          hideTools();
+          scrollBeforeSettings.current = grid.current?.scrollTop ?? 0;
+          setConfiguring(true);
+        }}><Settings className="size-4" /></button>}
       <button type="button" className={iconButton} aria-label="刷新应用" title="刷新应用" disabled={busy || pending}
         onClick={() => {
           hideTools();
@@ -424,16 +468,6 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
       </button>
       <button type="button" className={iconButton} aria-label="关闭应用列表" onClick={dismiss}><X className="size-[18px]" /></button>
     </div>
-    {sampleOnLaunch && configuring && <div className="mx-1 mb-3 flex flex-wrap justify-between gap-2 rounded-xl bg-card p-3 text-xs">
-      <label>采样间隔 <select className="rounded-lg bg-muted px-2 py-1" value={settings.interval_ms / 1000}
-        onChange={(event) => configure({ ...settings, interval_ms: Number(event.target.value) * 1000 })}>
-        {intervals.map((n) => <option key={n} value={n}>{n} 秒</option>)}
-      </select></label>
-      <label>最长时长 <select className="rounded-lg bg-muted px-2 py-1" value={settings.duration_secs / 60}
-        onChange={(event) => configure({ ...settings, duration_secs: Number(event.target.value) * 60 })}>
-        {durations.map((n) => <option key={n} value={n}>{n} 分钟</option>)}
-      </select></label>
-    </div>}
     <label className="mx-1 mb-3 flex h-10 shrink-0 items-center gap-2 rounded-[14px] bg-card px-3 shadow-sm ring-1 ring-black/5 focus-within:ring-studio-black/30">
         <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <input autoFocus type="search" aria-label="搜索应用" placeholder="搜索应用名或包名" value={query}
@@ -441,10 +475,6 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
           onFocus={hideTools}
           onChange={(event) => { setQuery(event.target.value); hideTools(); if (grid.current) grid.current.scrollTop = 0; }} />
       </label>
-    {dragging && !task.pending && <div className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-3 rounded-[20px] border-2 border-dashed border-studio-black bg-card/95">
-      <PackagePlus className="size-9" /><strong>拖动到此处进行安装</strong>
-      <span className="text-xs text-muted-foreground">APK · APKS · AAB</span>
-    </div>}
     {problem || !apps.length ? <div role="status" className="grid min-h-0 flex-1 place-items-center overflow-auto text-center text-sm text-muted-foreground">
       <div>
         {problem || (pending || !list ? '正在读取应用…' : term ? '没有匹配的应用' : '暂无可启动的应用')}
@@ -465,7 +495,7 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
           onMouseLeave={hideTools}
           onBlur={(event) => { if (selected && !event.currentTarget.contains(event.relatedTarget)) hideTools(); }}>
           <div className="relative">
-            <button type="button" aria-label={`启动 ${app.label}`} title={actions['app.start'].reason ?? app.identifier}
+            <button type="button" aria-label={`启动 ${app.label}`} title={actions['app.start'].reason ?? undefined}
               aria-disabled={!actions['app.start'].capability || busy} onClick={() => perform('app.start', app)}
               onContextMenu={(event) => { event.preventDefault(); showTools(event.currentTarget, app.identifier); }}
               onFocus={(event) => showTools(event.currentTarget, app.identifier)}

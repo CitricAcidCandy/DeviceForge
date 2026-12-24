@@ -3,6 +3,7 @@ import type { Dispose, HostContext, WorkspaceViewContext } from '@deviceforge/pl
 import { createDeviceDirectory } from './directory.ts';
 import type { DeviceDirectoryModel, DirectoryState } from './directory.ts';
 import { DirectoryPage } from './directory-page.tsx';
+import { useDisplaySnapshot } from './profiles.ts';
 import { DeviceEntryActions } from './device-entry-actions.tsx';
 import { readDirectoryUi, requestDirectoryNavigation, updateDirectoryUi } from './directory-navigation.ts';
 
@@ -36,7 +37,8 @@ export function DeviceDirectory({ context, model, onClose, onConnect, instance }
   const snapshot = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
   const instanceId = instance?.snapshot().instanceId;
   const retained = instanceId ? readDirectoryUi(context, instanceId) : { query: '', source: 'all' };
-  return <DirectoryPage snapshot={snapshot.devices} pending={snapshot.pending !== null}
+  const display = useDisplaySnapshot(context, snapshot.devices);
+  return <DirectoryPage snapshot={display} pending={snapshot.pending !== null}
     entryActions={snapshot.devices.selected && <DeviceEntryActions context={context}
       reference={snapshot.devices.selected.reference} signal={instance?.signal ?? context.signal} />}
     select={model.select} discover={(provider) => { void model.discover(provider); }}

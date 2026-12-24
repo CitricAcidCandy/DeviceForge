@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
+import { feedback, Pressable } from '../Pressable/index.tsx';
 
 const icons = {
   browser: 'M2 4H22V17H2ZM12 17V21M8 21H16',
@@ -40,13 +41,14 @@ export function StudioStatus({ children, tone }: { children: ReactNode; tone: ke
 
 /** 一级导航。预留粗体所需宽度，切换时相邻项位置保持不变。 */
 export function StudioTab({ children, className = '', ...props }: ComponentProps<'button'>) {
-  return <button type="button" {...props} data-slot="studio-tab" data-label={typeof children === 'string' ? children : undefined} className={`relative isolate inline-grid before:invisible before:col-start-1 before:row-start-1 before:text-xl before:font-bold before:content-[attr(data-label)] h-9 shrink-0 place-items-center whitespace-nowrap text-[color:var(--studio-legend)] hover:text-[color:var(--studio-black)] ${className}`}>
-    <span className={`${props['aria-pressed'] === true ? 'relative text-xl font-bold text-[color:var(--studio-black)] before:absolute before:inset-x-0 before:bottom-1.5 before:-z-10 before:h-2 before:bg-[var(--studio-lime)]' : 'text-[15px] font-medium'} col-start-1 row-start-1 leading-9`}>{children}</span>
+  return <button type="button" {...props} data-slot="studio-tab" data-label={typeof children === 'string' ? children : undefined} className={`${feedback.choice} relative isolate inline-grid before:invisible before:col-start-1 before:row-start-1 before:text-xl before:font-bold before:content-[attr(data-label)] h-9 shrink-0 place-items-center whitespace-nowrap text-[color:var(--studio-legend)] hover:text-[color:var(--studio-black)] ${className}`}>
+    <span className={`transition-[color,font-size] duration-150 ${props['aria-pressed'] === true ? 'relative text-xl font-bold text-[color:var(--studio-black)] before:absolute before:inset-x-0 before:bottom-1.5 before:-z-10 before:h-2 before:bg-[var(--studio-lime)]' : 'text-[15px] font-medium'} col-start-1 row-start-1 leading-9`}>{children}</span>
   </button>;
 }
 
 /** 市场与插件共用斜切分界，命中区和可见区域一致。 */
 export const studioSegmentClass = [
+  feedback.choice,
   'relative inline-flex h-8 flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-none border-0 px-4 py-0 text-[13px] font-semibold',
   'first:pl-3 last:pr-3 [&:not(:first-child)]:-ml-2',
   'first:[clip-path:polygon(0_0,100%_0,calc(100%_-_11px)_100%,0_100%)]',
@@ -65,7 +67,7 @@ export function StudioSegments<Value extends string>({ label, options, value, on
   roomy?: boolean;
   label: string; options: readonly { value: Value; label: string; count?: number | undefined }[]; value: Value; onChange: (value: Value) => void;
 }) {
-  return <div role="group" aria-label={label} className={roomy ? 'flex w-full max-w-[310px] overflow-x-auto' : 'inline-flex max-w-full overflow-x-auto'}>
+  return <div data-slot="studio-segments" role="group" aria-label={label} className={roomy ? 'flex w-full max-w-[310px] overflow-x-auto' : 'inline-flex max-w-full overflow-x-auto'}>
     {options.map(option => <button key={option.value} type="button" aria-pressed={value === option.value}
       data-state={value === option.value ? 'active' : 'inactive'} className={`${studioSegmentClass} ${roomy ? 'grow! basis-0! min-w-max' : ''}`} onClick={() => onChange(option.value)}>
       {option.label}{option.count !== undefined && <StudioCount active={value === option.value}>{option.count}</StudioCount>}
@@ -74,12 +76,12 @@ export function StudioSegments<Value extends string>({ label, options, value, on
 }
 
 export function StudioSearch({ className = '', ...props }: Omit<ComponentProps<'input'>, 'type'>) {
-  return <label className={`flex min-h-9 min-w-0 items-center gap-2 rounded-lg bg-[var(--surface-chrome)] px-3 text-[color:var(--text-muted)] focus-within:ring-2 focus-within:ring-[var(--ring)] ${className}`}>
+  return <label data-slot="studio-search" className={`motion-safe:transition-[box-shadow,color,background-color] motion-safe:duration-150 hover:bg-studio-selected focus-within:bg-card focus-within:text-foreground flex min-h-9 min-w-0 items-center gap-2 rounded-lg bg-[var(--surface-chrome)] px-3 text-[color:var(--text-muted)] focus-within:ring-2 focus-within:ring-[var(--ring)] ${className}`}>
     <StudioIcon name="search" size={16} />
-    <input type="search" {...props} className="min-w-0 flex-1 bg-transparent py-1.5 text-[13px] text-[color:var(--foreground)] placeholder:text-[color:var(--text-muted)]" />
+    <input type="search" {...props} className="min-w-0 flex-1 bg-transparent py-1.5 outline-none text-[13px] text-[color:var(--foreground)] placeholder:text-[color:var(--text-muted)]" />
   </label>;
 }
 
 export function StudioPrimaryButton({ children, className = '', ...props }: ComponentProps<'button'>) {
-  return <button type="button" {...props} className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--studio-black)] px-4 py-2 text-sm font-semibold text-[color:var(--studio-white)] hover:bg-[var(--studio-navigation)] disabled:cursor-not-allowed disabled:opacity-50 ${className}`}>{children}</button>;
+  return <Pressable type="button" {...props} className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--studio-black)] px-4 py-2 text-sm font-semibold text-[color:var(--studio-white)] hover:bg-[var(--studio-navigation)] disabled:cursor-not-allowed disabled:opacity-50 ${className}`}>{children}</Pressable>;
 }

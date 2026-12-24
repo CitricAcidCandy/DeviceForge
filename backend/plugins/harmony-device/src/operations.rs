@@ -8,6 +8,10 @@ use serde_json::{Value, json};
 pub(crate) enum Input {
     Discover,
     MirrorStatus,
+    DebugQuery {
+        device_id: String,
+        command: &'static str,
+    },
     Screenshot {
         device_id: String,
     },
@@ -44,6 +48,7 @@ pub(crate) fn parse(operation: &str, input: &Value) -> Result<Input> {
     if !matches!(
         operation,
         "packages"
+            | "debug.query"
             | "mirror.status"
             | "screenshot"
             | "input"
@@ -89,6 +94,24 @@ pub(crate) fn parse(operation: &str, input: &Value) -> Result<Input> {
         return applications::parse(operation, device_id, &envelope.input).map(Input::App);
     }
     match operation {
+        "debug.query" => {
+            let query: models::DebugQuery = decode(&envelope.input)?;
+            let command = [
+                "param get const.ohos.fullname",
+                "date",
+                "uptime",
+                "hidumper --cpuusage",
+                "cat /proc/meminfo",
+                "df -h",
+                "ps -A",
+                "bm dump -a",
+                "ifconfig",
+            ]
+            .into_iter()
+            .find(|&cmd| cmd == query.command)
+            .ok_or(Error::Invalid("不支持的 HDC 调试命令"))?;
+            Ok(Input::DebugQuery { device_id, command })
+        }
         "screenshot" => {
             decode::<models::Empty>(&envelope.input)?;
             Ok(Input::Screenshot { device_id })
@@ -123,6 +146,23 @@ pub(crate) fn parse(operation: &str, input: &Value) -> Result<Input> {
 pub(crate) async fn execute(control: &Control, input: Input) -> Result<Value> {
     control.check()?;
     match input {
+        Input::DebugQuery { device_id, command } => {
+            let mut args = vec!["-t".into(), device_id.clone(), "shell".into()];
+            args.extend(command.split_ascii_whitespace().map(String::from));
+            let captured = control.capture(&args).await?;
+            control.check()?;
+            rules::text(b"", &captured.stderr)?;
+            let mut output = String::from_utf8_lossy(&captured.stdout);
+            if output.trim().is_empty() {
+                return Err(Error::Dependency("HDC 未返回调试信息"));
+            }
+            if output.len() > 65536 {
+                let end = output.floor_char_boundary(65536);
+                output.to_mut().truncate(end);
+                output.to_mut().push_str("\n… 输出已截断");
+            }
+            Ok(json!({"device_id":device_id,"command":command,"output":output}))
+        }
         Input::MirrorStatus => Err(Error::Invalid("投屏依赖检查不执行设备动作")),
         Input::Discover => {
             let captured = control.capture(&["list".into(), "targets".into()]).await?;

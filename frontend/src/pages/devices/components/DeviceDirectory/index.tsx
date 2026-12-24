@@ -135,7 +135,7 @@ export function DeviceDirectory({
     ? devices.length
       ? '没有匹配的设备'
       : '尚未发现设备'
-    : '还没有可用的设备提供者';
+    : '暂无可用的设备插件';
   const emptyHint = snapshot.providers.length
     ? devices.length
       ? '换个搜索词或来源。'
@@ -330,7 +330,7 @@ export function DeviceDirectory({
                 </Button>
               ) : (
                 <Button size="sm" asChild className="mt-1.5">
-                  <a href="#marketplace">去市场页启用</a>
+                  <a href="#marketplace">检查插件</a>
                 </Button>
               )}
             </div>

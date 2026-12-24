@@ -17,19 +17,19 @@ export function liveFrameCapability(services: PerformanceServices, reference: De
   const operations = services.operations.snapshot();
   const unavailable = (reason: string) => ({ capability: null, reason });
   if (!reference || !sameDevice(reference, devices.selection))
-    return unavailable('当前所选设备与采集会话来源不同');
+    return unavailable('请切回采集时的设备');
   const provider = devices.providers.find((item) =>
     item.id === reference.providerId && item.generation === reference.generation);
   const device = devices.selected;
   if (!provider || !device || device.state !== 'online')
-    return unavailable('采集设备离线或提供者代次已失效');
+    return unavailable('请重新连接设备并刷新列表');
   const capability = provider.definition.capabilities.find((item) =>
     item.id === 'screenshot' && item.version === 1 && item.scope === 'device' && item.access === 'write');
   if (!capability || !device.capabilities.some((item) =>
     item.id === capability.id && item.version === capability.version && item.available))
-    return unavailable('当前设备没有可用的截图能力');
+    return unavailable('当前设备暂不支持截图');
   if (operations.pending || !operations.result?.data.some((item) => item.id === capability.operation))
-    return unavailable('截图操作目录尚未就绪');
+    return unavailable('截图服务尚未就绪');
   return { capability, reason: null };
 }
 

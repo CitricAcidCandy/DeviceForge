@@ -1,4 +1,5 @@
 import { createServer, request as upstreamRequest } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
@@ -67,7 +68,23 @@ function proxy(request, response, backendPort, isMcp) {
     },
   );
   upstream.setTimeout(130000, () => upstream.destroy());
-  upstream.on('error', () => failure(response, 502, '后端连接失败'));
+  upstream.on('error', () => {
+    if (response.destroyed || response.writableEnded) return;
+    if (response.headersSent) return response.destroy();
+    if (!isMcp) return failure(response, 502, '后端连接失败');
+    // 代理没有收到宿主响应，不能沿用客户端传来的日志 ID 或猜测 JSON-RPC id。
+    const logId = randomUUID();
+    response.writeHead(502, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'x-deviceforge-log-id': logId,
+    });
+    response.end(JSON.stringify({
+      log_id: logId,
+      error: { code: 'mcp_backend_unavailable', message: 'MCP 后端连接失败，请检查宿主状态和日志' },
+    }));
+  });
   request.on('aborted', () => upstream.destroy());
   response.on('close', () => {
     if (!response.writableFinished) upstream.destroy();

@@ -7,13 +7,15 @@
 
 ## 两工具索引入口
 
-支持接入插件的新版宿主可启用 `/mcp?mode=index`。CLI 的前端端口和独立 MCP 端口共用绑定。客户端每次请求都要保留查询参数。首次试用只迁移一个客户端，避免同时注册三条入口。
+新版宿主默认使用内置 Index。CLI 连接 `http://127.0.0.1:7032/mcp`，无需手动安装插件或设置环境变量。CLI 前端端口和独立 MCP 端口共用绑定。每个客户端只连接一个入口，显式模式需在每次请求中保留查询参数。旧脚本升级前先把原工具名调用迁到 `?mode=full`。
 
 | 地址 | 常驻工具 | 适用情况 |
 | --- | --- | --- |
-| `/mcp` | 全部工具，按页返回 | 沿用已有工具名的脚本 |
+| `/mcp` 或 `/mcp?mode=index` | `deviceforge.search` 和 `deviceforge.execute` | 默认入口，按需检索 |
 | `/mcp?mode=compact` | 5 个 | 已迁移的精简客户端 |
-| `/mcp?mode=index` | `deviceforge.search` 和 `deviceforge.execute` | 新 Agent 按需检索，需启用 index 绑定 |
+| `/mcp?mode=full` | 全部工具，按页返回 | 沿用已有工具名的脚本 |
+
+已知 ID 时无需先查工具。查看当前界面，直接给 `deviceforge.execute` 传 `{"id":"deviceforge.ui_snapshot","arguments":{}}`。读取返回的 `structuredContent`；文本区仅给出结果或节选和必要的下一步用法，不要同时拼接两份结果。
 
 下列示例是 MCP `tools/call` 的 params。先按分类或关键词搜索，每页最多 10 条。翻页时保持筛选条件并传入 `cursor`，值取上一页的 `nextCursor`。按 ID 查详情时，小型输入 Schema 直接返回，超过 4,000 字符默认给出用法。需要完整定义时指定 `view="schema"` 或 `includeSchema=true`。关键词搜索仅在唯一命中时展开详情。
 
@@ -43,10 +45,13 @@ Index 将 `result` 放在 `id`、`arguments` 同一层，由宿主处理。业�
 ### 查找界面和工具参数
 
 - 本机先调用 `deviceforge.instance_info` 核对 `instance_id`、`web_url`、`mcp_url` 和浏览器连接状态。CLI 向受管后端通告工作台和 MCP 地址。独立宿主可用 `DEVICEFORGE_WEB_URL` 与 `DEVICEFORGE_MCP_URL` 指定地址。没有通告或非本机请求时地址为空。
-- 只查浏览器时给 `deviceforge.debug_targets` 传 `{"scope":"browser","detail":"summary"}`，避免加载服务端插件列表。原有空参数仍可用。只读的 `deviceforge.ui_snapshot` 默认查 `deviceforge_shell` 外壳。其他浏览器插件请传 `scope="browser_plugin"` 和 `plugin_id`，多个窗口用 `instance_id` 指定。遇到 `root_required` 时从候选中选择 `root_id`。树的覆盖范围和截断标记以回执为准。
+- 只读的 `deviceforge.ui_snapshot` 默认用 `scope="current"`，一次返回工作台和可识别的活跃插件。旧浏览器桥可能只返回工作台并标记 `fallback="legacy_workbench_only"`。多个窗口用 `instance_id` 指定，多个同级候选按回执选择 `plugin_id` 和 `root_id`。仅看外壳用 `scope="workbench"`，指定插件用 `scope="browser_plugin"` 和 `plugin_id`。树的覆盖范围和截断标记以回执为准。仅查浏览器连接可给 `deviceforge.debug_targets` 传 `{"scope":"browser","detail":"summary"}`。
+- 连续读取时保持查询条件不变，将快照的 `revision`（非 current 范围取 `snapshot_revision`）传给内层 `arguments.since_revision`。收到 `status="unchanged"` 可沿用原快照，`delta` 将 `patch` 按 JSON Patch 应用到上次快照。基线失效、目标切换或增量不划算时返回 `ok` 全量快照。
 - 搜索支持中英文关键词和同义词。零命中时参考 `suggestedCategories`。可用 `view="summary"` 或 `view="usage"` 查用法，再传 `action` 获取动作分支。无法唯一判别或无法保留约束时返回完整 Schema，请检查 `sliced`。
 
-## 安装和替换接入插件
+## 可选：安装和替换接入插件
+
+内置入口与独立 Index 共享检索、参数切片和结果提示逻辑。只有需要替换实现、配置独立进程或限制可用工具时，才需要以下步骤。
 
 仅安装受信的本机程序。进程能读取它处理的请求与结果，独立进程没有文件或网络沙箱。宿主核验文件摘要、握手版本、入口类型和工具目录，保留鉴权、来源校验、调试连接判断与实际调度。第三方实现须遵守公开的 DeviceForge-SDK `docs/backend/ingress.md` 中 JSONL v1 及目标入口的工具契约。普通 MCP Server 需要相应适配。兼容入口核对完整工具各页与精简目录，索引入口检查两个工具的名称与关键入参。工具语义和错误兼容性仍需互操作测试。
 
@@ -76,7 +81,9 @@ $env:DEVICEFORGE_INGRESS_CONFIG = Join-Path $dir 'bindings.json'
 | `node scripts/ingress-plugins.mjs disable` | 禁用所有 MCP 入口，保留工作台与业务数据 |
 | `node scripts/ingress-plugins.mjs rollback` | 交换当前配置与上一份配置。再次执行会切回来 |
 
-未设置环境变量时仍提供内置完整和精简模式。指定文件后首次请求加载，初始配置错误返回 503。启动后约每 600 毫秒检查一次。新配置校验失败时保留运行中的旧实例，重启前先回退或修正磁盘配置。成功切换后旧实例最多排空 30 秒。宿主不会自动重放业务调用。
+未设置环境变量时内置三种模式。指定文件后首次请求加载，初始配置错误返回 503。启动后约每 600 毫秒检查一次。新配置校验失败时保留运行中的旧实例，重启前先回退或修正磁盘配置。成功切换后旧实例最多排空 30 秒。宿主不会自动重放业务调用。
+
+遇到 502 先检查 CLI 到 Rust 后端的连接。503 `ingress_unavailable` 时看 `error.reason`：`binding_invalid` 表示外部配置未通过校验，`disabled` 表示管理员已禁用，`index_unbound` 表示外部文件缺少 Index 绑定，`adapter_unavailable` 表示接入进程通信失败。显式配置不会静默回退到内置 Index 或全量工具。
 
 绑定可选 `allow` 字段，使用精确目标 ID 数组，例如 `"allow":["deviceforge.get_job"]`。省略时继承宿主权限，空数组不授权操作。该限制只作用于对应绑定，其他入口及 HTTP API 仍遵循自己的配置。此版本沿用宿主现有身份和操作策略，不提供独立的多用户隔离与审批中心。
 
@@ -92,7 +99,7 @@ $env:DEVICEFORGE_INGRESS_CONFIG = Join-Path $dir 'bindings.json'
 | `deviceforge.get_job` | 用返回的任务 id 查询终态。 |
 | `deviceforge.cancel_job` | 用任务 id 取消排队或执行中的任务。 |
 
-精简模式沿用服务端鉴权和调试工具的本机访问限制。客户端若按工具名审批，需核对 `call_tool` 的目标名称和参数，避免整体自动批准。依赖逐个工具授权或直接调用原工具名的客户端应继续使用 `/mcp`。按需读取的大型参数定义、全量 `list_operations` 和任务结果仍会占用上下文。
+索引与精简模式沿用服务端鉴权和调试工具的本机访问限制。客户端若按工具名审批，需核对 `execute` 或 `call_tool` 的目标名称和参数，避免整体自动批准。依赖逐个工具授权或直接调用原工具名的客户端应使用 `/mcp?mode=full`。按需读取的大型参数定义、全量 `list_operations` 和任务结果仍会占用上下文。
 
 ## 完整目录
 全部运行时操作贡献作为同名工具注册，包括服务器插件。工具输入模式直接复用操作模式，提交返回任务 ID 和排队状态。工具调用成功只证明任务已提交；必须读取最终状态判断设备动作是否成功。

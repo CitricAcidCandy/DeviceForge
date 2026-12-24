@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "deviceforge_automation",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "name": "自动化",
   "description": "设备步骤、桌面操作与输入录制回放",
   "market": {

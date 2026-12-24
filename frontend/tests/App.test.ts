@@ -57,7 +57,7 @@ async function verifyStaticRendering() {
       '工坊',
     ])
       assert.ok(result.includes(label), `缺少入口或页面：${label}`);
-    assert.match(result, /还没有可用的设备提供者/);
+    assert.match(result, /暂无可用的设备插件/);
     assert.match(result, /data-product-workspace/);
     assert.doesNotMatch(result, /开发进度|工作台页面将在后续阶段接入/);
     assert.equal(requests, 0);

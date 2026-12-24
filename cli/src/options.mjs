@@ -39,6 +39,8 @@ export const help = `DeviceForge · 设备工坊
       deviceforge --help
 
 start 默认监听所有 IPv4 网卡，提供局域网前端/API 和独立 MCP 端口。
+MCP 默认 /mcp 使用 Index；旧工具名用 /mcp?mode=full，精简入口为 /mcp?mode=compact。
+DEVICEFORGE_INGRESS_CONFIG 可指定外部接入配置，相对路径按启动目录解析。
 本地和局域网默认免鉴权；可选 APK_API_TOKEN 配置后不得包含空白。
 不自动生成随机令牌；配置的令牌不打印、也不写入前端资源。
 数据默认保存在用户目录 .deviceforge，可用 DEVICEFORGE_DATA_DIR 配置。

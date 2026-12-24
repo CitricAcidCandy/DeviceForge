@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fullMcpUrl, requestUrl } from '../mcp-endpoint.mjs';
 
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/;
 
@@ -18,7 +19,7 @@ export function authenticatedClient(base, mcp, report, phase, token) {
     if (authenticate && token) headers.set('authorization', `Bearer ${token}`);
     let response, body;
     try {
-      response = await fetch(path === '/mcp' ? mcp : base + path, {
+      response = await fetch(requestUrl(base, path, mcp), {
         signal: AbortSignal.timeout(20000),
         ...request,
         headers,
@@ -105,7 +106,7 @@ export function authenticatedClient(base, mcp, report, phase, token) {
   });
   return {
     base,
-    mcp,
+    mcp: fullMcpUrl(mcp),
     logIds,
     call,
     ...scoped({}),

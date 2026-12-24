@@ -56,7 +56,7 @@ test('客户端自检：MCP 初始化及分页带当前协议元数据，所属�
   const job = { id: '12345678-1234-1234-1234-123456789abd', operation: 'dependency.install',
     status: 'succeeded', result: view, error: null };
   await withApi((request) => {
-    if (request.path === '/mcp') {
+    if (request.path === '/mcp?mode=full') {
       const { method, params } = request.input;
       assert.equal(request.headers['mcp-protocol-version'], '2025-11-25');
       assert.equal(request.headers['mcp-method'], method);
@@ -107,7 +107,7 @@ test('客户端自检：串任务、串操作与重复终态事件不能计作�
     const final = { ...submitted, status: 'succeeded', result: {},
       ...(failure === 'id' ? { id: '另一个任务' } : {}), ...(failure === 'operation' ? { operation: 'dependency.install' } : {}) };
     await withApi((request) => {
-      if (request.path === '/mcp') return toolResult(request, final);
+      if (request.path === '/mcp?mode=full') return toolResult(request, final);
       return envelope(request.path.endsWith('/events') ? [{ status: 'succeeded' }, { status: 'succeeded' }] : final);
     }, async ({ api }) => { await assert.rejects(() => api.finish(submitted)); });
   }
@@ -126,7 +126,7 @@ test('客户端自检：取消业务等待后仍允许独占宿主正常 shutdow
 
 test('客户端自检：缺接口、错误信封或 MCP 日志身份均真实失败并保存原响应', async () => {
   await withApi((request) => {
-    if (request.path === '/mcp') return { body: { jsonrpc: '2.0', id: request.input.id, result: { _meta: {} } } };
+    if (request.path === '/mcp?mode=full') return { body: { jsonrpc: '2.0', id: request.input.id, result: { _meta: {} } } };
     if (request.path === '/api/v2/bad-envelope') return { body: { log_id: logId } };
     if (request.path === '/api/v2/null') return envelope(null);
     return { status: 404, body: { log_id: logId, error: { code: 'not_found' } } };

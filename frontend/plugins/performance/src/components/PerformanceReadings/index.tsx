@@ -11,45 +11,14 @@ const { EmptyState } = hostUi();
 const { JsonResult } = hostUi();
 import type { PerformanceReading } from '../../performance/index.ts';
 
-function metricText(value: number | null | undefined, unit = ''): string {
-  return value == null
-    ? '—'
-    : `${Number.isInteger(value) ? value : value.toFixed(2)}${unit ? ` ${unit}` : ''}`;
-}
-
-function Metric({
-  value,
-  unit,
-  reason,
-}: {
-  value: number | null | undefined;
-  unit: string;
-  reason?: string | null | undefined;
-}) {
-  const explanation =
-    reason === 'permission_denied'
-      ? '来源权限不足（permission_denied）'
-      : reason === 'unsupported'
-        ? '来源不支持（unsupported）'
-        : reason;
-  return (
-    <>
-      <span>{metricText(value, unit)}</span>
-      {value == null && (
-        <small className="block text-xs text-muted-foreground">
-          {explanation || '本采样点没有有效观测'}
-        </small>
-      )}
-    </>
-  );
-}
+import { Metric } from '../Metric.tsx';
 
 export function PerformanceReadings({ readings }: { readings: readonly PerformanceReading[] }) {
   if (readings.length === 0)
     return (
       <EmptyState
         title="尚未取得样本"
-        description="读取当前会话样本；首个 CPU 差分或无有效观测的指标保留为空。"
+        description="等待下一次采样，或手动读取新样本。"
       />
     );
   if (readings[0]?.metrics) return (
@@ -81,7 +50,7 @@ export function PerformanceReadings({ readings }: { readings: readonly Performan
             <TableHead>FPS</TableHead>
             <TableHead>PSS</TableHead>
             <TableHead>RSS</TableHead>
-            <TableHead>净电池功率</TableHead>
+            <TableHead>整机电池功率</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -109,7 +78,7 @@ export function PerformanceReadings({ readings }: { readings: readonly Performan
                 />
               </TableCell>
               <TableCell>
-                <Metric value={reading.fps} unit="帧/秒" reason="本点未返回有效 FPS 或展示窗口" />
+                <Metric value={reading.fps} unit="帧/秒" reason="无帧率数据" />
                 {reading.frame_window && (
                   <small className="block text-[13px]">
                     {reading.frame_window.frames} 帧 / {reading.frame_window.duration_ms} ms ·{' '}
@@ -135,7 +104,7 @@ export function PerformanceReadings({ readings }: { readings: readonly Performan
                 <Metric
                   value={reading.battery_net_power_mw}
                   unit="mW"
-                  reason="缺少合法电流或已知极性"
+                  reason="无法确定电流或充放电方向"
                 />
                 {reading.device_observation?.battery && (
                   <small className="block text-[13px]">

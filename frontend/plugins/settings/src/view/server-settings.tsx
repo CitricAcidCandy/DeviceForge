@@ -24,7 +24,7 @@ export function ServerSettings({ connection: value, visible }: {
   const confirmation = useSettingsArrival(visible && applied, `${value.phase}/${value.confirmed?.baseUrl}/${value.notice}`);
   const initiated = useRef(false);
   useEffect(() => {
-    if (!visible) { initiated.current = false; return; }
+    if (!visible) { initiated.current = false; setShowToken(false); return; }
     if (!initiated.current) return;
     if (document.activeElement !== document.body && !form.current?.contains(document.activeElement)) return;
     if (applying) cancel.current?.focus({ preventScroll: true });
@@ -32,10 +32,10 @@ export function ServerSettings({ connection: value, visible }: {
     else if (verified) initiated.current = false;
   }, [applying, uncertain, visible, verified]);
   return <SettingsWindow title="连接服务器" asideLabel="服务器确认结果" aside={<>
-    <div ref={confirmation} className="grid min-w-0 gap-3 @min-[600px]/settings-page:grid-cols-[1fr_auto] @min-[1000px]/settings-page:grid-cols-1">
+    <div ref={confirmation} className="grid min-w-0 gap-3">
       <h3 className="col-span-full text-sm text-muted-foreground">最近确认的地址</h3>
-      <p data-connection-summary className="min-w-0 font-mono text-[21px] leading-7 [overflow-wrap:anywhere]">{value.confirmed?.baseUrl ?? '尚未取得服务地址'}</p>
-      {(uncertain || verified) && <p className="inline-flex items-center gap-3 text-base font-semibold">
+      <p data-connection-summary className="min-w-0 select-text font-mono text-base font-semibold leading-6 [overflow-wrap:anywhere]">{value.confirmed?.baseUrl ?? '尚未获取'}</p>
+      {(uncertain || verified) && <p className="inline-flex items-center gap-2 text-sm font-medium">
         <span aria-hidden className={`size-2 rounded-full ${uncertain ? 'bg-warning' : 'bg-success'}`} />
         {uncertain ? '结果待核对' : checked ? '已核对' : '已确认'}
       </p>}
@@ -48,32 +48,31 @@ export function ServerSettings({ connection: value, visible }: {
   </>}>
     <form ref={form} className="min-w-0" onSubmit={(event) => { event.preventDefault(); initiated.current = true; value.apply(); }}>
       <Label htmlFor={`${formId}-address`} className="text-[14px] font-semibold leading-5">要连接的服务器</Label>
-      <Input id={`${formId}-address`} className={cn(settingsInputClass, 'mt-3 h-[52px] w-full border-transparent px-4 font-mono text-lg disabled:opacity-100')} value={value.draft}
+      <Input id={`${formId}-address`} className={cn(settingsInputClass, 'mt-2 h-12 w-full px-4 font-mono text-base disabled:opacity-100')} value={value.draft}
         disabled={!value.available || value.action.pending || !visible} onChange={(event) => value.setDraft(event.target.value)}
         placeholder="http://127.0.0.1:7031" autoComplete="url" spellCheck={false} />
       <div className="mt-6 min-w-0">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Label htmlFor={`${formId}-token`} className="text-[14px] font-semibold leading-5">访问令牌</Label>
-          <span className="text-[12px] text-[var(--settings-muted)]">可选</span>
-          <span id={`${formId}-token-hint`} className="text-[13px] text-muted-foreground">仅当前会话</span>
+          <span id={`${formId}-token-hint`} className="text-[13px] text-muted-foreground">可选，仅当前会话有效</span>
         </div>
-        <div className="relative mt-3">
-          <Input id={`${formId}-token`} className={cn(settingsInputClass, 'h-[52px] w-full border-transparent pr-11 pl-4 text-[15px] disabled:opacity-100')} value={value.token}
+        <div className="relative mt-2">
+          <Input id={`${formId}-token`} className={cn(settingsInputClass, 'h-12 w-full pr-11 pl-4 text-[15px] disabled:opacity-100')} value={value.token}
             disabled={!value.available || value.action.pending || !visible} onChange={(event) => value.setToken(event.target.value)}
-            type={showToken ? 'text' : 'password'} placeholder="留空即免鉴权" autoComplete="off" aria-describedby={`${formId}-token-hint`} />
-          <button type="button" aria-label={showToken ? '隐藏服务令牌' : '显示服务令牌'} aria-pressed={showToken} disabled={!value.available || value.action.pending || !visible}
-            className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded text-[var(--settings-muted)] outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
-            onClick={() => setShowToken((current) => !current)}>{showToken ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button>
+            type={showToken ? 'text' : 'password'} placeholder="服务器未要求令牌时留空" autoComplete="off" aria-describedby={`${formId}-token-hint`} />
+          <Button variant="ghost" type="button" aria-label={showToken ? '隐藏服务令牌' : '显示服务令牌'} aria-pressed={showToken} disabled={!value.available || value.action.pending || !visible}
+            className="absolute inset-y-0 right-0 grid h-full w-11 px-0 place-items-center rounded text-[var(--settings-muted)] outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+            onClick={() => setShowToken((current) => !current)}>{showToken ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button>
         </div>
       </div>
-      <div className="mt-7 flex min-w-0 flex-wrap items-start justify-between gap-4 border-t border-border pt-4 @min-[1000px]/settings-page:mt-12">
+      <div className="mt-6 flex min-w-0 flex-wrap items-start justify-between gap-4 border-t border-border pt-5">
         <p role="status" className="text-sm leading-6 text-muted-foreground">
-          <strong className="block text-foreground">{uncertain || checking ? '连接结果尚未确认，已保留地址和令牌。' : '连接后会结束当前工作会话。'}</strong>
-          {uncertain || checking ? '请先核对实际地址，再决定是否重新连接。' : '已提交任务仍由原服务处理。'}
+          <strong className="block text-foreground">{uncertain || checking ? '连接待确认，地址和令牌已保留。' : '重新连接会结束当前会话。'}</strong>
+          {uncertain || checking ? '重连前请核对实际地址。' : '已提交的任务会留在原服务器。'}
         </p>
-        <div className="flex w-full min-w-0 flex-wrap items-center gap-3 @min-[520px]/settings-content:w-auto [&_button]:h-12 [&_button]:min-w-[168px]">
-          {uncertain || checking ? <Button ref={check} type="button" aria-busy={checking} className={cn(settingsButtonClass, 'w-full @min-[520px]/settings-content:w-40')} disabled={!visible || !value.available || value.action.pending} onClick={value.check}>{checking ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}{checking ? '正在核对…' : '核对实际地址'}</Button>
-          : <Button type="submit" variant="outline" className={cn(settingsButtonClass, 'w-full justify-center text-[15px] @min-[520px]/settings-content:w-[168px]', repeatConnection ? 'bg-transparent text-[var(--settings-ink)] hover:bg-[var(--settings-reference)]' : 'border-transparent bg-primary text-primary-foreground hover:bg-primary/90')}
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-3 @min-[440px]/settings-form:w-auto [&_button]:h-11">
+          {uncertain || checking ? <Button ref={check} type="button" aria-busy={checking} className={cn(settingsButtonClass, 'w-full @min-[440px]/settings-form:w-40')} disabled={!visible || !value.available || value.action.pending} onClick={value.check}>{checking ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}{checking ? '正在核对…' : '核对实际地址'}</Button>
+          : <Button type="submit" variant="outline" className={cn(settingsButtonClass, 'w-full justify-center text-[15px] @min-[440px]/settings-form:w-36', repeatConnection ? 'bg-transparent text-[var(--settings-ink)] hover:bg-[var(--settings-reference)]' : 'border-transparent bg-primary text-primary-foreground hover:bg-primary/90')}
             disabled={!visible || !verified || !value.confirmed?.canReconnect || value.action.pending}>
             {applying ? '正在连接…' : repeatConnection ? '再次连接' : '连接服务器'}{applying && <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
           </Button>}

@@ -10,6 +10,7 @@ export function releaseUploadDraft(plan: ReleasePublicationPlan): MarketplaceUpl
   const variants = plan.manifest.components.flatMap((component) => component.variants);
   return {
     ...initialMarketplaceUploadDraft,
+    ...(plan.classification ? { classification: plan.classification } : {}),
     id: plan.manifest.id,
     name: plan.manifest.name,
     version: plan.manifest.version,

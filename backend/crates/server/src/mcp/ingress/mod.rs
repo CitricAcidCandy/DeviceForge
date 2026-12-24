@@ -1,4 +1,4 @@
-//! 迁移期保留内置服务。只有管理员指定本地绑定文件时才加载外部实现。
+//! 未配置时走内置 Index。管理员指定绑定后，不得绕过绑定回退到内置 Index。
 mod process;
 use super::{
     McpAdapter, StreamableHttpServerConfig,
@@ -56,6 +56,7 @@ struct Settings {
 #[derive(Clone, Default)]
 struct Routes {
     disabled: bool,
+    pending: bool,
     compat: Option<Arc<Process>>,
     index: Option<Arc<Process>>,
 }
@@ -89,17 +90,15 @@ pub(crate) struct Gateway {
     file: Option<PathBuf>,
     started: OnceCell<()>,
     active: RwLock<Routes>,
-    fixed_tools: std::sync::OnceLock<Vec<rmcp::model::Tool>>,
 }
 impl Gateway {
     pub(crate) fn new(adapter: McpAdapter, config: StreamableHttpServerConfig) -> Arc<Self> {
         let file = std::env::var_os("DEVICEFORGE_INGRESS_CONFIG").map(PathBuf::from);
         Arc::new(Self {
-            fixed_tools: Default::default(),
             adapter,
             config,
             active: RwLock::new(Routes {
-                disabled: file.is_some(),
+                pending: file.is_some(),
                 ..Default::default()
             }),
             file,
@@ -136,7 +135,8 @@ impl Gateway {
             Profile::Compat => {
                 let (_, mut tools) = self.adapter.full_catalog();
                 tools.retain(|t| binding.allows(&t.name));
-                self.check_catalog(&process, "/mcp", &tools).await?;
+                self.check_catalog(&process, "/mcp?mode=full", &tools)
+                    .await?;
                 self.check_catalog(&process, "/mcp?mode=compact", &super::compact::tools())
                     .await?;
             }
@@ -220,6 +220,7 @@ impl Gateway {
                 compat,
                 index,
                 disabled: false,
+                pending: false,
             }
         };
         if !next.healthy() {
@@ -292,22 +293,7 @@ impl Gateway {
             )
         };
         if op == "catalog" && args["summary"] == true {
-            let (revision, mut titles) = self.adapter.app.contribution_titles();
-            let fixed = self.fixed_tools.get_or_init(|| {
-                let mut tools = crate::interactive_mcp::tools();
-                tools.extend(crate::mcp_tools::management_tools(
-                    self.adapter.plugins.is_some(),
-                ));
-                tools.extend(crate::device_mcp::tools());
-                self.adapter.extend_catalog(&mut tools);
-                tools
-            });
-            titles.extend(fixed.iter().map(|t| {
-                (
-                    t.name.to_string(),
-                    t.description.as_deref().unwrap_or_default().to_owned(),
-                )
-            }));
+            let (revision, titles) = self.adapter.catalog_titles();
             let tools: Vec<_> = titles.into_iter()
                 .filter(|(name, _)| binding.allows(name))
                 .map(|(name, description)| {
@@ -489,14 +475,15 @@ impl Grant {
         })
     }
 }
-fn mode(query: Option<&str>) -> Result<&str, StatusCode> {
+pub(super) fn mode(query: Option<&str>) -> Result<&'static str, StatusCode> {
     let mut modes = query
         .unwrap_or_default()
         .split('&')
         .filter_map(|s| s.strip_prefix("mode="));
     match (modes.next(), modes.next()) {
-        (None, None) => Ok("full"),
-        (Some(v @ ("compact" | "index" | "full")), None) => Ok(v),
+        (None | Some("index"), None) => Ok("index"),
+        (Some("compact"), None) => Ok("compact"),
+        (Some("full"), None) => Ok("full"),
         _ => Err(StatusCode::BAD_REQUEST),
     }
 }
@@ -527,10 +514,10 @@ fn valid_index(page: &Value) -> bool {
             r.len() == 2 && r.contains(&json!("id")) && r.contains(&json!("arguments"))
         })
 }
-fn unavailable() -> Response {
+fn unavailable(mode: &str, reason: &str, message: &str) -> Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
-        Json(json!({"error":{"code":"ingress_unavailable","message":"该接入插件未启用或不可用"}})),
+        Json(json!({"error":{"code":"ingress_unavailable","mode":mode,"reason":reason,"message":message}})),
     )
         .into_response()
 }
@@ -543,17 +530,35 @@ pub(crate) async fn route(
         Ok(v) => v,
         Err(status) => return status.into_response(),
     };
-    if gateway.file.is_some() {
-        gateway.start().await;
+    if gateway.file.is_none() {
+        return next.run(request).await;
     }
+    gateway.start().await;
     let active = gateway.active.read().await.clone();
+    if active.pending {
+        return unavailable(
+            selected,
+            "binding_invalid",
+            "外部绑定未通过校验，请检查配置、插件摘要和宿主日志。",
+        );
+    }
     if active.disabled {
-        return unavailable();
+        return unavailable(
+            selected,
+            "disabled",
+            "管理员已禁用 MCP 接入，请核对绑定设置。",
+        );
     }
     let process = match selected {
         "index" => match active.index {
             Some(p) => p,
-            None => return unavailable(),
+            None => {
+                return unavailable(
+                    selected,
+                    "index_unbound",
+                    "外部配置未绑定 Index，请启用 index，或显式连接 /mcp?mode=compact。",
+                );
+            }
         },
         _ => match active.compat {
             Some(p) => p,
@@ -582,7 +587,11 @@ pub(crate) async fn route(
         return if checked.status().is_client_error() {
             checked
         } else {
-            unavailable()
+            unavailable(
+                selected,
+                "transport_failed",
+                "MCP 传输校验失败，请检查宿主日志。",
+            )
         };
     }
     let Ok(bytes) = to_bytes(body, gateway.config.max_request_body_bytes).await else {
@@ -603,7 +612,11 @@ pub(crate) async fn route(
     .await
     {
         Ok(Ok(response)) => response,
-        Ok(Err(_)) => unavailable(),
+        Ok(Err(_)) => unavailable(
+            selected,
+            "adapter_unavailable",
+            "接入插件通信异常，请检查宿主日志。写操作先查任务状态，勿重复提交。",
+        ),
         Err(_) => StatusCode::GATEWAY_TIMEOUT.into_response(),
     }
 }

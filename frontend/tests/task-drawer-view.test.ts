@@ -53,6 +53,8 @@ test('原底部任务行按公开页面归属打开抽屉，保留筛选明细�
   const removeUi = installPublicUi();
   const { mountTaskFooter } = await import('../plugins/tasks/src/footer.tsx');
   const target = w.document.querySelector('main'); assert.ok(target);
+  // Radix FocusScope 卸载后用 setTimeout(0) 归还焦点，act 结束时该回调可能还没执行。
+  const finishClose = () => act(async () => { await new Promise<void>((resolve) => setTimeout(resolve, 0)); });
   let release: Awaited<ReturnType<typeof mountTaskFooter>> | null = null;
   let releaseOther: Awaited<ReturnType<typeof mountTaskFooter>> | null = null;
   try {
@@ -75,6 +77,7 @@ test('原底部任务行按公开页面归属打开抽屉，保留筛选明细�
     });
     assert.equal(w.document.querySelector('[role="dialog"]'), null);
     assert.equal(strip.getAttribute('aria-expanded'), 'false');
+    await finishClose();
     assert.ok(w.document.activeElement === strip, '关闭当前页任务后应返回原入口而非失去键盘位置');
     await act(async () => { strip.click(); });
     const reopened = w.document.querySelector<HTMLElement>('[role="dialog"]'); assert.ok(reopened);
@@ -82,6 +85,7 @@ test('原底部任务行按公开页面归属打开抽屉，保留筛选明细�
     const close = [...reopened.querySelectorAll<HTMLButtonElement>('button')].find((entry) => entry.textContent?.trim() === '关闭');
     assert.ok(close);
     await act(async () => { close.click(); });
+    await finishClose();
     assert.equal(w.document.querySelector('[role="dialog"]'), null);
     assert.ok(w.document.activeElement === strip, '关闭按钮同样应返回当前实例的任务入口');
     await act(async () => { strip.click(); });
@@ -89,12 +93,22 @@ test('原底部任务行按公开页面归属打开抽屉，保留筛选明细�
     assert.equal(currentDrawer.querySelectorAll('[data-task-id]').length, 1);
     const row = currentDrawer.querySelector<HTMLButtonElement>('[data-task-id="task-read"] > button'); assert.ok(row);
     assert.match(row.textContent ?? '', /读取设备/);
+    assert.equal(row.dataset.feedback, 'press');
     assert.equal(row.querySelector('[title="sample.read"]')?.getAttribute('title'), 'sample.read');
     await act(async () => { row.click(); });
     assert.match(currentDrawer.textContent ?? '', /detail-log/);
     assert.match(currentDrawer.textContent ?? '', /事件 · 1/);
+    const inputPanel = [...currentDrawer.querySelectorAll('details')].find((entry) => entry.querySelector('summary')?.textContent === '提交内容');
+    assert.ok(inputPanel);
+    assert.equal(inputPanel.querySelector('pre'), null);
+    await act(async () => {
+      inputPanel.open = true;
+      inputPanel.dispatchEvent(new w.Event('toggle'));
+    });
+    assert.match(inputPanel.querySelector('pre')?.textContent ?? '', /"source": "sample"/);
     const copy = [...currentDrawer.querySelectorAll<HTMLButtonElement>('button')].find((entry) => entry.textContent?.includes('复制 ID'));
     assert.ok(copy); await act(async () => { copy.click(); }); assert.deepEqual(copied, ['task-read']);
+    assert.match(copy.textContent ?? '', /已复制/);
     const activeFilter = currentDrawer.querySelector<HTMLButtonElement>('button[data-task-filter="active"]'); assert.ok(activeFilter);
     await act(async () => { activeFilter.click(); });
     assert.match(currentDrawer.textContent ?? '', /当前页面没有进行中的任务/);
@@ -129,6 +143,7 @@ test('原底部任务行按公开页面归属打开抽屉，保留筛选明细�
         key: 'Escape', bubbles: true, cancelable: true,
       }));
     });
+    await finishClose();
     await act(async () => { releaseOther = mountTaskFooter(otherTarget, context); });
     const otherStrip = otherTarget.querySelector<HTMLButtonElement>('button[aria-label="当前页面任务"]');
     assert.ok(otherStrip);
@@ -142,6 +157,7 @@ test('原底部任务行按公开页面归属打开抽屉，保留筛选明细�
       }));
     });
     assert.equal(w.document.querySelector('[role="dialog"]'), null);
+    await finishClose();
     assert.ok(w.document.activeElement === otherStrip, '第二实例关闭后不得跳回第一实例的任务入口');
     assert.equal(calls.includes('forbidden'), false);
   } finally {

@@ -122,7 +122,7 @@ export function MigrationView({ presentation, state, onConfirm, onPreflight, onQ
         </div>
         <section aria-labelledby={`${id}-target`} className="min-w-0 rounded-xl border border-hairline bg-card">
           <header data-migration-target className="flex min-w-0 items-start gap-4 rounded-t-xl border-b border-hairline bg-surface-chrome p-5 @min-[600px]/migration:p-6">
-            <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-studio-black text-studio-lime"><Layers aria-hidden="true" className="size-5" /></span>
+            <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-studio-black text-studio-selected"><Layers aria-hidden="true" className="size-5" /></span>
             <div className="min-w-0 flex-1">
               <p className="text-xs leading-[18px] text-muted-foreground">目标复合发布</p>
               <h2 id={`${id}-target`} className="mt-1 text-2xl leading-9 font-semibold tracking-tight [overflow-wrap:anywhere]">{presentation.targetLabel}</h2>

@@ -3,7 +3,11 @@ use crate::{Application, registry::Prepared};
 use apk_domain::{Error, Result, plugins::*};
 use deviceforge_observability::LogContext;
 use std::future::Future;
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 use tokio::sync::{Mutex, Semaphore};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
@@ -57,6 +61,14 @@ impl PluginService {
                 plugin
             })
             .collect()
+    }
+    /// 先订阅，再读取 config_subscriptions；通知会合并，每次应按全量快照对账。
+    pub fn subscribe_plugin_changes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.app.subscribe_contributions()
+    }
+    /// 仅包含已发布且尚未开始排空的插件，不扫描已禁用的部署目录。
+    pub fn config_subscriptions(&self) -> BTreeMap<String, Vec<serde_json::Value>> {
+        self.app.registry.config_subscriptions()
     }
     pub async fn load(self: &Arc<Self>, id: String) -> Result<PluginInfo> {
         self.change(id, true).await

@@ -15,6 +15,13 @@ export function validateContributions(plugins: readonly WebPlugin[]): void {
     }
     if (ids.has(plugin.id)) throw new Error(`插件重复：${plugin.id}`);
     ids.add(plugin.id);
+    if (plugin.config_subscriptions !== undefined) {
+      const declarations = plugin.config_subscriptions;
+      if (!Array.isArray(declarations) || !isJsonValue(declarations) ||
+          declarations.some(item => !record(item) || typeof item.id !== 'string' || !item.id.trim()) ||
+          new Set(declarations.map(item => record(item) ? item.id : undefined)).size !== declarations.length)
+        throw new Error('共享配置声明无效或重复');
+    }
     if (plugin.contributions) validatePluginContributions(plugin.id, plugin.contributions);
     const configuration = plugin.configuration;
     if (configuration && (!Number.isSafeInteger(configuration.version) || configuration.version < 1 ||

@@ -61,6 +61,7 @@ export function InputTraceAutomation({ services, visible = true }: { services: A
   const canRecord = useOperationAvailable(services, 'plugin.automation.input_trace.record');
   const canPlayback = useOperationAvailable(services, 'plugin.automation.input_trace.playback');
   const run = <T extends TraceView>(
+    key: 'record' | 'playback',
     operation: (signal: AbortSignal) => Promise<JobOutcome<PublishedResult<T>>>,
   ) =>
     action.run(async (signal) => {
@@ -77,7 +78,7 @@ export function InputTraceAutomation({ services, visible = true }: { services: A
         if (recording) setArtifact(recording.id);
       }
       return result;
-    });
+    }, { key, pending: key === 'record' ? '正在录制输入…' : '正在回放输入…' });
   return (
     <section className="flex min-h-0 min-w-0 grow shrink-0 basis-auto flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
@@ -85,7 +86,6 @@ export function InputTraceAutomation({ services, visible = true }: { services: A
           <Monitor className="size-4" aria-hidden="true" />
           作用于运行服务器的电脑
         </span>
-        <span className="font-mono">input_trace.msgpack.v1</span>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4 @lg/automation:px-6">
@@ -95,16 +95,9 @@ export function InputTraceAutomation({ services, visible = true }: { services: A
             </span>
             <div className="min-w-0">
               <h2 className="text-base font-semibold">输入录制与回放</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                录制服务器输入事件，或以公开产物 ID 回放
-              </p>
             </div>
           </div>
-          {action.pending && (
-            <Button size="sm" variant="outline" onClick={action.cancel}>
-              取消等待
-            </Button>
-          )}
+          <ActionFeedback {...action} />
         </header>
         <div className="grid min-h-0 min-w-0 flex-1 auto-rows-min @min-[880px]/automation:grid-cols-[minmax(16rem,0.9fr)_minmax(0,1.6fr)]">
           <div className="min-w-0 border-b border-border bg-surface-elevated p-5 @lg/automation:p-7 @min-[880px]/automation:border-r @min-[880px]/automation:border-b-0">
@@ -172,10 +165,10 @@ export function InputTraceAutomation({ services, visible = true }: { services: A
                 });
               }}
             >
-              <Mic aria-hidden="true" />开始录制轨迹
+              <Mic aria-hidden="true" />{action.isPending('record') ? '正在录制…' : '开始录制轨迹'}
             </Button>
             <p className="mt-3 text-xs leading-relaxed text-faint">
-              录制在服务器电脑执行，需手动完成要记录的操作。
+              开始后，请在服务器电脑上操作。
             </p>
           </div>
           <div className="flex min-w-0 flex-col p-5 @lg/automation:px-8 @lg/automation:py-7">
@@ -187,13 +180,13 @@ export function InputTraceAutomation({ services, visible = true }: { services: A
             </h3>
             <div className="mt-6 grid gap-4">
               <Field
-                label="回放轨迹产物 ID"
+                label="轨迹文件 ID"
                 value={artifact}
                 onChange={setArtifact}
-                hint="录制成功后自动填入 recording.msgpack 的公开产物 ID"
+                hint="录制完成后自动填入，也可粘贴已有文件 ID"
               />
               <p className="text-xs text-muted-foreground">
-                事件范围沿用左侧：{eventLabels[events]}
+                回放范围：{eventLabels[events]}
               </p>
             </div>
             <Button
@@ -209,25 +202,18 @@ export function InputTraceAutomation({ services, visible = true }: { services: A
                 });
               }}
             >
-              <Play aria-hidden="true" />回放输入轨迹
+              <Play aria-hidden="true" />{action.isPending('playback') ? '正在回放…' : '回放输入轨迹'}
             </Button>
             <p className="mt-3 text-xs leading-relaxed text-faint">
-              回放会向服务器电脑派发真实输入，执行前确认目标窗口。
+              回放会实际操作服务器电脑，请先确认目标窗口。
             </p>
-            <div className="mt-auto pt-6">
-              <ActionFeedback {...action} />
-            </div>
           </div>
         </div>
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3 text-xs text-faint @lg/automation:px-6">
-          <span>回执确认输入派发，界面效果需另行观察。</span>
-          <span>{action.pending ? '正在执行' : output ? '已有执行回执' : '尚无本次执行回执'}</span>
-        </footer>
       </div>
       {output && (
-        <section className="min-w-0 rounded-lg border border-border bg-card p-5">
+        <section data-feedback="panel" className="min-w-0 rounded-lg border border-border bg-card p-5">
           <h3 className="mb-3 text-sm font-semibold">
-            {'recorded' in output.data.result ? '录制回执' : '回放回执'}
+            {!action.completed && '上次'}{'recorded' in output.data.result ? '录制结果' : '回放结果'}
           </h3>
           <dl className="my-3 grid gap-x-5 gap-y-2 text-sm @lg/automation:grid-cols-[auto_minmax(0,1fr)] [&>dt]:text-muted-foreground [&>dd]:min-w-0 [&>dd]:break-words">
             <dt>事件范围</dt>
@@ -330,7 +316,7 @@ export function InputTraceAutomation({ services, visible = true }: { services: A
               {eventLabels[command.input.event_type]} ·{' '}
               {command.kind === 'record'
                 ? `录制 ${command.input.duration_ms} 毫秒，间隔 ${command.input.interval_ms} 毫秒`
-                : `产物 ${command.input.artifact_id}`}
+                : `文件 ID ${command.input.artifact_id}`}
             </p>
           )}
           <DialogFooter>
@@ -348,11 +334,11 @@ export function InputTraceAutomation({ services, visible = true }: { services: A
                 if (!visible || !selected) return;
                 setCommand(null);
                 if (selected.kind === 'record')
-                  void run((signal) =>
+                  void run('record', (signal) =>
                     services.automation.recordInputTrace(selected.input, signal),
                   );
                 else
-                  void run((signal) =>
+                  void run('playback', (signal) =>
                     services.automation.playbackInputTrace(selected.input, signal),
                   );
               }}

@@ -45,7 +45,7 @@ export function ToolSectionControls({ draft, initialized, busy, pendingAction, w
   </div>;
 }
 
-export function ToolEditor({ formId, draft, initialized, pendingAction, onDraft, management, visible = true, identity = '' }: ToolEditorProps & { readonly management?: ReactNode }) {
+export function ToolEditor({ formId, draft, initialized, pendingAction, canRead, onDraft, management, visible = true, identity = '' }: ToolEditorProps & { readonly management?: ReactNode }) {
   const editor = useRef<HTMLTextAreaElement>(null);
   const positions = useRef(new Map<string, { start: number; end: number; scroll: number }>());
   const snapshot = useRef({ identity, value: draft.latest });
@@ -71,8 +71,8 @@ export function ToolEditor({ formId, draft, initialized, pendingAction, onDraft,
     editor.current?.focus({ preventScroll: true });
   }
   return <>
-    <div hidden={initialized} className="mt-4 flex min-h-44 items-center border-y border-border">
-      <p className="text-[14px] text-muted-foreground">尚未读取此配置区</p>
+    <div hidden={initialized || !canRead} className="mt-4 flex min-h-28 items-center justify-center rounded-xl bg-studio-scope px-4">
+      <p className="text-[14px] text-muted-foreground">{pendingAction === 'get' ? '正在读取配置…' : '点击“读取内容”查看当前配置'}</p>
     </div>
     <SettingsReveal open={initialized} active={visible} contentIdentity={identity}>
     <div className="pt-3">
@@ -80,11 +80,11 @@ export function ToolEditor({ formId, draft, initialized, pendingAction, onDraft,
     <SettingsComparison open={Boolean(draft.latest)} active={visible} identity={identity} current={<div className="min-w-0">
       <div className="flex min-h-10 min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-2">
         <h4 className="text-[14px] font-semibold">当前草稿</h4>
-        <p className="min-w-0 break-all text-[12px] text-muted-foreground">基线修订 <span className="font-mono">{draft.revision ?? '未读取'}</span></p>
+        <p className="min-w-0 break-all text-[12px] text-muted-foreground">{draft.latest ? '基线修订' : '修订'} <span className="font-mono">{draft.revision ?? '未读取'}</span></p>
       </div>
     <div className={settingsEditorClass}>
     <Textarea ref={editor} id={`${formId}-content`} className={settingsCodeClass}
-      value={draft.text} placeholder={pendingAction === 'get' ? '正在读取此配置区…' : '读取后显示这份配置的内容'} rows={5}
+      value={draft.text} placeholder={pendingAction === 'get' ? '正在读取…' : '输入 JSON'} rows={5}
       onSelect={remember} onScroll={remember} onBlur={remember}
       onChange={(event) => { const text = event.currentTarget.value; remember(); onDraft((value) => ({ ...value, text })); }} />
     </div>
@@ -109,7 +109,7 @@ export function ToolEditor({ formId, draft, initialized, pendingAction, onDraft,
 
 export function ToolSaveActions({ draft, initialized, writable, canWrite, busy, pendingAction, onSave, onCancel }: ToolEditorProps) {
   return <div hidden={!initialized} className="flex min-h-16 w-full flex-wrap items-center justify-between gap-3 border-t border-[var(--settings-divider)] pt-4">
-      <span className="text-[12px] text-[var(--settings-muted)]">{draft.text !== draft.baseline ? '有未保存更改' : '内容与读取结果一致'}</span>
+      <span className="text-[12px] text-[var(--settings-muted)]">{draft.text !== draft.baseline ? '有未保存更改' : '与读取结果一致'}</span>
       <div className="ml-auto flex flex-wrap items-center gap-3">
       {busy && pendingAction === 'set' && <Button type="button" variant="outline" className={settingsButtonClass} onClick={onCancel}>取消等待</Button>}
       <Button type="button" aria-label="保存配置" aria-busy={pendingAction === 'set'} className={cn(settingsButtonClass, primaryToolAction, 'w-40')} disabled={!writable || !canWrite || busy} onClick={onSave}>{pendingAction === 'set' ? '正在保存' : '保存配置'}</Button>

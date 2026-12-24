@@ -1,9 +1,11 @@
+import { WorkbenchSearch } from '@deviceforge/business-kit/react';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Ref } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { DeviceRef, DeviceSnapshot, HostContext, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
 import { DeviceEntryActions } from './device-entry-actions.tsx';
-import { deviceIdentity, sameDevice } from './contracts.ts';
+import { profileDetails, useProfiles } from './profiles.ts';
+import { DEVICE_DIRECTORY_VIEW_ID, deviceIdentity, sameDevice } from './contracts.ts';
 import { HeaderIcon, headerRows, stateCaption } from './header-presentation.tsx';
 import type { WorkbenchControls } from './workbench-controls.ts';
 import type { DirectoryObservation } from './directory-observation.ts';
@@ -44,14 +46,19 @@ export function DeviceSwitcher({ context, devices, reference, controls, instance
   const [failure, setFailure] = useState<string | null>(null);
   const attempt = useRef(0);
   const filter = query.trim().toLowerCase();
+  const profile = useProfiles(context);
   const catalog = headerRows(devices).map((row, index) => ({ ...row, number: String(index + 1).padStart(2, '0') }));
   const rows = catalog.filter(({ device, platform }) => !sameDevice(reference, device.reference) && (!filter ||
-    [device.model, device.reference.localId, device.reference.providerId, platform].some((value) => value?.toLowerCase().includes(filter))));
+    [device.model, device.reference.localId, device.reference.providerId, platform, ...Object.values(profile(device.reference) ?? {})]
+      .some((value) => value?.toLowerCase().includes(filter))));
   const online = rows.filter(({ device }) => device.state === 'online');
   const others = rows.filter(({ device }) => device.state !== 'online');
   const clearing = candidate === 'clear';
   const target = !clearing ? online.find(({ device }) => sameDevice(device.reference, candidate)) : undefined;
   const next = target?.device;
+  const info = next && profile(next.reference);
+  const nextName = info?.alias || next?.model || next?.reference.localId;
+  const { model, hardware } = profileDetails(info, next?.model);
   const canSwitch = sameDevice(reference, devices.selection);
   const initial = !reference;
   const discovery = useSyncExternalStore(controls.subscribe, controls.discoverySnapshot, controls.discoverySnapshot);
@@ -99,7 +106,11 @@ export function DeviceSwitcher({ context, devices, reference, controls, instance
       if (!sent && !instance.signal.aborted && request === attempt.current) setFailure(title);
     });
   }
-  return <section aria-label={initial ? '可选设备' : '切换设备'} aria-hidden={!expanded} inert={!expanded}
+  return <section ref={element => {
+    if (!element || !expanded || !context.navigation || context.signal.aborted || instance.signal.aborted) return;
+    const release = context.navigation.bind(element, 'view:' + DEVICE_DIRECTORY_VIEW_ID);
+    return () => { void release(); };
+  }} aria-label={initial ? '可选设备' : '切换设备'} aria-hidden={!expanded} inert={!expanded}
     onKeyDown={(event) => {
       if (expanded && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) {
         event.preventDefault(); event.stopPropagation(); dismiss();
@@ -117,27 +128,24 @@ export function DeviceSwitcher({ context, devices, reference, controls, instance
       buttons[index < 0 ? (event.key === 'ArrowDown' ? 0 : buttons.length - 1) : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
     }}>
     {initial && <div className="mb-5 flex items-center justify-between"><h2 className="text-3xl font-bold tracking-tight @min-[1100px]/device:text-[44px]">选择设备</h2>
-      <button type="button" aria-label="连接设备" disabled={unavailable} onClick={connect} className="rounded-lg bg-studio-black px-4 py-3 text-sm text-white disabled:opacity-50">＋ 连接设备</button></div>}
+      <button type="button" data-feedback="press" aria-label="连接设备" disabled={unavailable} onClick={connect} className="rounded-lg bg-studio-black px-4 py-3 text-sm text-white disabled:opacity-50">＋ 连接设备</button></div>}
     <div className="flex min-w-0 shrink-0 items-center justify-between gap-2">
-      <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-lg bg-studio-action-soft px-3 text-muted-foreground focus-within:ring-2 focus-within:ring-primary">
-        <HeaderIcon name="search" className="size-[18px] shrink-0" />
-        <input ref={search} type="search" aria-label={initial ? '筛选设备' : '筛选切换设备'} placeholder="搜索型号、设备 ID 或提供者" className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none" value={query}
+        <WorkbenchSearch ref={search} aria-label={initial ? '筛选设备' : '筛选切换设备'} placeholder="搜索设备名称、ID 或来源" className="flex-1 [&>label]:min-h-11" value={query}
           onChange={(event) => { setQuery(event.currentTarget.value); setCandidate(null); setFailure(null); attempt.current++; }} />
-      </label>
     </div>
     <div className="flex items-center justify-between border-b border-hairline py-3 text-sm font-semibold">
       <span>{initial ? '在线' : '可切换'}　{String(online.length).padStart(2, '0')}</span>
       {!unavailable && (noProviders ? <a href="#/marketplace" className="py-1 font-normal hover:underline">检查插件</a>
-        : <button type="button" className="py-1 font-normal enabled:hover:underline" disabled={discovery.pending} onClick={needsRead ? refresh : discover}>
+        : <button type="button" data-feedback="press" className="py-1 font-normal enabled:hover:underline" disabled={discovery.pending} onClick={needsRead ? refresh : discover}>
           {discovery.pending ? '正在发现设备…' : needsRead ? '刷新设备列表' : '重新发现'}
         </button>)}
     </div>
     <div className="min-h-0 flex-1 overflow-auto py-1 [scrollbar-width:thin]">
       {initial && (unavailable || needsRead || noProviders) ? <div role={observation?.status === 'failed' ? 'alert' : 'status'} className="space-y-1 py-4 text-sm wrap-anywhere">
-        <h3 className="font-semibold">{unavailable ? '当前宿主未提供设备列表' : noProviders ? '还没有可用的设备提供者'
-          : observation?.status === 'pending' ? '正在读取设备列表' : observation?.status === 'failed' ? '设备列表读取失败' : '设备列表尚未确认'}</h3>
-        {unavailable ? <p>请核对当前宿主与设备插件的版本。</p>
-          : noProviders ? <p>在市场的「已安装」中检查设备插件的启用状态和依赖。</p>
+        <h3 className="font-semibold">{unavailable ? '当前版本无法读取设备列表' : noProviders ? '暂无可用的设备插件'
+          : observation?.status === 'pending' ? '正在读取设备列表' : observation?.status === 'failed' ? '设备列表读取失败' : '尚未获取设备列表'}</h3>
+        {unavailable ? <p>请检查 DeviceForge 和设备插件的版本是否兼容。</p>
+          : noProviders ? <p>打开插件市场的“已安装”，检查设备插件是否启用、是否缺少依赖。</p>
           : observation?.status === 'failed' && <p>{observation.message} {observation.logId && <span className="select-all">日志 {observation.logId}</span>}</p>}
       </div> : discovery.progress ? <p role="status" className="py-3 text-sm text-body wrap-anywhere">{discovery.progress}</p>
         : discovery.error && <div role="alert" className="space-y-1 py-3 text-sm wrap-anywhere">
@@ -149,9 +157,9 @@ export function DeviceSwitcher({ context, devices, reference, controls, instance
         const items = group.map((row) => {
         const { device } = row;
         const chosen = !clearing && sameDevice(candidate, device.reference);
-        const name = device.model || device.reference.localId;
+        const name = profile(device.reference)?.alias || device.model || device.reference.localId;
         const identity = `${device.reference.providerId} · ${device.reference.localId}`;
-        return <button key={deviceIdentity(device.reference)} type="button" aria-current={false} aria-pressed={chosen}
+        return <button key={deviceIdentity(device.reference)} type="button" data-feedback="card" aria-current={false} aria-pressed={chosen}
           aria-label={`${name}，${identity}，${stateCaption(device.state)}`}
           disabled={!canSwitch || device.state !== 'online'} title={`${name} · ${identity}`}
           onClick={(event) => {
@@ -164,7 +172,7 @@ export function DeviceSwitcher({ context, devices, reference, controls, instance
             chosen ? 'bg-studio-selected' : 'enabled:hover:bg-studio-action-soft')}>
           <span className="font-mono text-xs">{row.number}</span>
           <span className="min-w-0"><span className={cn('block truncate font-semibold', initial ? 'text-xl' : 'text-base')} title={name}>{name}</span>
-            <bdi className="block truncate font-mono text-[13px] text-muted-foreground">{device.reference.localId}</bdi>
+            {name !== device.reference.localId && <bdi className="block truncate font-mono text-[13px] text-muted-foreground">{device.reference.localId}</bdi>}
           </span>
           <span className="flex items-center gap-4">{initial && <span className="hidden max-w-36 truncate font-mono text-xs @min-[1000px]/device:block">{device.reference.providerId}</span>}
             {chosen ? <HeaderIcon name="current" className="size-5" /> : device.state === 'online' ? '›' : stateCaption(device.state)}</span>
@@ -186,19 +194,27 @@ export function DeviceSwitcher({ context, devices, reference, controls, instance
       {initial && <img src={new URL('./device-outline.svg', import.meta.url).href} alt="" className="order-1 w-full max-w-[380px] shrink-0 self-center grayscale @max-[840px]/device:hidden" />}
       {initial && (target && next ? <div className="contents wrap-anywhere">
         <div className="flex justify-between text-sm"><span>●　在线</span><span className="font-mono">{target.number} / {String(catalog.length).padStart(2, '0')}</span></div>
-        <div className="order-2 my-auto"><h3 className="text-3xl font-bold tracking-tight @min-[1100px]/device:text-[44px]">{next.model || next.reference.localId}</h3><p className="mt-2 font-mono">{next.reference.localId}</p></div>
-        <dl className="order-2 mb-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 border-t border-white/25 pt-5 text-sm"><dt>平台</dt><dd>{target.platform}</dd><dt>提供者</dt><dd className="font-mono">{next.reference.providerId}</dd></dl>
+        <div key={deviceIdentity(next.reference)} data-feedback="panel" className="order-2 my-auto">
+          <h3 className="text-3xl font-bold tracking-tight @min-[1100px]/device:text-[44px]">{nextName}</h3>
+          {nextName !== next.reference.localId && <p className="mt-2 font-mono text-sm text-white/80">{next.reference.localId}</p>}
+        </div>
+        <dl className="order-2 mb-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 border-t border-white/25 pt-5 text-sm">
+          <dt>{info?.system ? '系统' : '平台'}</dt><dd>{info?.system || target.platform}</dd>
+          {model && <><dt>型号</dt><dd>{model}</dd></>}
+          {hardware && <><dt>硬件</dt><dd>{hardware}</dd></>}
+          <dt>设备插件</dt><dd className="font-mono">{next.reference.providerId}</dd>
+        </dl>
       </div> : <p className="order-2 m-auto text-sm text-white/80">等待选择设备</p>)}
       {(next || clearing) && <div className="space-y-1 text-xs leading-5 text-body">
         {!initial && <p>{clearing ? '清除选择可能中断当前会话。' : '切换设备可能中断当前会话。'}</p>}
-        {!initial && next && <DeviceIdentity target key={deviceIdentity(next.reference)} reference={next.reference} title={next.model ?? next.reference.localId} />}
+        {!initial && next && <DeviceIdentity target key={deviceIdentity(next.reference)} reference={next.reference} title={nextName || next.reference.localId} />}
       </div>}
       {expanded && canSwitch && next && <DeviceEntryActions context={context} reference={next.reference} signal={instance.signal} />}
       {failure && <p role="alert" className="order-2 text-sm">{failure}</p>}
       <div className="order-3 flex min-w-0 items-stretch gap-2">
         {(!initial || next) && <button ref={cancel} type="button" onClick={dismiss} className="min-h-10 shrink-0 rounded-lg border border-hairline px-4 text-[14px] font-medium hover:bg-surface-hover focus-visible:outline-primary only:flex-1">取消</button>}
-        {next || clearing ? <button key="confirm" type="button" onClick={confirm} className="min-h-12 min-w-0 flex-1 rounded-lg bg-studio-lime px-3 py-2 text-[14px] font-semibold text-studio-black hover:brightness-95 focus-visible:outline-current">
-          {next ? <span className="block truncate" title={next.model ?? next.reference.localId}>{initial ? '使用' : '切换到'} {next.model ?? next.reference.localId}</span> : '确认清除'}
+        {next || clearing ? <button key="confirm" type="button" data-feedback="press" onClick={confirm} className="min-h-12 min-w-0 flex-1 rounded-lg bg-studio-lime px-3 py-2 text-[14px] font-semibold text-studio-black hover:brightness-95 focus-visible:outline-current">
+          {next ? <span className="block truncate" title={nextName}>{initial ? '使用' : '切换到'} {nextName}</span> : '确认清除'}
         </button> : initial ? null : <button key="clear" type="button" disabled={!canSwitch} onClick={() => {
           setCandidate('clear'); setFailure(null); attempt.current++; cancel.current?.focus({ preventScroll: true });
         }} className="ml-auto min-h-10 rounded-lg px-3 text-xs text-muted-foreground hover:bg-surface-hover disabled:opacity-50">清除选择</button>}

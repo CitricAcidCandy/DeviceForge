@@ -1,6 +1,7 @@
 export { StudioIcon, StudioPrimaryButton, StudioSearch, StudioSegments, StudioStatus, StudioTab, StudioTag } from './StudioControls/index.tsx';
 export { Alert, AlertTitle, AlertDescription } from './Alert/index.tsx';
 export { Button, buttonVariants } from './Button/index.tsx';
+export { Pressable } from './Pressable/index.tsx';
 export { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from './Card/index.tsx';
 export { Badge } from './Badge/index.tsx';
 export type { BadgeVariant } from './Badge/index.tsx';

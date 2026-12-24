@@ -1,4 +1,5 @@
 
+import { hostUi } from '@deviceforge/plugin-sdk';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { buildProfileFlamegraph } from '../../android-profile/index.ts';
@@ -9,6 +10,8 @@ import type {
 } from '../../android-profile/index.ts';
 import { flameColor, flamePercent, layoutFlamegraph } from './layout.ts';
 import type { StackSample } from '../../android-profile/index.ts';
+
+const { Button, Input } = hostUi();
 
 export type { FlameInterval } from './interval.ts';
 import type { FlameInterval } from './interval.ts';
@@ -75,7 +78,7 @@ export function ProfileFlamegraphView({ stacks, intervals = [] }: ProfileFlamegr
   }, [graph, focusId]);
   const query = search.trim().toLocaleLowerCase();
   const matches =
-    graph?.nodes.filter(
+    !query ? [] : graph?.nodes.filter(
       (node) =>
         node.kind === 'frame' &&
         (node.label + ' ' + (node.frame?.file ?? '') + ' ' + (node.frame?.address ?? ''))
@@ -88,10 +91,10 @@ export function ProfileFlamegraphView({ stacks, intervals = [] }: ProfileFlamegr
     <section aria-label="调用栈火焰图" data-profile-flamegraph className="my-6">
       <h3 className="text-[15px] font-semibold">调用栈火焰图</h3>
       {state.error && <ErrorNotice error={new Error(`火焰图筛选条件无效：${state.error}`)} />}
-      <p>宽度表示{label}；点击色块放大调用分支，键盘 Enter 或空格同样可操作。</p>
+      <p className="my-2 text-xs text-muted-foreground">色块越宽，{label}越多。点击色块可放大。</p>
       <div className="flex flex-wrap gap-3">
         <label className="flex min-w-[130px] flex-[1_1_150px] flex-col gap-1" htmlFor={id + '-weight'}>
-          宽度权重
+          统计方式
           <select
             id={id + '-weight'}
             value={weight}
@@ -137,30 +140,35 @@ export function ProfileFlamegraphView({ stacks, intervals = [] }: ProfileFlamegr
           </select>
         </label>
       </div>
-      <div className="mt-3 flex flex-wrap gap-3">
-        <label className="flex min-w-[130px] flex-[1_1_150px] flex-col gap-1" htmlFor={id + '-begin'}>
-          开始时间（boottime ns）
-          <input
-            id={id + '-begin'}
-            inputMode="numeric"
-            value={begin}
-            onChange={(event) => setBegin(event.target.value)}
-            placeholder="包含此时间"
-          />
-        </label>
-        <label className="flex min-w-[130px] flex-[1_1_150px] flex-col gap-1" htmlFor={id + '-end'}>
-          结束时间（boottime ns）
-          <input
-            id={id + '-end'}
-            inputMode="numeric"
-            value={end}
-            onChange={(event) => setEnd(event.target.value)}
-            placeholder="不包含此时间"
-          />
-        </label>
-        <label className="flex min-w-[130px] flex-[1_1_150px] flex-col gap-1" htmlFor={id + '-search'}>
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer py-1">自定义时间范围{(begin || end) && ' · 已筛选'}</summary>
+        <div data-feedback="popup" className="flex flex-wrap gap-3">
+          <label className="flex min-w-[130px] flex-[1_1_150px] flex-col gap-1" htmlFor={id + '-begin'}>
+            开始时间（开机后纳秒）
+            <Input
+              id={id + '-begin'}
+              inputMode="numeric"
+              value={begin}
+              onChange={(event) => setBegin(event.target.value)}
+              placeholder="包含此时间"
+            />
+          </label>
+          <label className="flex min-w-[130px] flex-[1_1_150px] flex-col gap-1" htmlFor={id + '-end'}>
+            结束时间（开机后纳秒）
+            <Input
+              id={id + '-end'}
+              inputMode="numeric"
+              value={end}
+              onChange={(event) => setEnd(event.target.value)}
+              placeholder="不包含此时间"
+            />
+          </label>
+        </div>
+      </details>
+      <div className="mt-3 flex">
+        <label className="flex min-w-0 flex-1 flex-col gap-1" htmlFor={id + '-search'}>
           搜索函数、模块或地址
-          <input
+          <Input
             id={id + '-search'}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -168,7 +176,7 @@ export function ProfileFlamegraphView({ stacks, intervals = [] }: ProfileFlamegr
         </label>
       </div>
       <div className="my-3 flex flex-wrap gap-2">
-        <button
+        <Button size="sm" variant="outline"
           type="button"
           onClick={() => {
             setBegin('');
@@ -179,11 +187,12 @@ export function ProfileFlamegraphView({ stacks, intervals = [] }: ProfileFlamegr
           }}
         >
           全部样本
-        </button>
+        </Button>
         {intervals.map((interval, index) => (
-          <button
+          <Button size="sm" variant="outline"
             type="button"
             key={index}
+            className="aria-pressed:bg-studio-selected"
             aria-pressed={begin === interval.beginNs && end === interval.endNs}
             onClick={() => {
               setBegin(interval.beginNs);
@@ -191,12 +200,12 @@ export function ProfileFlamegraphView({ stacks, intervals = [] }: ProfileFlamegr
             }}
           >
             {interval.label}
-          </button>
+          </Button>
         ))}
-        <button type="button" disabled={!layout?.focus} onClick={() => setFocus(null)}>
+        <Button size="sm" variant="outline" type="button" disabled={!layout?.focus} onClick={() => setFocus(null)}>
           重置缩放
-        </button>
-        <button
+        </Button>
+        <Button size="sm" variant="outline"
           type="button"
           disabled={!layout?.focus}
           onClick={() => {
@@ -206,7 +215,7 @@ export function ProfileFlamegraphView({ stacks, intervals = [] }: ProfileFlamegr
           }}
         >
           上一级
-        </button>
+        </Button>
       </div>
       {graph && layout && (
         <>
@@ -214,12 +223,10 @@ export function ProfileFlamegraphView({ stacks, intervals = [] }: ProfileFlamegr
             筛选 {graph.selectedSampleCount} 条样本 · 总{label} {graph.totalWeight} · 空调用链{' '}
             {graph.emptyCallchainSampleCount}
           </p>
-          <p className="text-xs text-muted-foreground">
-            展开错误 {graph.quality.unwindingErrorSamples} · 缺展开元数据{' '}
-            {graph.quality.unwindingMetadataMissingSamples} · 含无符号帧{' '}
-            {graph.quality.missingSymbolSamples}
-            。缺符号显示模块与地址，展开失败只展示实际取得的部分调用链。
-          </p>
+          <details className="my-2 text-xs text-muted-foreground">
+            <summary className="cursor-pointer">解析详情</summary>
+            <p data-feedback="popup">调用栈不完整 {graph.quality.unwindingErrorSamples} · 缺少解析信息 {graph.quality.unwindingMetadataMissingSamples} · 缺少函数名 {graph.quality.missingSymbolSamples}</p>
+          </details>
           {query && (
             <p>
               匹配 {matches.length} 个函数节点；匹配节点自身权重 {matchWeight}
@@ -239,7 +246,7 @@ export function ProfileFlamegraphView({ stacks, intervals = [] }: ProfileFlamegr
             </p>
           )}
           {BigInt(graph.totalWeight) === 0n ? (
-            <p>此筛选范围没有有效权重；没有用相邻样本补齐。</p>
+            <p>当前范围内没有可显示的数据，请调整筛选条件。</p>
           ) : (
             <div
               ref={scroll}
@@ -269,6 +276,7 @@ export function ProfileFlamegraphView({ stacks, intervals = [] }: ProfileFlamegr
                     <g
                       key={node.id}
                       role="button"
+                      className="cursor-pointer hover:brightness-95 focus-visible:brightness-90 motion-safe:transition-[filter]"
                       tabIndex={0}
                       aria-label={node.label + '，' + node.weight + ' ' + label + '，放大分支'}
                       data-flame-node={node.id}
@@ -325,12 +333,11 @@ export function ProfileFlamegraphView({ stacks, intervals = [] }: ProfileFlamegr
           )}
           {layout.omitted > 0 && (
             <p className="text-xs text-muted-foreground">
-              {layout.omitted} 个小节点未绘制；放大父分支可查看细节，聚合计数保留。
+              {layout.omitted} 个节点太窄，放大上一级可查看。
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            这是采样分布，不是精确 CPU
-            耗时。不同事件保持分组，事件计数跨事件不作耗时比较。时间筛选使用 [开始, 结束) 区间。
+            图中统计采样分布，不能直接换算为 CPU 耗时。不同事件分开统计。
           </p>
         </>
       )}

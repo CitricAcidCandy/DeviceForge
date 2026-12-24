@@ -163,12 +163,16 @@ dependencies = [
  "apk-plugin-sdk",
  "async-trait",
  "axum",
+ "deviceforge-mcp-adapters",
  "deviceforge-observability",
  "deviceforge-plugin-guide",
  "futures-util",
+ "jsonschema",
  "percent-encoding",
+ "reqwest",
  "rmcp",
  "schemars",
+ "semver",
  "serde",
  "serde_json",
  "sha2",
@@ -180,6 +184,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "windows-sys 0.61.2",
  "zip 8.6.0",
 ]
 
@@ -863,7 +868,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-automation-plugin"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-plugin-runtime",
@@ -952,7 +957,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-harmony-device-plugin"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-data-codec",
@@ -986,7 +991,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-marketplace-plugin"
-version = "0.1.5"
+version = "0.1.7"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-plugin-runtime",
@@ -994,6 +999,21 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "deviceforge-mcp-adapters"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http",
+ "http-body-util",
+ "rmcp",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

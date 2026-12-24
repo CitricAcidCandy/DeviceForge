@@ -149,7 +149,8 @@ async function fixture(unit: TestContext, options: { reduced?: boolean; media?: 
       children: createElement(Content, { active, inspecting, catalogueEntry, inspectorEntry, inspect }),
     });
   }
-  const target = w.document.querySelector('main'); assert.ok(target);
+  const main = w.document.querySelector('main'); assert.ok(main);
+  const target = main;
   const root = createRoot(target);
   let mounted = true;
   async function render(properties: ViewProps = {}) { await act(async () => { root.render(createElement(Workbench, properties)); }); }

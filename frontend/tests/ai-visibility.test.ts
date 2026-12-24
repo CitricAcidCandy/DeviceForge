@@ -154,6 +154,30 @@ test('助手先显示工具进度和完整失败输出，窄窗选择只回填�
   assert.deepEqual(page.requests, []);
 });
 
+test('长任务折叠已完成的步骤，保留正在进行的步骤和失败原因', async (unit) => {
+  const page = await fixture(unit);
+  const stream = page.services.sdkStreaming;
+  const initial = stream.snapshot();
+  const snapshot: typeof initial = {
+    ...initial,
+    stream: { ...initial.stream, items: [
+      ...Array.from({ length: 4 }, (_, index) => ({ sequence: index + 1, completed: true,
+        item: { id: 'done_' + index, type: 'file_change' as const, text: '已修改文件' + index } })),
+      { sequence: 5, completed: true, item: { id: 'failed', type: 'command_execution', status: 'failed', text: '读取失败' } },
+      { sequence: 6, completed: false, item: { id: 'active', type: 'web_search' } },
+    ] },
+  };
+  unit.mock.method(stream, 'snapshot', () => snapshot);
+  await page.mount(page.view().instance);
+  const log = page.target.querySelector('[aria-label="sdk 助手回答"]'); assert.ok(log);
+  assert.match(log.textContent ?? '', /已完成 4 步.*读取失败.*进行中/s);
+  assert.doesNotMatch(log.textContent ?? '', /已修改文件/);
+  const summary = log.querySelector('summary'); assert.ok(summary);
+  await act(async () => { summary.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  assert.match(log.textContent ?? '', /已修改文件3/);
+  assert.deepEqual(page.requests, []);
+});
+
 test('回答保留行内代码、围栏缩进及尚未闭合的代码，长行在代码区滚动', async (unit) => {
   const page = await fixture(unit);
   const draft = page.services.drafts.sdk;

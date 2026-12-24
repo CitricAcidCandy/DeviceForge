@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { WorkspaceViewContext } from '@deviceforge/plugin-sdk';
 import type { AiServices } from './services.ts';
@@ -12,17 +12,22 @@ export function AiPage({ services, instance }: { services: AiServices; instance:
   const catalogue = useSnapshot(services.operations);
   const sdk = useSnapshot(services.sdkStreaming);
   const cli = useSnapshot(services.cliStreaming);
-  const definitions = cli.definitions ?? sdk.definitions;
-  const modes = deriveAiModeAvailability({ known: !catalogue.pending && catalogue.result !== null,
+  const definitions = provider === 'sdk' ? sdk.definitions ?? cli.definitions : cli.definitions ?? sdk.definitions;
+  const modes = useMemo(() => deriveAiModeAvailability({ known: !catalogue.pending && catalogue.result !== null,
     operations: catalogue.result?.data ?? [],
-    sessions: { known: definitions !== null, definitions: definitions?.sessions ?? [] } });
+    sessions: { known: definitions !== null, definitions: definitions?.sessions ?? [] } }), [catalogue, definitions]);
+  const changeProvider = useCallback((next: 'sdk' | 'cli') => {
+    if (modes[next].status === 'unavailable') return;
+    services.selection.provider = next;
+    setProvider(next);
+  }, [modes, services]);
   useLayoutEffect(() => {
     const next = availableAiMode(provider, modes);
     if (modes[provider].status !== 'unknown' && next && next !== provider) {
       services.selection.provider = next;
       setProvider(next);
     }
-  }, [provider, catalogue, definitions, services]);
+  }, [provider, modes, services]);
   useLayoutEffect(() => {
     let disposed = false;
     let previous: boolean | undefined;
@@ -52,10 +57,9 @@ export function AiPage({ services, instance }: { services: AiServices; instance:
             modes={modes}
             visible={visible && provider === item}
             instanceId={instance.snapshot().instanceId}
-            onProviderChange={(next) => {
-              if (modes[next].status === 'unavailable') return;
-              services.selection.provider = next; setProvider(next);
-            }} />
+            current={item === 'sdk' ? sdk : cli}
+            operations={catalogue.result?.data}
+            onProviderChange={changeProvider} />
         </div>
       ))}
     </section>

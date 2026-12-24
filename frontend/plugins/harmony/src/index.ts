@@ -1,7 +1,7 @@
 import type { HostContext, WebPlugin } from '@deviceforge/plugin-sdk';
 import { registerMirrorStatus, registerScreenSource } from '@deviceforge/devices/model';
 import type { DeviceScreenSource, FrameRequest } from '@deviceforge/devices/model';
-import { capture, harmonyTarget, keys, type Input } from './control.ts';
+import { capture, diagnostics, harmonyTarget, keys, type Input } from './control.ts';
 import { harmonyGesture } from './gesture.ts';
 import { mirror, type TouchChannel } from './mirror.ts';
 import { mirrorStatus } from './status.ts';
@@ -27,8 +27,9 @@ function screenSource(context: HostContext, target: NonNullable<ReturnType<typeo
   };
   const source: DeviceScreenSource = {
     capture: request(),
+    ...(target.debug ? { diagnostics: diagnostics(context, target.reference, lifetime) } : {}),
     appIcons: createHapIconProvider(context),
-    ...(target.install && context.listOperations && context.subscribeOperations
+    ...(target.install && typeof context.listOperations === 'function' && typeof context.subscribeOperations === 'function'
       ? { installer: createHapInstaller(context, lifetime) }
       : {}),
     ...(context.transport && context.onCleanup ? {
@@ -38,6 +39,7 @@ function screenSource(context: HostContext, target: NonNullable<ReturnType<typeo
   if (!target.input) return source;
   return {
     ...source,
+    get keyboard() { return channel.keyboard; },
     focusedText: text => request({ kind: 'focused_text', text }),
     keys: Object.fromEntries(Object.entries(keys).map(([label, key_code]) =>
       [label, request({ kind: 'keyevent', key_code })])),
@@ -60,7 +62,7 @@ export default function createHarmonyPlugin(identity: Pick<WebPlugin, 'id' | 've
         (reference, signal) => mirrorStatus(context, reference, signal, debug));
       registerScreenSource(context, identity.id + '.screen', snapshot => {
         const target = harmonyTarget(snapshot);
-        return target && { reference: target.reference, revision: `${target.input}:${target.install}`,
+        return target && { reference: target.reference, revision: `${target.input}:${target.install}:${target.debug}`,
           create: signal => screenSource(context, target, signal, debug) };
       });
     },

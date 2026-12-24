@@ -178,7 +178,12 @@ try {
   page = await cdp.themeProtocol(String(initialTarget['webSocketDebuggerUrl']), evidence);
   await page.call('Runtime.enable'); await page.call('Page.enable');
   await viewport(1280, 820);
-  report['navigation'] = await page.call('Page.navigate', { url: base + '/__surfaces__' });
+  const navigate = () => page!.call('Page.navigate', { url: base + '/__surfaces__' });
+  report['navigation'] = await navigate();
+  if (rec(report['navigation'])['errorText'] === 'net::ERR_ABORTED') {
+    await delay(500);
+    report['navigation'] = await navigate();
+  }
   await delay(500);
   try {
     await wait('Boolean(window.__h && document.querySelector("[data-surface-toolbar]"))', '宿主扩展面工具栏', 15000);
@@ -198,6 +203,75 @@ try {
     assert.equal(state.toolbar, true); assert.equal(state.items, 0); assert.equal(state.oldPanel, false); assert.equal(state.zoom, true);
     return state;
   });
+  await check('样片无旧贡献：直接注册画布浮窗，缩放、重开、复位不改变投屏矩形', async () => {
+    const phone = await box('.media-frame');
+    assert.ok(phone);
+    const trigger = '[data-surface-contribution="acme.direct.floating"]';
+    const close = '[data-host-surface-window] [aria-label="关闭工具窗"]';
+    await evaluate('window.__h.registerDirectSurfaceTool("canvas")');
+    await wait(`!!document.querySelector('${trigger}')`, '样片工具');
+    await mouseClick(trigger, '样片工具');
+    await wait('!!document.querySelector("[data-host-surface-window] output")', '直接贡献的视图挂载');
+    const target = rec(JSON.parse(String(await evaluate('document.querySelector("[data-host-surface-window] output").textContent'))));
+    assert.equal(rec(target.context).mode, 'sample');
+    const initial = await layoutSnapshot();
+    assert.deepEqual(await box('.media-frame'), phone);
+    const corner = await box('[data-surface-resize="sw"]'); assert.ok(corner);
+    await dragFromTo(corner.x + 8, corner.y + 8, corner.x - 16, corner.y + 34);
+    const changed = await layoutSnapshot();
+    assert.ok(changed.width > initial.width && changed.height > initial.height);
+    assert.deepEqual(await box('.media-frame'), phone);
+    for (const selector of ['.media-frame', '[data-canvas-toolbar]', '[data-studio-dock]']) {
+      const region = await box(selector); assert.ok(region);
+      assert.equal(overlap(region, changed), 0, selector);
+    }
+    await mouseClick(close, '关闭');
+    assert.deepEqual(await box('.media-frame'), phone);
+    await mouseClick(trigger, '再次打开');
+    assert.deepEqual(await layoutSnapshot(), changed);
+    await mouseClick('[data-host-surface-window] [aria-label="恢复默认布局"]', '复位');
+    assert.deepEqual(await layoutSnapshot(), initial);
+    await mouseClick(close, '关闭');
+    assert.deepEqual(await box('.media-frame'), phone);
+    return { phone, initial, changed };
+  });
+  await evaluate('window.__h.releaseDirectSurfaceTool()');
+  await check('模拟投屏会话与全局工作区入口：跨扩展面共用浮窗且不占页面高度', async () => {
+    await evaluate('window.__h.setStreaming(true)');
+    await wait('!document.querySelector("img[alt*=样片]") && !!document.querySelector(".media-frame")', '会话画面');
+    await delay(200);
+    const phone = await box('.media-frame'); assert.ok(phone);
+    const sizes = [];
+    for (const kind of ['canvas', 'workspace']) {
+      await evaluate(`window.__h.registerDirectSurfaceTool("${kind}")`);
+      const trigger = (kind === 'canvas' ? '[data-canvas-toolbar]' : '[data-surface-floating-outlet]') +
+        ' [data-surface-contribution="acme.direct.floating"]';
+      await wait(`!!document.querySelector('${trigger}')`, kind + '浮窗入口');
+      assert.deepEqual(await box('.media-frame'), phone);
+      await mouseClick(trigger, kind);
+      await wait('!!document.querySelector("[data-host-surface-window] output")', '独立视图挂载');
+      const target = rec(JSON.parse(String(await evaluate('document.querySelector("[data-host-surface-window] output").textContent'))));
+      const context = rec(target.context);
+      if (kind === 'canvas') {
+        assert.equal(context.mode, 'session');
+        assert.equal(context.streaming, true);
+      } else assert.equal(context.pageId, 'sim.devices');
+      const rect = await layoutSnapshot();
+      assert.ok(rect.width > 0 && rect.height > 0);
+      for (const selector of ['.media-frame', '[data-canvas-toolbar]', '[data-studio-dock]']) {
+        const region = await box(selector); assert.ok(region);
+        assert.equal(overlap(region, rect), 0, selector);
+      }
+      assert.deepEqual(await box('.media-frame'), phone);
+      await evaluate('window.__h.releaseDirectSurfaceTool()');
+      await wait('!document.querySelector("[data-host-surface-window]")', '撤销浮窗');
+      assert.deepEqual(await box('.media-frame'), phone);
+      sizes.push({ kind, rect });
+    }
+    return { phone, sizes };
+  });
+  await evaluate('window.__h.releaseDirectSurfaceTool(); window.__h.setStreaming(false)');
+  await delay(200);
   await check('新增工具真实进入宿主工具组，命令可调用', async () => {
     await registerHarnessPlugin();
     await mouseClick('[data-surface-toolbar] button[aria-label="执行动作"]', '执行动作');
@@ -400,24 +474,32 @@ try {
   cases.push({ name: activeCase || 'browser-run', passed: false, error: report['fatal'] as string });
 } finally {
   try { if (page) await page.call('Runtime.evaluate', { expression: 'window.__h?.dispose?.()', awaitPromise: true }).catch(() => {}); } catch {}
+  try { await browser?.call('Browser.close', {}, 2500); } catch { /* 浏览器退出可能先于确认回执。 */ }
   try { page?.close(); browser?.close(); } catch {}
+  child?.stderr?.destroy();
+  child?.stdout?.destroy();
   if (child && child.exitCode === null) {
     const exited = new Promise<void>((resolveExit) => {
       child!.once('exit', () => resolveExit());
       setTimeout(resolveExit, 3000);
     });
-    child.kill();
+    setTimeout(() => { if (child?.exitCode === null) child.kill(); }, 1500).unref();
     await exited;
   }
   try { await server?.close(); } catch {}
   await writeFile(join(output, 'report.json'), JSON.stringify(report, null, 2) + '\n');
   await writeFile(join(output, 'evidence.json'), JSON.stringify(evidence, null, 2) + '\n');
   for (const port of ownedPorts) {
-    const probe = createPortProbe();
-    const still = await new Promise<boolean>((done) => {
-      probe.once('error', () => done(true));
-      probe.listen(port, '127.0.0.1', () => probe.close(() => done(false)));
-    });
+    // Windows 下浏览器主进程退出后调试端口可能稍晚释放，仍占用才判失败。
+    let still = true;
+    for (let attempt = 0; attempt < 20 && still; attempt++) {
+      if (attempt) await delay(100);
+      const probe = createPortProbe();
+      still = await new Promise<boolean>((done) => {
+        probe.once('error', () => done(true));
+        probe.listen(port, '127.0.0.1', () => probe.close(() => done(false)));
+      });
+    }
     if (still) {
       report['port_still_in_use'] = [...((report['port_still_in_use'] as number[] | undefined) ?? []), port];
       report['passed'] = false;

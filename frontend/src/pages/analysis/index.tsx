@@ -53,8 +53,8 @@ function DexSection({ services, artifactId }: { services: ProductServices; artif
   }, [artifactId, action.cancel]);
   return (
     <div className="workspace-section">
-      <h2>DEX 直接分析</h2>
-      <details className="analysis-help"><summary>分析范围</summary><p className="muted">统计定义类与文件完整性，SDK 命中只表示静态定义类证据。</p></details>
+      <h2>DEX 文件分析</h2>
+      <details className="analysis-help"><summary>这一步会检查什么？</summary><p className="muted">读取文件结构和 SDK 线索，只根据文件中的静态信息判断。</p></details>
       <OperationNotice services={services} operation="plugin.dex-analysis.inspect" />
       <Button
         disabled={!artifactId || !inspectAvailable || action.pending}
@@ -67,17 +67,17 @@ function DexSection({ services, artifactId }: { services: ProductServices; artif
           });
         }}
       >
-        读取 DEX 统计
+        {action.pending ? '正在读取…' : '读取文件统计'}
       </Button>
       <div className="form-grid">
-        <Field label="DEX 规则名称" value={name} onChange={setName} />
+        <Field label="SDK 名称" value={name} onChange={setName} />
         <Field
-          label="DEX 包路径"
+          label="SDK 包路径"
           value={packagePath}
           onChange={setPackagePath}
           placeholder="com.example.sdk"
         />
-        <Field label="DEX 类名（可选）" value={className} onChange={setClassName} />
+        <Field label="类名（可选）" value={className} onChange={setClassName} />
       </div>
       <OperationNotice services={services} operation="plugin.dex-analysis.scan_sdks" />
       <Button
@@ -98,9 +98,10 @@ function DexSection({ services, artifactId }: { services: ProductServices; artif
           });
         }}
       >
-        检查此 SDK 规则
+        {action.pending ? '正在检查…' : '检查 SDK 线索'}
       </Button>
       <ActionFeedback {...action} />
+      <p className="analysis-action-state" role="status" aria-live="polite">{action.pending ? '正在读取文件，完成后会显示结果。' : action.error ? '操作失败，请重试。' : result ? '分析完成。' : '填写 SDK 信息后可检查指定线索。'}</p>
       {result && (
         <>
           <dl className="metadata-grid">
@@ -199,9 +200,9 @@ function MsgpackSection({
   };
   return (
     <div className="workspace-section">
-      <h2>MessagePack</h2>
-      <details className="analysis-help"><summary>格式与精度</summary><p className="muted">
-        标准格式转换与服务器分页；宽整数查询会按现有精度规则拒绝，旧私有 DLL 格式没有兼容保证。
+      <h2>MessagePack 文件工具</h2>
+      <details className="analysis-help"><summary>这一步会做什么？</summary><p className="muted">
+        可以互转 JSON 和 MessagePack，也可以按页查看记录。超出浏览器精度的整数不适合直接筛选。
       </p></details>
       <div className="page-actions">
         <Button
@@ -214,7 +215,7 @@ function MsgpackSection({
             });
           }}
         >
-          JSON 转 MessagePack
+          {action.pending ? '正在转换…' : '转成 MessagePack'}
         </Button>
         <Button
           variant="outline"
@@ -227,7 +228,7 @@ function MsgpackSection({
             });
           }}
         >
-          MessagePack 转 JSON
+          {action.pending ? '正在转换…' : '转成 JSON'}
         </Button>
       </div>
       {!encode && !decode && (
@@ -265,13 +266,13 @@ function MsgpackSection({
           <ActionFeedback {...download} />
         </div>
       )}
-      <h3>分页与筛选</h3>
+      <h3>筛选记录</h3>
       <div className="form-grid">
-        <Field label="记录偏移" type="number" min={0} value={offset} onChange={setOffset} />
-        <Field label="记录页长" type="number" min={1} max={100} value={limit} onChange={setLimit} />
-        <Field label="筛选字段（留空不筛选）" value={field} onChange={setField} />
+        <Field label="从第几条开始" type="number" min={0} value={offset} onChange={setOffset} />
+        <Field label="每页条数" type="number" min={1} max={100} value={limit} onChange={setLimit} />
+        <Field label="字段（可留空）" value={field} onChange={setField} />
         <div className="form-field flex">
-          <Label>比较方式</Label>
+          <Label>匹配方式</Label>
           <Select
             value={operator}
             onValueChange={(next) => {
@@ -292,7 +293,7 @@ function MsgpackSection({
         </div>
         <Field label="筛选值" value={value} onChange={setValue} />
         <div className="form-field flex">
-          <Label>相等值类型</Label>
+          <Label>值的类型</Label>
           <Select
             value={valueType}
             onValueChange={(next) => {
@@ -314,7 +315,7 @@ function MsgpackSection({
         disabled={!artifactId || !query || action.pending}
         onClick={() => read(Number(offset))}
       >
-        读取此页
+        {action.pending ? '正在读取…' : '读取这一页'}
       </Button>
       <div className="form-grid">
         <Field label="记录 ID" value={id} onChange={setId} />
@@ -332,7 +333,7 @@ function MsgpackSection({
             });
           }}
         >
-          按 ID 查询
+          按记录 ID 查询
         </Button>
       </div>
       <ActionFeedback {...action} />
@@ -344,8 +345,8 @@ function MsgpackSection({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>记录位置</TableHead>
-                <TableHead>服务器返回的记录</TableHead>
+                <TableHead>位置</TableHead>
+                <TableHead>数据</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -366,7 +367,7 @@ function MsgpackSection({
               if (page.next_offset !== null) read(page.next_offset);
             }}
           >
-            下一页
+            {action.pending ? '正在读取…' : '下一页'}
           </Button>
         </>
       )}
@@ -384,11 +385,11 @@ export function AnalysisPage({ services }: { services: ProductServices }) {
       <PageTitle
         eyebrow="离线文件工具"
         title="DEX / MessagePack"
-        description="上传文件或输入服务器文件的产物 ID，检查 Android DEX 中的类与 SDK，或转换和查询 MessagePack 数据。"
+        description="上传文件或粘贴文件 ID，分析 DEX 文件或查看 MessagePack 数据。"
       />
       <div className="analysis-workspace">
       <aside className="analysis-source" aria-label="分析文件来源">
-        <Label htmlFor="analysis-upload">上传待分析文件</Label>
+        <Label htmlFor="analysis-upload">选择分析文件</Label>
         <Input
           id="analysis-upload"
           type="file"
@@ -407,8 +408,8 @@ export function AnalysisPage({ services }: { services: ProductServices }) {
               });
           }}
         />
-        {filename && <p>{filename}</p>}
-        <Field label="产物 ID" value={artifactId} onChange={setArtifactId} />
+        {filename && <p className="analysis-selected-file" role="status">已选择 {filename}</p>}
+        <Field label="文件 ID" value={artifactId} onChange={setArtifactId} placeholder="粘贴服务器文件 ID" />
         <ActionFeedback {...upload} />
       </aside>
       <div className="analysis-tool">

@@ -49,6 +49,30 @@ function fixture() {
     },
   };
 }
+test('未打开设置前即可查到自动同步开关及所属页面，停用撤销', async () => {
+  const value = fixture();
+  type Nav = NonNullable<HostContext['navigation']>;
+  const controls = new Map<string, Parameters<NonNullable<Nav['registerControl']>>[0]>();
+  const navigation: Nav = {
+    version: 1, reveal: async () => ({ ok: false, code: 'unused' }), bind: () => () => {},
+    registerPresenter: () => () => {},
+    registerControl(input) {
+      controls.set(input.id, input);
+      return { locationId: 'test:' + input.id, dispose: () => { controls.delete(input.id); } };
+    },
+  };
+  try {
+    await createSettingsPlugin({ id: 'deviceforge_settings', version: '0.1.0' }).activate?.({ ...value.context, navigation });
+    const control = controls.get('sync.auto');
+    assert.equal(control?.pageId, value.workspaces.catalog().pages[0]?.id);
+    assert.equal(control?.type, 'switch');
+    assert.equal(control?.title, '自动同步');
+    assert.deepEqual(control?.path, ['设置', '配置同步']);
+    assert.equal(value.requests(), 0);
+  } finally { await value.dispose(); }
+  assert.equal(controls.size, 0);
+});
+
 test('设置插件激活只登记公开页面、默认实例与设置扩展点，不联网', async () => {
   const value = fixture();
   await createSettingsPlugin({ id: 'deviceforge_settings', version: '0.1.0' }).activate?.(value.context);

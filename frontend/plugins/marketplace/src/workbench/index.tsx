@@ -103,6 +103,15 @@ export function MarketplacePage({
       activity={<StudioActivity action={market.action} progress={market.installationProgress} />}
       initialPanel={detailOrigin?.kind === 'install' ? 'update' : 'overview'}
       entry={active ? inspected : null}
+      classificationEditor={tab === 'discover' && inspected?.kind === 'plugin' && market.classificationOptions && inspected.source === services.marketplace.currentUrl() ? {
+        options: market.classificationOptions,
+        async save(value, signal) {
+          const updated = await services.marketplace.editClassification(inspected, value, signal);
+          signal.throwIfAborted();
+          setSelected(updated);
+          market.refresh();
+        },
+      } : undefined}
       visible={active}
       returnFocus={detailOrigin?.target}
       returnFocusFallback={detailOrigin?.fallback}
@@ -121,6 +130,9 @@ export function MarketplacePage({
       onCheckState={inspected && (bundled || installation) ? () => market.checkEnabledState(enabledKey) : undefined}
       onRetryBrowser={installation ? () => market.retryInstallationBrowser(installation.id, installation.revision) : undefined}
       configureAvailable={configurationAvailable}
+      onSharedConfigs={inspected && (inspected.kind === 'config' ||
+        (inspected.kind === 'plugin' && (installed || bundled || installation)))
+        ? () => setStudioOperation({ kind: 'shared', entry: inspected }) : undefined}
       onConfigure={inspected && configurationAvailable ? () => {
         setStudioOperation({ kind: 'config', entry: inspected });
       } : undefined}
@@ -224,6 +236,7 @@ export function MarketplacePage({
         onImport={() => setStudioOperation({ kind: 'import' })}
         onUpload={() => setStudioOperation({ kind: 'upload' })}
         onResources={() => setStudioOperation({ kind: 'resources' })}
+        onSharedConfigs={() => setStudioOperation({ kind: 'shared', entry: null })}
         onOpen={openEntryDetail}
         onDependencies={(entry) => setStudioOperation({ kind: 'dependencies', entry })}
         onConfigure={(entry) => setStudioOperation({ kind: 'config', entry })}

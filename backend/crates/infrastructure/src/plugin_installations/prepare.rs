@@ -365,7 +365,8 @@ pub(super) async fn prepare_reported(
             let (package, operations) = crate::plugin_packages::manifest::validate_with_dependencies(&target, &target, declaration.kind, store.node.as_deref(), dependencies.as_ref())?;
             if package.id != declaration.id || package.version != declaration.version { return Err(Error::Invalid("组件便携清单身份或版本与发布不符".into())); }
             if declaration.kind == PackageKind::Server {
-                let mut manifest: apk_plugin_sdk::Manifest = paths::read(&target.join("manifest.json"), apk_domain::plugin_packages::PLUGIN_MANIFEST_LIMIT)?;
+                let mut runtime: crate::plugin_catalog::ServerManifest = paths::read(&target.join("manifest.json"), apk_domain::plugin_packages::PLUGIN_MANIFEST_LIMIT)?;
+                let manifest = &mut runtime.manifest;
                 let temporary_prefix = target.join(&declaration.id).to_string_lossy().into_owned();
                 let final_prefix = final_directory.to_string_lossy().into_owned();
                 manifest.executable = manifest.executable.replacen(&temporary_prefix, &final_prefix, 1);
@@ -374,7 +375,7 @@ pub(super) async fn prepare_reported(
                     let mapped = final_directory.join(&package.entry_path).to_string_lossy().into_owned();
                     *script = mapped.strip_prefix(r"\\?\").unwrap_or(&mapped).to_owned();
                 }
-                paths::write_bounded(&target.join("manifest.json"), &manifest, apk_domain::plugin_packages::PLUGIN_MANIFEST_LIMIT)?;
+                paths::write_bounded(&target.join("manifest.json"), &runtime, apk_domain::plugin_packages::PLUGIN_MANIFEST_LIMIT)?;
             } else {
                 let package_manifest: apk_plugin_sdk::packages::PortablePackage = paths::read(&target.join("package.json"), apk_domain::plugin_packages::PLUGIN_MANIFEST_LIMIT)?;
                 let source = paths::existing(&target, &package_manifest.deviceforge.manifest)?;

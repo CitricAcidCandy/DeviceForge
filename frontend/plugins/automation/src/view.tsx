@@ -49,18 +49,18 @@ export function AutomationPage({ services, instance }: { services: AutomationSer
                 {selected?.model || selection?.localId || '未选择设备'}
               </span>
               <span className={device.ready ? 'text-success' : 'text-muted-foreground'}>
-                {device.ready ? '设备就绪' : '等待支持输入的在线设备'}
+                {device.ready ? '设备就绪' : selection ? '当前设备不可用' : '请选择在线 Android 设备'}
               </span>
             </div>
           )}
         </div>
-        <TabsContent className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain data-[state=inactive]:hidden" value="device" forceMount hidden={workspace !== 'device'}>
+        <TabsContent data-feedback="panel" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain data-[state=inactive]:hidden" value="device" forceMount hidden={workspace !== 'device'}>
           <DeviceAutomation services={services} {...device} visible={visible && workspace === 'device'} />
         </TabsContent>
-        <TabsContent className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain data-[state=inactive]:hidden" value="desktop" forceMount hidden={workspace !== 'desktop'}>
+        <TabsContent data-feedback="panel" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain data-[state=inactive]:hidden" value="desktop" forceMount hidden={workspace !== 'desktop'}>
           <DesktopAutomation services={services} visible={visible && workspace === 'desktop'} />
         </TabsContent>
-        <TabsContent className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain data-[state=inactive]:hidden" value="trace" forceMount hidden={workspace !== 'trace'}>
+        <TabsContent data-feedback="panel" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain data-[state=inactive]:hidden" value="trace" forceMount hidden={workspace !== 'trace'}>
           <InputTraceAutomation services={services} visible={visible && workspace === 'trace'} />
         </TabsContent>
       </Tabs>

@@ -19,6 +19,14 @@ export default defineConfig({
   plugins: [
     ...workspaceModules.plugins,
     {
+      name: 'deviceforge-middleware-cache',
+      // 测试里的临时 Vite 服务会重建依赖缓存，不能覆盖正在预览的页面所用的分块。
+      config(config) {
+        if (config.server?.middlewareMode && !config.cacheDir)
+          return { cacheDir: 'node_modules/.vite-middleware' };
+      },
+    },
+    {
       name: 'deviceforge-frame-share',
       configureServer(server) {
         const live = frameShares();
@@ -49,7 +57,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
   },
   ssr: { noExternal: ['@deviceforge/browser-debugger'] },
-  optimizeDeps: { include: ['antd', 'motion/react', 'gsap', 'fflate'] },
+  optimizeDeps: { include: ['antd', 'motion/react', 'gsap', 'fflate', '@xterm/xterm', '@xterm/addon-fit'] },
   worker: workspaceModules.worker,
   server: { watch: developmentWatch(frontendRoot) },
   define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify(process.env['VITE_API_BASE_URL'] ?? '') },

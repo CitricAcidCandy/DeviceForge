@@ -274,7 +274,7 @@ async fn mcp_success_protocol_errors_and_async_jobs_are_correlated() {
         let (_, id, bytes) = request(
             &router,
             "POST",
-            "/mcp",
+            "/mcp?mode=full",
             json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string(),
             true,
             "application/json",
@@ -294,7 +294,7 @@ async fn mcp_success_protocol_errors_and_async_jobs_are_correlated() {
         let (_, id, bytes) = request(
             &router,
             "POST",
-            "/mcp",
+            "/mcp?mode=full",
             json!({"jsonrpc":"2.0","id":2,"method":method,"params":params}).to_string(),
             true,
             "application/json",
@@ -303,7 +303,7 @@ async fn mcp_success_protocol_errors_and_async_jobs_are_correlated() {
         let result = value(&bytes);
         assert_eq!(result["error"]["data"]["log_id"], id, "{method}: {result}");
     }
-    let (_, origin, bytes) = request(&router, "POST", "/mcp", json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"plugin.test.echo","arguments":{}}}).to_string(), true, "application/json").await;
+    let (_, origin, bytes) = request(&router, "POST", "/mcp?mode=full", json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"plugin.test.echo","arguments":{}}}).to_string(), true, "application/json").await;
     let result = value(&bytes);
     assert_eq!(result["result"]["_meta"]["deviceforge/log_id"], origin);
     let job_id = result["result"]["structuredContent"]["id"]

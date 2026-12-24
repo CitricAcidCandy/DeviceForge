@@ -86,6 +86,29 @@ impl Connection {
         result
     }
 
+    // 领取命令和回传结果可同时到达。只在进入临界区前的 Busy 等待，
+    // 避免把一次锁竞争升级成断线和整条命令超时。这里不执行浏览器动作。
+    async fn receive<T>(&self, mut work: impl FnMut(&mut Control) -> Result<T>) -> Result<T> {
+        let mut busy = BusyRetry::default();
+        loop {
+            let service = self.service.realtime_unlocked();
+            let control = self.unlocked.notified();
+            let result = self.use_control(&mut work);
+            if !matches!(&result, Err(e) if e.code == ErrorCode::Busy) {
+                return result;
+            }
+            let Some(delay) = busy.delay(tokio::time::Instant::now(), None) else {
+                return result;
+            };
+            tokio::select! {
+                _ = self.stopped.cancelled() => return result,
+                _ = service => {},
+                _ = control => {},
+                _ = tokio::time::sleep(delay) => {},
+            }
+        }
+    }
+
     fn disconnect(&self) {
         self.stopped.cancel();
         if let Ok(control) = self.control.lock()
@@ -156,20 +179,27 @@ pub(super) fn connected(socket: SocketRef, service: Arc<DebuggerService>, app: A
     socket.on(
         "bridge:ready",
         move |socket: SocketRef, data: TryData<BridgeReady>, ack: AckSender| async move {
-            let result = wire::parse(data).and_then(|input| {
-                current.use_control(|control| {
-                    let lease = control.lease.as_ref().ok_or_else(no_instance)?;
-                    if input.limit > 4 || input.instance_id != lease.instance_id {
-                        return Err(wire::invalid("空槽数必须为 0 到 4 且实例必须为当前实例"));
-                    }
-                    current.service.realtime_status(lease)?;
-                    control.free = input.limit;
-                    Ok(ReadyAccepted {
-                        accepted: true,
-                        limit: input.limit,
-                    })
-                })
-            });
+            let result = match wire::parse(data) {
+                Err(error) => Err(error),
+                Ok(input) => {
+                    current
+                        .receive(|control| {
+                            let lease = control.lease.as_ref().ok_or_else(no_instance)?;
+                            if input.limit > 4 || input.instance_id != lease.instance_id {
+                                return Err(wire::invalid(
+                                    "空槽数必须为 0 到 4 且实例必须为当前实例",
+                                ));
+                            }
+                            current.service.realtime_status(lease)?;
+                            control.free = input.limit;
+                            Ok(ReadyAccepted {
+                                accepted: true,
+                                limit: input.limit,
+                            })
+                        })
+                        .await
+                }
+            };
             wire::ack(&socket, &current.outbox, ack, "bridge:ready", result).await;
             current.changed.notify_one();
         },
@@ -179,14 +209,19 @@ pub(super) fn connected(socket: SocketRef, service: Arc<DebuggerService>, app: A
     socket.on(
         "bridge:ack",
         move |socket: SocketRef, data: TryData<BridgeAck>, ack: AckSender| async move {
-            let result = wire::parse(data).and_then(|input| {
-                current.use_control(|control| {
-                    current.service.realtime_acknowledge(
-                        control.lease.as_ref().ok_or_else(no_instance)?,
-                        input,
-                    )
-                })
-            });
+            let result = match wire::parse(data) {
+                Err(error) => Err(error),
+                Ok(input) => {
+                    current
+                        .receive(|control| {
+                            current.service.realtime_acknowledge(
+                                control.lease.as_ref().ok_or_else(no_instance)?,
+                                input.clone(),
+                            )
+                        })
+                        .await
+                }
+            };
             wire::ack(&socket, &current.outbox, ack, "bridge:ack", result).await;
         },
     );
@@ -345,5 +380,38 @@ async fn wait_deadline(remaining: Duration) {
         std::future::pending::<()>().await;
     } else {
         tokio::time::sleep(remaining).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn receipt_waits_for_contention_but_does_not_retry_rejection() {
+        let connection = Connection {
+            service: Arc::new(DebuggerService::new()),
+            owner: "test".into(),
+            control: Mutex::default(),
+            changed: Notify::new(),
+            unlocked: Notify::new(),
+            stopped: CancellationToken::new(),
+            outbox: Outbox::new(std::sync::Weak::new()),
+        };
+        let mut attempts = 0;
+        let result = connection
+            .receive(|_| {
+                attempts += 1;
+                if attempts == 1 {
+                    return Err(DebuggerError {
+                        code: ErrorCode::Busy,
+                        message: String::new(),
+                    });
+                }
+                Err::<(), _>(no_instance())
+            })
+            .await;
+        assert_eq!(result.unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(attempts, 2);
     }
 }

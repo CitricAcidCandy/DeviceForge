@@ -26,7 +26,7 @@ export function Stepper({ steps, currentStep, label = '操作步骤', className 
             <span className="ui-stepper-marker" aria-hidden="true">{complete ? <Check /> : index + 1}</span>
             <span className="ui-stepper-copy">
               <span className="ui-stepper-title">{step.title}</span>
-              {step.description && <small>{step.description}</small>}
+              {step.description && step.description !== step.title && <small>{step.description}</small>}
               <span className="sr-only">{complete ? '已完成' : active ? '进行中' : '待完成'}</span>
             </span>
           </li>

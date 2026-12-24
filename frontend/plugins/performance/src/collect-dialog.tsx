@@ -1,5 +1,6 @@
+import { WorkbenchSearch } from '@deviceforge/business-kit/react';
 import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react';
-import { Activity, Check, ChevronDown, Grid2X2, Pencil, Play, RefreshCw, Search, SearchX, Smartphone } from 'lucide-react';
+import { Activity, Check, ChevronDown, Grid2X2, Pencil, Play, RefreshCw, SearchX, Smartphone } from 'lucide-react';
 import { hostUi, type DeviceSnapshot } from '@deviceforge/plugin-sdk';
 import {
   appIdentifierInput, capabilityGate, decodeAppList, decodeDeviceBusinessResult,
@@ -8,12 +9,13 @@ import {
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@deviceforge/business-kit/dialog';
-import { ActionFeedback, useAction, useSnapshot } from '@deviceforge/business-kit/react';
+import { OperationFeedback, usePerformanceAction } from './operation-feedback.tsx';
+import { useAction, useSnapshot } from '@deviceforge/business-kit/react';
 import { DeviceList, useDeviceDiscovery } from './device-list.tsx';
 import { CollectionField } from './collection-field.tsx';
 import type { PerformanceServices } from './services.ts';
 
-const { Button, Checkbox, Input, Label } = hostUi();
+const { Button, Checkbox, Label } = hostUi();
 const listLifetime = 5 * 60_000;
 
 // 弹窗按设备和提供者代次挂载。关闭时保留列表和进行中的查询，切换设备时撤销。
@@ -74,7 +76,7 @@ function TargetDialog({
   devices, services, packageId, onPackage, open, onOpenChange, onStarted, discovery,
 }: CollectDialogProps & { discovery: ReturnType<typeof useDeviceDiscovery> }) {
   const archive = !onStarted;
-  const action = useAction();
+  const action = usePerformanceAction();
   const [duration, setDuration] = useState('60');
   const [interval, setInterval] = useState('1000');
   const android = devices.selection?.providerId === 'android-device';
@@ -91,20 +93,23 @@ function TargetDialog({
   const choosing = !selected || switching;
   const { apps, refresh, pending, error, available, launchGate } = useApplications(services, devices, open && !!selected);
   const search = query.trim().toLowerCase();
-  const matches = apps.filter(({ label, identifier }) =>
-    label.toLowerCase().includes(search) || identifier.toLowerCase().includes(search));
+  const matches = useMemo(() => search ? apps.filter(({ label, identifier }) =>
+    label.toLowerCase().includes(search) || identifier.toLowerCase().includes(search)) : apps, [apps, search]);
+  const [limit, setLimit] = useState(60);
   const target = draft.trim();
   const chosen = apps.find((app) => app.identifier === target);
   const busy = action.pending;
-  const ready = selected && target.length > 0 && (archive || (
-    (!launchApp || !!launchGate.capability) &&
-    Number.isInteger(Number(interval)) && Number(interval) >= 50 && Number(interval) <= 60000 &&
-    Number.isInteger(Number(duration)) && Number(duration) >= 1 && Number(duration) <= 3600
-  ));
+  const rangeError = !Number.isInteger(Number(duration)) || Number(duration) < 1 || Number(duration) > 3600
+    ? '时长请填 1–3600 秒的整数'
+    : !Number.isInteger(Number(interval)) || Number(interval) < 50 || Number(interval) > 60000
+      ? '间隔请填 50–60000 毫秒的整数' : null;
+  const ready = selected && target.length > 0 &&
+    (archive || ((!launchApp || !!launchGate.capability) && !rangeError));
   function changeOpen(next: boolean) {
     if (!next) {
       setQuery('');
       setSwitching(false);
+      setLimit(60);
       if (archive) setDraft(packageId);
     }
     onOpenChange(next);
@@ -117,7 +122,7 @@ function TargetDialog({
       onOpenChange(false);
       return;
     }
-    void action.run(async (signal) => {
+    void action.start(launchApp ? '正在检查设备' : '正在创建会话', async (signal) => {
       const selectedDevice = devices.selected;
       if (!selectedDevice || !reference) throw new Error('尚未选择设备');
       const device = { provider_id: reference.providerId, generation: reference.generation, local_id: reference.localId };
@@ -127,6 +132,7 @@ function TargetDialog({
         const { data } = await services.performance.capabilities(signal, device);
         if (signal.aborted) return null;
         if (data.sourceLabel !== 'plugin.' + device.provider_id) throw new Error('采集来源与设备不符，请刷新设备');
+        action.setStep('正在启动应用');
         await executeDeviceTask(
           services,
           'app.start',
@@ -136,6 +142,7 @@ function TargetDialog({
         );
         if (signal.aborted) return null;
       }
+      action.setStep('正在创建会话');
       const result = await services.performance.start(
         {
           target: {
@@ -160,11 +167,11 @@ function TargetDialog({
     : search ? '没有匹配的应用' : '未找到应用，可手动填写' + identifierLabel;
 
   return (
-    <Dialog open={open} onOpenChange={changeOpen}>
+    <Dialog open={open} onOpenChange={(next) => { if (!busy) changeOpen(next); }}>
       <DialogContent className={`flex min-w-0 flex-col gap-0 overflow-y-auto rounded-2xl border-0 bg-card p-0 ${choosing ? 'sm:max-w-[440px]' : 'sm:max-w-[min(744px,calc(100%-2rem))]'}`}>
         <DialogHeader className="flex-row flex-wrap items-center gap-3 px-4 py-4 pr-14 @min-[480px]:pl-6 @min-[480px]:pr-16">
           <DialogTitle className="mr-auto flex items-center gap-3 text-lg font-semibold @min-[480px]:text-xl">
-            <span className="grid size-8 place-items-center rounded-[9px] bg-studio-black text-studio-lime">
+            <span className="grid size-8 place-items-center rounded-[9px] bg-studio-black text-studio-selected">
               <Activity className="size-5" aria-hidden />
             </span>
             {archive ? '录制目标' : '性能采集'}
@@ -179,29 +186,27 @@ function TargetDialog({
           </Button>}
         </DialogHeader>
         {choosing ? <DeviceList discovery={discovery} devices={devices} services={services} archive={archive} onChosen={() => setSwitching(false)} /> : <>
-        <div className="mx-4 flex shrink-0 items-center gap-2 rounded-[10px] bg-studio-action-soft/75 pr-1 pl-3 text-muted-foreground focus-within:ring-2 focus-within:ring-ring/40 @min-[480px]:mx-6">
-          <Search className="size-4 shrink-0" aria-hidden />
-          <Input type="search" aria-label="搜索应用" placeholder={'搜索名称或' + identifierLabel}
-            className="min-w-0 flex-1 border-0 bg-transparent px-0.5 text-foreground shadow-none focus-visible:ring-0"
-            value={query} onChange={(event) => setQuery(event.target.value)} />
+        <div className="mx-4 flex min-w-0 shrink-0 items-center gap-2 text-muted-foreground @min-[480px]:mx-6">
+          <WorkbenchSearch className="flex-1" aria-label="搜索应用" placeholder={'搜索名称或' + identifierLabel}
+            value={query} disabled={busy} onChange={(event) => { setQuery(event.target.value); setLimit(60); }} />
           {apps.length > 0 && <span className="shrink-0 text-xs tabular-nums @max-[420px]:sr-only">
             {search ? `${matches.length} / ` : ''}{apps.length} 个应用
           </span>}
           <Button variant="ghost" size="icon" className="shrink-0 rounded-lg hover:text-foreground" onClick={refresh}
             aria-label="刷新应用列表" title="刷新应用列表" disabled={!selected || !available || pending || busy}>
-            <RefreshCw className={`size-4 ${pending ? 'animate-spin' : ''}`} aria-hidden />
+            <RefreshCw className={`size-4 ${pending ? 'motion-safe:animate-spin' : ''}`} aria-hidden />
           </Button>
         </div>
         <section aria-label="设备应用" aria-busy={pending}
           className="mx-2 my-3 grid h-[clamp(176px,40dvh,280px)] min-h-[104px] grid-cols-3 content-start gap-1.5 overflow-y-auto overscroll-contain px-1 py-1 [scrollbar-width:thin] @min-[390px]:grid-cols-4 @min-[480px]:mx-3 @min-[480px]:px-3 @min-[505px]:grid-cols-5 @min-[620px]:grid-cols-6">
-          {matches.length ? matches.map(({ identifier, label, icon }) => (
-            <button key={identifier} type="button" title={label === identifier ? identifier : `${label} · ${identifier}`}
+          {matches.length ? matches.slice(0, limit).map(({ identifier, label, icon }) => (
+            <button data-feedback="card" key={identifier} type="button" title={label === identifier ? identifier : `${label} · ${identifier}`}
               disabled={busy} aria-pressed={target === identifier} onClick={() => setDraft(identifier)}
               className="relative flex h-[86px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl px-1.5 text-center outline-none transition-colors hover:bg-studio-action-soft focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:bg-studio-lime/30 aria-pressed:font-medium">
               <span className="relative grid size-[42px] shrink-0 place-items-center">
                 {icon ? <img src={icon} alt="" loading="lazy" className="size-full rounded-[11px] object-contain" />
                   : <span className="grid size-full place-items-center rounded-xl bg-studio-action-soft text-muted-foreground"><Grid2X2 className="size-5" aria-hidden /></span>}
-                {target === identifier && <span className="absolute -right-2 -bottom-1 grid size-[18px] place-items-center rounded-full bg-studio-black text-studio-lime ring-2 ring-card">
+                {target === identifier && <span className="motion-safe:animate-in motion-safe:zoom-in-75 absolute -right-2 -bottom-1 grid size-[18px] place-items-center rounded-full bg-studio-black text-studio-selected ring-2 ring-card">
                   <Check className="size-3" strokeWidth={3} aria-hidden />
                 </span>}
               </span>
@@ -210,12 +215,14 @@ function TargetDialog({
             </button>
           )) : <div role="status" className="col-span-full flex h-[clamp(160px,36dvh,256px)] flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
             <span className="grid size-12 place-items-center rounded-2xl bg-studio-action-soft text-foreground">
-              {pending ? <RefreshCw className="size-5 animate-spin" aria-hidden /> : search ? <SearchX aria-hidden /> : <Grid2X2 aria-hidden />}
+              {pending ? <RefreshCw className="size-5 motion-safe:animate-spin" aria-hidden /> : search ? <SearchX aria-hidden /> : <Grid2X2 aria-hidden />}
             </span>
             {empty}
             {!pending && available && (error ? <Button size="sm" variant="outline" onClick={refresh}>重试</Button>
               : search ? <Button size="sm" variant="outline" onClick={() => setQuery('')}>清除搜索</Button> : null)}
           </div>}
+          {matches.length > limit && <Button variant="ghost" size="sm" className="col-span-full" disabled={busy}
+            onClick={() => setLimit((count) => count + 60)}>显示更多应用（剩余 {matches.length - limit}）</Button>}
         </section>
         <div className="mx-4 flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t py-3 @min-[480px]:mx-6">
           <div className="flex min-w-0 flex-[1_1_200px] items-center gap-2.5">
@@ -240,7 +247,8 @@ function TargetDialog({
             <p className="w-full text-xs text-warning">当前无法启动应用。若应用已运行，请取消勾选。</p>
           )}
           {!!error && apps.length > 0 && <p role="status" className="w-full text-xs text-warning">刷新失败，显示上次读取的应用</p>}
-          {(busy || !!action.error) && <div className="w-full"><ActionFeedback {...action} /></div>}
+          {!archive && rangeError && <p role="alert" className="w-full text-xs text-destructive">{rangeError}</p>}
+          {(busy || !!action.error || !!action.message) && <div className="w-full"><OperationFeedback action={action} /></div>}
         </div>
         <DialogFooter className="shrink-0 flex-row flex-wrap items-center justify-end gap-3 bg-studio-action-soft/55 px-4 py-3 @min-[480px]:px-6 @min-[600px]:py-4">
           {!archive && <div className="mr-auto flex w-full flex-wrap items-center gap-x-4 gap-y-2 @min-[560px]:w-auto">
@@ -249,9 +257,9 @@ function TargetDialog({
               title="最短间隔 50 毫秒，实际间隔包含设备读取耗时。" />
           </div>}
           <DialogClose asChild><Button variant="ghost" disabled={busy}>取消</Button></DialogClose>
-          <Button className="h-10 min-w-32 rounded-lg bg-studio-black px-5 text-white hover:bg-studio-black/90" disabled={!ready || busy} onClick={submit}>
-            {archive ? <Check className="size-4 text-studio-lime" aria-hidden /> : <Play className="size-4 text-studio-lime" aria-hidden />}
-            {archive ? '确认选择' : '开始采集'}
+          <Button className="h-10 min-w-32 rounded-lg bg-studio-black px-5 text-white hover:bg-studio-black/90" aria-busy={busy} disabled={!ready || busy} onClick={submit}>
+            {archive ? <Check className="size-4 text-studio-selected" aria-hidden /> : <Play className="size-4 text-studio-selected" aria-hidden />}
+            {busy ? '启动中…' : archive ? '确认选择' : '开始采集'}
           </Button>
         </DialogFooter>
         </>}

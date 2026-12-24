@@ -1,5 +1,6 @@
 // 真实 npx 普通业务补充验收：仅使用本轮部署配置、合成 HTTP 源与预构建 AI 夹具。
 import { createHash, randomUUID } from 'node:crypto';
+import { fullMcpUrl } from './mcp-endpoint.mjs';
 import { createServer } from 'node:http';
 import { lstat, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -723,13 +724,13 @@ export async function verifyOrdinaryNpx({ base, mcp, headers, ordinary }) {
           url.hostname === '127.0.0.1' &&
           !url.username &&
           !url.password &&
-          !url.search &&
           !url.hash,
         '普通业务仅调用本轮本地宿主',
       );
     }
     ensure(
-      httpUrl.pathname === '/' && mcpUrl.pathname === '/mcp' && httpUrl.origin !== mcpUrl.origin,
+      httpUrl.pathname === '/' && !httpUrl.search &&
+        mcpUrl.pathname === '/mcp' && httpUrl.origin !== mcpUrl.origin,
       '必须使用 HTTP v2 与独立 MCP 监听器',
     );
     state.busy = true;
@@ -741,7 +742,7 @@ export async function verifyOrdinaryNpx({ base, mcp, headers, ordinary }) {
     const ownerId = `npx-${randomUUID().replaceAll('-', '')}`;
     const threadId = randomUUID();
     evidence.namespace = { owner_id: ownerId, thread_id: threadId };
-    const client = businessClient({ base: httpUrl.origin, mcp: mcpUrl.href, headers, evidence });
+    const client = businessClient({ base: httpUrl.origin, mcp: fullMcpUrl(mcpUrl), headers, evidence });
     const localInput = { scope: 'user', owner_id: ownerId, section: 'theme' };
     const theme = { mode: 'synthetic' };
     await check('配置 set/get 实际成功', async () => {

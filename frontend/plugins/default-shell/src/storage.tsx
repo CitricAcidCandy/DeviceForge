@@ -29,7 +29,7 @@ function readStatus(value: unknown): StorageState | null {
 export function StorageStatus({ context, warningsOnly = false }: { readonly context: HostContext; readonly warningsOnly?: boolean }) {
   const [status, setStatus] = useState<StorageState | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'retryRead' | 'saveCurrent' | null>(null);
   const [confirmation, setConfirmation] = useState<'retryRead' | 'saveCurrent' | null>(null);
   const lifetime = useRef<AbortController | null>(null);
   const service = { id: 'host.workspace.storage', version: '1' };
@@ -47,13 +47,16 @@ export function StorageStatus({ context, warningsOnly = false }: { readonly cont
     const controller = lifetime.current;
     if (!controller || busy || !context.services) return;
     const signal = AbortSignal.any([controller.signal, context.signal]);
-    setBusy(true); setError(null); setConfirmation(null);
+    setBusy(value); setError(null); setConfirmation(null);
     try {
       const result = await context.services.call(service, { action: value }, signal);
       const next = readStatus(result.data);
-      if (!signal.aborted && next) setStatus(next);
+      if (!signal.aborted) {
+        if (next) setStatus(next);
+        else setError('无法确认布局是否已更新，请稍后检查。');
+      }
     } catch (failure) { if (!signal.aborted) setError(failure instanceof Error ? failure.message : '布局存储操作失败'); }
-    finally { if (!signal.aborted) setBusy(false); }
+    finally { if (!signal.aborted) setBusy(null); }
   }
   const healthy = status?.enabled && status.state === 'ready';
   if (warningsOnly && !error && (!status?.enabled || healthy)) return null;
@@ -61,24 +64,24 @@ export function StorageStatus({ context, warningsOnly = false }: { readonly cont
     : status?.enabled ? '布局保存受阻' : '布局保存状态未提供';
   return <details className="relative min-w-0">
     <summary className={`cursor-pointer truncate ${status?.enabled && !healthy ? 'text-warning' : 'text-body'}`}>{label}</summary>
-    <div className="fixed right-4 bottom-10 z-[300] max-h-[calc(100dvh-4rem)] w-80 max-w-[calc(100vw-2rem)] overflow-auto rounded-xl border border-hairline bg-card p-4 text-xs leading-6 shadow-xl">
-      <p className="font-semibold text-ink">{label}</p>
+    <div data-feedback="popup" className="fixed right-4 bottom-10 z-[300] max-h-[calc(100dvh-4rem)] w-80 max-w-[calc(100vw-2rem)] overflow-auto rounded-xl border border-hairline bg-card p-4 text-xs leading-6 shadow-xl">
+      <p role="status" className="font-semibold text-ink">{busy === 'retryRead' ? '正在恢复布局…' : busy ? '正在保存布局…' : label}</p>
       <p className="mt-2 text-body">{status?.lastError?.message ?? error ?? (healthy
-        ? '布局变化由平台保存。页面与插件会话仍各自管理业务数据和草稿。'
-        : '当前工作区仍可使用。此处只报告平台实际返回的保存状态。')}</p>
-      {(error || status?.lastError) && <p className="mt-2 text-warning">重新读取会以保存的内容替换当前布局；保存当前布局会覆盖已存储的布局。两者都不会重放业务操作。</p>}
+        ? '这里只保存窗口布局。请在各页面单独保存草稿。'
+        : '你可以继续使用工作区。关闭前请先保存草稿。')}</p>
+      {(error || status?.lastError) && <p className="mt-2 text-warning">重新读取会恢复上次保存的布局。保存当前布局会覆盖旧布局。</p>}
       {confirmation && <div className="mt-3 rounded-lg border border-warning/25 bg-warning/10 p-3" role="alert">
-        <p>{confirmation === 'retryRead' ? '确认重新读取并替换当前布局？打开的视图可能重建，请先保存需要保留的草稿。'
-          : '确认用当前布局覆盖已保存的内容？原存储内容不会保留为备份。'}</p>
+        <p>{confirmation === 'retryRead' ? '用已保存的布局替换当前布局？页面可能重新加载，请先保存草稿。'
+          : '要覆盖已保存的布局吗？旧布局不会保留备份。'}</p>
         <div className="mt-2 flex gap-2">
-          <button type="button" disabled={busy} className="rounded-lg border border-hairline bg-card px-3 py-1.5 focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setConfirmation(null)}>取消</button>
-          <button type="button" disabled={busy} className="rounded-lg bg-studio-action-soft px-3 py-1.5 text-studio-action-ink focus-visible:ring-2 focus-visible:ring-ring"
+          <button type="button" data-feedback="press" disabled={!!busy} className="rounded-lg border border-hairline bg-card px-3 py-1.5 focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setConfirmation(null)}>取消</button>
+          <button type="button" data-feedback="press" disabled={!!busy} className="rounded-lg bg-studio-action-soft px-3 py-1.5 text-studio-action-ink focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => { void action(confirmation); }}>{confirmation === 'retryRead' ? '确认重新读取' : '确认保存当前布局'}</button>
         </div>
       </div>}
       {status?.enabled && !healthy && !confirmation && <div className="mt-3 flex gap-2">
-        <button type="button" disabled={busy} className="rounded-lg border border-hairline px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40" onClick={() => setConfirmation('retryRead')}>重新读取</button>
-        <button type="button" disabled={busy} className="rounded-lg bg-studio-action-soft px-3 py-2 text-studio-action-ink focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40" onClick={() => setConfirmation('saveCurrent')}>保存当前布局</button>
+        <button type="button" data-feedback="press" disabled={!!busy} className="rounded-lg border border-hairline px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40" onClick={() => setConfirmation('retryRead')}>重新读取</button>
+        <button type="button" data-feedback="press" disabled={!!busy} className="rounded-lg bg-studio-action-soft px-3 py-2 text-studio-action-ink focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40" onClick={() => setConfirmation('saveCurrent')}>保存当前布局</button>
       </div>}
     </div>
   </details>;

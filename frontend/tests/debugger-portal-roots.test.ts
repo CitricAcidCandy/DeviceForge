@@ -48,7 +48,7 @@ function portal(document: Document, title: string) {
   document.body.append(element);
   return { element, button };
 }
-async function fixture() {
+async function fixture(withShell = false) {
   const dom = new JSDOM('<main></main><aside></aside>');
   const document = dom.window.document;
   const main = document.querySelector('main'), aside = document.querySelector('aside');
@@ -77,7 +77,7 @@ async function fixture() {
     root.append(button);
     return () => {};
   };
-  for (const id of ['provider', 'foreign']) {
+  for (const id of withShell ? ['provider', 'foreign', 'deviceforge_shell'] : ['provider', 'foreign']) {
     manager.register({ id, trusted: true, plugin: {
       id, apiVersion: 2, version: '1',
       panels: [{ id: `${id}.panel`, title: '来源面板', mount }],
@@ -98,7 +98,7 @@ async function fixture() {
   const inspect = async () => record(await execute('inspect'));
   const roots = async () => records((await inspect()).roots);
   return {
-    dom, document, main, aside, panel, extension, target, manager, extensions,
+    dom, document, main, aside, panel, extension, target, manager, extensions, debuggerLocal, lifetime,
     foreignGeneration: String(other.generation), execute, inspect, roots,
     async close() {
       debuggerLocal.dispose();
@@ -109,6 +109,115 @@ async function fixture() {
     },
   };
 }
+
+test('current 只路由可见挂载，工作台不读其他插件；选择后合并来源和有效 Portal', async () => {
+  const f = await fixture(true);
+  const ownership = createPortalOwnership(f.panel);
+  try {
+    const loaded = await f.manager.load('deviceforge_shell');
+    const shell = { plugin_id: 'deviceforge_shell', generation: String(loaded.generation) };
+    await f.manager.mount(shell.plugin_id, 'deviceforge_shell.panel');
+    const host = f.aside.querySelector<HTMLElement>('[data-deviceforge-panel="deviceforge_shell.panel"]');
+    assert.ok(host);
+    const show = (element: Element, x = 10) => {
+      element.getBoundingClientRect = () => new f.dom.window.DOMRect(x, 10, 80, 40);
+    };
+    show(host); show(f.panel); show(f.extension, 5000);
+    host.append(f.panel);
+    const dialog = portal(f.document, '提供者确认');
+    ownership.register(dialog.element);
+    show(dialog.element);
+    dialog.button.focus();
+    await f.manager.mount('foreign', 'foreign.panel');
+    const foreign = f.aside.querySelector<HTMLElement>('[data-deviceforge-panel="foreign.panel"]');
+    assert.ok(foreign);
+    foreign.textContent = '不可读取的其他插件';
+    show(foreign);
+    foreign.style.display = 'none';
+    f.panel.append(foreign);
+    f.panel.insertAdjacentHTML('beforeend', '<input type="password" value="私密值"><button>插件内部动作</button>');
+    f.debuggerLocal.select([shell]);
+    const scan = async () => record(await f.debuggerLocal.execute('ui_tree', shell, { view: 'current' }, f.lifetime.signal));
+    const workbench = await scan();
+    assert.doesNotMatch(JSON.stringify(workbench), /提供者确认|插件内部动作|私密值|不可读取/);
+    const candidates = records(workbench.candidates);
+    assert.equal(candidates.length, 1);
+    assert.equal(candidates[0]?.plugin_id, 'provider');
+    const root_id = string(candidates[0]?.root_id);
+    await assert.rejects(f.execute('ui_tree', { view: 'current', root_id }), code('target_not_selected'));
+    f.debuggerLocal.select([f.target]);
+    const read = async () => record(await f.execute('ui_tree', { view: 'current', root_id }));
+    const active = await read();
+    assert.equal(active.root_id, root_id);
+    assert.match(JSON.stringify(active), /提供者确认/);
+    assert.match(JSON.stringify(active), /插件内部动作/);
+    assert.doesNotMatch(JSON.stringify(active), /不可读取|私密值|ui-\d+:/);
+    assert.deepEqual(await read(), active);
+    ownership.dispose();
+    f.panel.hidden = true;
+    assert.equal((await read()).status, 'not_instantiated');
+    f.debuggerLocal.select([shell]);
+    assert.deepEqual((await scan()).candidates, []);
+  } finally { ownership.dispose(); await f.close(); }
+});
+
+test('五个可见 workspace 挂载按主区而非面积选择；保留空态，焦点和弹窗可覆盖主区', async () => {
+  const f = await fixture(true);
+  const ownership = createPortalOwnership(f.panel);
+  try {
+    const loaded = await f.manager.load('deviceforge_shell');
+    const shell = { plugin_id: 'deviceforge_shell', generation: String(loaded.generation) };
+    await f.manager.mount(shell.plugin_id, 'deviceforge_shell.panel');
+    await f.manager.mount('foreign', 'foreign.panel');
+    const host = f.aside.querySelector<HTMLElement>('[data-deviceforge-panel="deviceforge_shell.panel"]');
+    const foreign = f.aside.querySelector<HTMLElement>('[data-deviceforge-panel="foreign.panel"]');
+    assert.ok(host && foreign);
+    const show = (element: Element, size: number) => {
+      element.getBoundingClientRect = () => new f.dom.window.DOMRect(0, 0, size, size);
+    };
+    show(host, 700);
+    const mounts = [f.extension, f.panel, foreign, f.panel.cloneNode(false), f.panel.cloneNode(false)];
+    for (const [i, element] of mounts.entries()) {
+      assert.ok(element instanceof f.dom.window.HTMLElement);
+      if (!element.isConnected) f.aside.append(element);
+      element.dataset.deviceforgeWorkspaceInstance = `work.${i}`;
+      show(element, i ? 500 : 100);
+    }
+    f.extension.innerHTML = '<h2>选择设备</h2><p role="status">还没有发现设备</p><p>等待选择设备</p><p hidden>不可见</p><p contenteditable>私密编辑</p>';
+    const scan = async () => {
+      f.debuggerLocal.select([shell]);
+      const result = record(await f.debuggerLocal.execute('ui_tree', shell, { view: 'current' }, f.lifetime.signal));
+      const candidates = records(result.candidates);
+      assert.equal(candidates.length, 5);
+      const rank = Math.max(...candidates.map(item => Number(item.rank)));
+      const best = candidates.filter(item => item.rank === rank);
+      assert.equal(best.length, 1);
+      return string(best[0]?.root_id);
+    };
+    const id = async (element: Element) => {
+      f.debuggerLocal.select([f.target]);
+      return string(records((await f.inspect()).roots).find(root => root.contribution_id ===
+        (element.getAttribute('data-deviceforge-extension') ?? element.getAttribute('data-deviceforge-panel')))?.root_id);
+    };
+    const page = await id(f.extension), side = await id(f.panel);
+    assert.equal(await scan(), page);
+    f.debuggerLocal.select([f.target]);
+    const current = record(await f.execute('ui_tree', { view: 'current', root_id: page }));
+    const nodes = records(record(current.tree).nodes);
+    assert.ok(nodes.some(node => node.role === 'status' && node.name === '还没有发现设备'));
+    assert.ok(nodes.some(node => node.role === 'paragraph' && node.name === '等待选择设备'));
+    assert.ok(!nodes.some(node => node.visible !== 'no' && node.name === '不可见'));
+    assert.doesNotMatch(JSON.stringify(nodes), /私密编辑/);
+    f.panel.querySelector('button')?.focus();
+    assert.equal(await scan(), side);
+    f.extension.setAttribute('tabindex', '0');
+    f.extension.focus();
+    const dialog = portal(f.document, '弹窗');
+    ownership.register(dialog.element);
+    show(dialog.element, 80);
+    assert.equal(await scan(), side);
+  } finally { ownership.dispose(); await f.close(); }
+});
 
 test('既有面板、扩展与无Portal标记的显式外部surface继续可观测', async () => {
   const f = await fixture();

@@ -3,13 +3,14 @@ import { sameDevice, type ScreenVideoFrame } from '@deviceforge/devices/model';
 import { isRecord } from '@deviceforge/business-kit/api';
 import { harmonyTarget } from './control.ts';
 import { videoSink } from './video.ts';
+import { createKeyboard } from './keyboard.ts';
 import { hasMirrorStatus, mirrorStatus } from './status.ts';
 import type { HarmonyDebug } from './debug.ts';
 
 import type { Gesture } from './gesture.ts';
 
 export type TouchSender = (action: Gesture, signal: AbortSignal) => Promise<null>;
-export type TouchChannel = { send?: TouchSender };
+export type TouchChannel = { send?: TouchSender; keyboard?: ReturnType<typeof createKeyboard> };
 
 // 与桥接端约定 5 个大端 u16。手势为独立消息，不跨请求持有按下状态。
 export function touchBytes(action: Gesture) {
@@ -77,10 +78,12 @@ async function stream(context: HostContext, reference: DeviceRef, draw: (frame: 
   active.throwIfAborted();
   if (!current()) throw new Error('投屏设备已变化');
   let touch = false;
+  let keyboardSupported = false;
   // 旧服务端没有只读检查，沿用原来的直接打开协议。
   if (hasMirrorStatus(devices.snapshot(), reference)) {
-    const status = await mirrorStatus(context, reference, active, debug, () => {
+    const status = await mirrorStatus(context, reference, active, debug, keyboard => {
       touch = !!channel && !!harmonyTarget(devices.snapshot())?.input;
+      keyboardSupported = touch && keyboard;
     });
     active.throwIfAborted();
     if (!current()) throw new Error('投屏设备已变化');
@@ -113,22 +116,24 @@ async function stream(context: HostContext, reference: DeviceRef, draw: (frame: 
       throw new Error('投屏进程未确认退出');
   });
   let sender: TouchSender | undefined;
+  let keyboard: ReturnType<typeof createKeyboard> | undefined;
   try {
     const accepted = await opening;
     if (touch && channel) {
-      sender = async (gesture, signal) => {
+      const send = async (bytes: number[], signal: AbortSignal) => {
         const target = harmonyTarget(devices.snapshot());
         const sending = AbortSignal.any([signal, active, AbortSignal.timeout(1500)]);
         sending.throwIfAborted();
         if (channel.send !== sender || !target?.input || !sameDevice(target.reference, reference)) throw new Error('投屏设备或触控权限已变化');
         // 送达状态未知时绝不重发，避免同一次点击执行两遍。
         const { data } = await transport.request({ path: sessions + '/' + accepted.id + '/input', method: 'POST',
-          body: { bytes: touchBytes(gesture) } }, sending);
+          body: { bytes } }, sending);
         sending.throwIfAborted();
-        if (!isRecord(data) || data.id !== accepted.id || data.accepted !== true) throw new Error('投屏未确认接收手势，请核对画面');
-        return null;
+        if (!isRecord(data) || data.id !== accepted.id || data.accepted !== true) throw new Error('投屏未确认接收输入，请核对画面');
       };
+      sender = async (gesture, signal) => { await send(touchBytes(gesture), signal); return null; };
       channel.send = sender;
+      if (keyboardSupported) channel.keyboard = keyboard = createKeyboard(bytes => send(bytes, active), active);
     }
     let after = 0;
     while (true) {
@@ -138,10 +143,12 @@ async function stream(context: HostContext, reference: DeviceRef, draw: (frame: 
       if (!isRecord(data) || !Array.isArray(data.chunks) || data.chunks.length > 64) throw new Error('投屏响应异常');
       const info = session(data.session, accepted);
       for (const chunk of data.chunks) {
-        if (!isRecord(chunk) || chunk.sequence !== after + 1 || chunk.stream !== 'stdout' || !Array.isArray(chunk.bytes) ||
+        if (!isRecord(chunk) || chunk.sequence !== after + 1 || !Array.isArray(chunk.bytes) ||
             !chunk.bytes.length || chunk.bytes.length > 8192 || chunk.bytes.some(x => typeof x !== 'number' || !Number.isInteger(x) || x < 0 || x > 255))
           throw new Error('投屏数据不连续，请重新投屏');
-        sink.push(Uint8Array.from(chunk.bytes));
+        if (chunk.stream === 'stderr' && keyboard) keyboard.receipt(chunk.bytes.map(Number));
+        else if (chunk.stream === 'stdout') sink.push(Uint8Array.from(chunk.bytes));
+        else throw new Error('投屏输出通道异常');
         after++;
       }
       if (data.next_sequence !== after) throw new Error('投屏数据游标异常');
@@ -154,7 +161,9 @@ async function stream(context: HostContext, reference: DeviceRef, draw: (frame: 
   } catch (error) {
     if (!stop.aborted && !context.signal.aborted) throw cancel.signal.reason ?? error;
   } finally {
+    cancel.abort();
     if (channel && channel.send === sender) delete channel.send;
+    if (channel && channel.keyboard === keyboard) delete channel.keyboard;
     clearTimeout(startup);
     sink.close();
     await unsubscribe();

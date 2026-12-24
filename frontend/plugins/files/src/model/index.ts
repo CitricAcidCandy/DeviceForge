@@ -21,7 +21,7 @@ export function createFileBrowser(
     new ApiError(
       'protocol',
       `artifact_${kind}_unavailable`,
-      `当前产物网关未提供${kind === 'upload' ? '上传' : '下载'}能力`,
+      `暂时无法${kind === 'upload' ? '上传' : '下载'}文件。`,
     );
   return {
     select(id: string, signal: AbortSignal) {
@@ -49,7 +49,7 @@ export function createFileBrowser(
       const normalized = normalizeEntryQuery(query);
       const context = state.beginPage(signal);
       if (!context.artifactId)
-        throw new ApiError('protocol', 'artifact_not_selected', '请先选择并读取产物元数据');
+        throw new ApiError('protocol', 'artifact_not_selected', '请先打开文件。');
       const artifactId = context.artifactId;
       return (async () => {
         try {

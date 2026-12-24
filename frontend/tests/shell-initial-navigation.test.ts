@@ -166,11 +166,11 @@ for (const hash of ['', '#/']) {
       assert.equal(f.button('ai').getAttribute('aria-current'), null);
       assert.match(f.target.querySelector('main')?.textContent ?? '', /当前页面暂不可用/);
       assert.deepEqual(f.mounts, { ai: 0, devices: 0, other: 0 }, '设备尚未登记时不能提前挂载AI');
-      assert.equal(f.target.querySelector('input'), null);
+      assert.equal(f.target.querySelector('input[data-page-draft]'), null);
       await act(async () => { f.register('devices'); });
       assert.equal(f.button('devices').getAttribute('aria-current'), 'page');
       assert.deepEqual(f.mounts, { ai: 0, devices: 1, other: 0 });
-      assert.equal(f.target.querySelectorAll('input').length, 1);
+      assert.equal(f.target.querySelectorAll('input[data-page-draft]').length, 1);
       f.input('devices').value = '首页设备草稿';
       await act(async () => { f.register('other'); });
       assert.equal(f.button('devices').getAttribute('aria-current'), 'page');
@@ -198,7 +198,7 @@ for (const hash of ['', '#/']) {
       await act(async () => { void remove(); });
       assert.equal(scope().reason, 'missing');
       assert.equal(f.browser.window.location.hash, '#/devices');
-      assert.match(f.target.querySelector('main')?.textContent ?? '', /页面提供者当前不可用/);
+      assert.match(f.target.querySelector('main')?.textContent ?? '', /此页面的插件暂不可用/);
       f.assertNoBusiness();
     } finally { await f.dispose(); }
   });
@@ -267,7 +267,7 @@ test('设备晚到前用户主动切到AI后，目录更新不抢回首页或重
     assert.equal(f.button('ai').getAttribute('aria-current'), 'page');
     assert.equal(f.input('ai'), draft);
     assert.equal(draft.value, '用户主动选择后的AI草稿');
-    assert.equal(f.target.querySelectorAll('input').length, 1);
+    assert.equal(f.target.querySelectorAll('input[data-page-draft]').length, 1);
     assert.deepEqual(f.mounts, { ai: 1, devices: 0, other: 0 });
     assert.deepEqual(f.releases, { ai: 0, devices: 0, other: 0 });
     f.assertNoBusiness();
@@ -288,7 +288,7 @@ test('设备未登记或撤销时保留目标与不可用提示，不静默打�
     assert.deepEqual(f.mounts, { ai: 0, devices: 1, other: 0 });
     await act(async () => { await withdraw(); });
     assert.equal(f.target.querySelector('nav[aria-label="工作区导航"] [aria-current="page"]'), null);
-    assert.match(f.target.querySelector('main')?.textContent ?? '', /页面提供者当前不可用/);
+    assert.match(f.target.querySelector('main')?.textContent ?? '', /此页面的插件暂不可用/);
     assert.deepEqual(f.mounts, { ai: 0, devices: 1, other: 0 });
     f.assertNoBusiness();
   } finally { await f.dispose(); }

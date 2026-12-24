@@ -2,18 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 
 export type SceneVariables = CSSProperties & Record<`--market-${string}`, string | number>;
 
-export function useSceneMotion() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    if (!preference) return;
-    const update = () => setReduced(preference.matches);
-    update();
-    preference.addEventListener('change', update);
-    return () => preference.removeEventListener('change', update);
-  }, []);
-  return reduced;
-}
+export { useReducedMotion as useSceneMotion } from '../studio/react-bits/animated-content.tsx';
 
 export function useSceneInput(count: number) {
   const [position, setPosition] = useState(0);

@@ -44,7 +44,7 @@ interface TerminalProfile {
   readonly detail: string;
 }
 
-/** 从插件配置里读终端档案：profiles 是「名字 → 启动程序」映射，不是会话定义。 */
+/** 从插件配置里读终端配置：profiles 是「名字 → 启动程序」映射，不是会话定义。 */
 function readProfiles(values: unknown): TerminalProfile[] {
   if (!isRecord(values) || !isRecord(values.profiles)) return [];
   return Object.entries(values.profiles).map(([name, raw]) => {
@@ -109,28 +109,30 @@ export function TerminalPage({ services, instance }: { services: TerminalService
   const loadProfiles = (signal: AbortSignal) =>
     services.readProfiles(signal)
       .then((view) => {
+        if (signal.aborted) return [];
         const next = readProfiles(view.values);
         setProfiles(next);
-        setProfilesError(next.length ? null : '终端配置里还没有档案');
+        setProfilesError(next.length ? null : '尚未添加终端配置');
         setProfile((current) =>
           next.some((item) => item.name === current) ? current : (next[0]?.name ?? null),
         );
         return next;
       })
       .catch((error: unknown) => {
+        if (signal.aborted) return [];
         setProfiles([]);
         setProfilesError(error instanceof Error ? error.message : '读取终端配置失败');
-        return [];
+        throw error;
       });
 
   useEffect(() => {
     void action.run(
       async (signal) => {
-        // 目录与档案一起读：只有插件在册，档案才有意义。
+        // 目录与配置一起读：只有插件在册，配置才有意义。
         await terminal.refreshDefinitions(signal);
         return loadProfiles(signal);
       },
-      { quiet: true },
+      { pending: '正在读取终端配置…' },
     );
     // 只在进入页面时读一次；后续由「刷新目录」显式重读。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -166,7 +168,7 @@ export function TerminalPage({ services, instance }: { services: TerminalService
           signal,
         );
       },
-      { success: null },
+      { key: 'open', pending: '正在打开终端…' },
     );
   };
 
@@ -185,7 +187,7 @@ export function TerminalPage({ services, instance }: { services: TerminalService
               className={`size-1.5 rounded-full ${dotTone(session?.status)}`}
               aria-hidden="true"
             />
-            {session ? (stateText[session.status] ?? session.status) : '未打开'}
+            {session ? (stateText[session.status] ?? session.status) : '未开始'}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-x-2 @min-[600px]/terminal:gap-x-7 [&_button]:h-10 [&_button]:bg-transparent [&_button]:text-[15px] [&_button]:shadow-none [&_button:hover]:bg-studio-action-soft">
@@ -195,10 +197,10 @@ export function TerminalPage({ services, instance }: { services: TerminalService
               variant="ghost"
               className="rounded-r-none px-2 text-studio-black"
               disabled={!terminalAvailable || !profile || live || action.pending}
-              title={live ? '先关闭当前会话' : '用当前档案开新会话'}
+              title={live ? '先关闭当前会话' : '用当前配置开新会话'}
               onClick={() => profile && openWith(profile)}
             >
-              新会话
+              {action.isPending('open') ? '正在打开…' : '新会话'}
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -207,18 +209,18 @@ export function TerminalPage({ services, instance }: { services: TerminalService
                   variant="ghost"
                   className="rounded-l-none px-2 text-studio-black"
                   disabled={!terminalAvailable || live || action.pending}
-                  aria-label="选择终端档案"
-                  title="选择终端档案"
+                  aria-label="选择终端配置"
+                  title="选择终端配置"
                 >
                   <ChevronDown size={13} />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-72">
                 <DropdownMenuLabel className="text-[12px] font-normal text-[color:var(--text-faint)]">
-                  在档案中新建会话
+                  选择配置并新建会话
                 </DropdownMenuLabel>
                 {profiles.length === 0 ? (
-                  <DropdownMenuItem disabled>未读取到终端档案</DropdownMenuItem>
+                  <DropdownMenuItem disabled>未读取到终端配置</DropdownMenuItem>
                 ) : (
                   profiles.map((item) => (
                     <DropdownMenuItem key={item.name} onSelect={() => openWith(item.name)}>
@@ -258,39 +260,39 @@ export function TerminalPage({ services, instance }: { services: TerminalService
                   await terminal.refreshDefinitions(signal);
                   return loadProfiles(signal);
                 },
-                { pending: '正在刷新终端目录…', success: '终端目录已刷新' },
+                { key: 'refresh', pending: '正在刷新终端目录…', success: '终端目录已刷新' },
               )
             }
           >
-            <RefreshCw size={13} aria-hidden="true" />
+            <RefreshCw className={action.isPending('refresh') ? 'motion-safe:animate-spin' : ''} size={13} aria-hidden="true" />
             刷新目录
           </Button>
           <Button
             variant="ghost"
             size="sm"
             className="text-studio-black hover:text-destructive"
-            disabled={!live || session?.status === 'stopping'}
-            onClick={() => void action.run((signal) => terminal.cancel(signal), { success: null })}
+            disabled={!live || action.pending || session?.status === 'stopping'}
+            onClick={() => void action.run((signal) => terminal.cancel(signal), { key: 'close', pending: '正在请求关闭会话…' })}
           >
             <Power size={13} aria-hidden="true" />
-            关闭会话
+            {action.isPending('close') || session?.status === 'stopping' ? '正在关闭…' : '关闭会话'}
           </Button>
         </div>
       </header>
       <ActionFeedback {...action} />
       <ErrorNotice error={reader.error} />
       {!!snapshot.errors.open && !session && (
-        <p className="text-xs text-muted-foreground">打开结果未确认，请刷新服务器记录核对；不会自动重试打开。</p>
+        <p className="text-xs text-muted-foreground">未确认终端是否打开，请刷新会话记录。</p>
       )}
 
       <div className="flex min-w-0 grow shrink-0 basis-auto flex-col overflow-hidden rounded-xl bg-studio-black text-white" data-terminal-console>
         <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 border-b border-white/15 px-3 text-sm @min-[600px]/terminal:gap-x-6 @min-[600px]/terminal:px-6">
           <span className="hidden font-mono text-white/75 @sm/terminal:inline" title={session?.id}>{session ? shortId(session.id) : '交互终端'}</span>
-          <span role="status">{!live ? (session ? '已结束' : '未打开') : reader.error ? '读取失败' : paused ? '读取已暂停' : reader.pending ? '正在读取' : '读取已停止'}</span>
+          <span role="status">{!live ? (session ? '已结束' : '未开始') : reader.error ? '读取失败' : paused ? '读取已暂停' : reader.pending ? '正在读取' : '读取已停止'}</span>
           {live && <span className="hidden text-white/70 @min-[680px]/terminal:inline">{inputText[snapshot.inputState]}</span>}
           <span className="min-w-0 flex-1" />
           {session && (
-            <span className="hidden shrink-0 font-mono text-white/75 @md/terminal:inline">游标 {snapshot.cursor}</span>
+            <span className="hidden shrink-0 font-mono text-white/75 @md/terminal:inline">光标 {snapshot.cursor}</span>
           )}
           <button
             type="button"
@@ -303,7 +305,7 @@ export function TerminalPage({ services, instance }: { services: TerminalService
               else if (paused) setPausedId(null);
               else void reader.run((signal) => terminal.pollOutput({}, signal), { quiet: true });
             }}
-            className="flex h-10 shrink-0 items-center gap-2 rounded-md px-2 hover:bg-white/10 disabled:opacity-40"
+            data-feedback="press" className="flex h-10 shrink-0 items-center gap-2 rounded-md px-2 hover:bg-white/10 disabled:opacity-40"
           >
             {reader.pending ? <Pause size={14} /> : <Play size={14} />}
             <span className="hidden @min-[380px]/terminal:inline">{reader.pending ? '暂停读取输出' : '继续读取输出'}</span>
@@ -313,24 +315,24 @@ export function TerminalPage({ services, instance }: { services: TerminalService
               <button
                 type="button"
                 aria-label="更多会话操作"
-                className="grid size-9 shrink-0 place-items-center rounded-md hover:bg-white/10"
+                data-feedback="press" className="grid size-9 shrink-0 place-items-center rounded-md hover:bg-white/10"
               >
                 <MoreHorizontal size={15} />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
               <DropdownMenuItem
-                disabled={!session}
+                disabled={!session || action.pending}
                 onSelect={() =>
-                  void action.run((signal) => terminal.query(signal), { quiet: true })
+                  void action.run((signal) => terminal.query(signal), { pending: '正在刷新会话状态…', success: '会话状态已更新' })
                 }
               >
-                重查会话状态
+                刷新会话状态
               </DropdownMenuItem>
               <DropdownMenuItem
-                disabled={!session || session.status !== 'finished'}
+                disabled={action.pending || !session || session.status !== 'finished'}
                 onSelect={() =>
-                  void action.run((signal) => terminal.remove(signal), { success: null })
+                  void action.run((signal) => terminal.remove(signal), { pending: '正在删除记录…', success: '记录已删除' })
                 }
               >
                 删除已结束记录
@@ -387,42 +389,39 @@ export function TerminalPage({ services, instance }: { services: TerminalService
           </div>
         )}
 
-        {!session && <p className="px-6 pb-5 text-sm text-white/75">{profilesError || '选择档案并打开新会话'}</p>}
+        {!session && !action.pending && !action.error && <p className="px-6 pb-5 text-sm text-white/75">
+          {!terminalAvailable ? '当前服务器未启用终端' : profilesError || '选择终端配置，再点击「新会话」'}
+        </p>}
       </div>
       <div className="flex min-h-[56px] shrink-0 items-center justify-between text-sm font-medium">
-        <button type="button" className="flex h-10 items-center gap-2" aria-expanded={drawer === 'history'} onClick={() => setDrawer(drawer === 'history' ? null : 'history')}>
-          会话记录 <ChevronDown className={drawer === 'history' ? 'rotate-180' : ''} size={16} />
-        </button>
-        <button type="button" className="flex h-10 items-center gap-2" aria-expanded={drawer === 'keys'} onClick={() => setDrawer(drawer === 'keys' ? null : 'keys')}>
-          快捷键 <ChevronDown className={drawer === 'keys' ? 'rotate-180' : ''} size={16} />
-        </button>
+        <Button type="button" variant="ghost" className="h-10 gap-2" aria-expanded={drawer === 'history'} onClick={() => setDrawer(drawer === 'history' ? null : 'history')}>
+          会话记录 <ChevronDown className={drawer === 'history' ? 'rotate-180 motion-safe:transition-transform' : 'motion-safe:transition-transform'} size={16} />
+        </Button>
+        <Button type="button" variant="ghost" className="h-10 gap-2" aria-expanded={drawer === 'keys'} onClick={() => setDrawer(drawer === 'keys' ? null : 'keys')}>
+          快捷键 <ChevronDown className={drawer === 'keys' ? 'rotate-180 motion-safe:transition-transform' : 'motion-safe:transition-transform'} size={16} />
+        </Button>
       </div>
-      <div hidden={drawer !== 'keys'}>
+      <div data-feedback="panel" hidden={drawer !== 'keys'}>
         <div className="flex flex-wrap items-center gap-3 border-t border-border py-3 text-sm text-muted-foreground">
-          <span>
-            点击终端输入 · Tab 补全 · ↑↓ 历史 · Ctrl+C 中断 · Ctrl+Shift+C 复制 · 浏览器粘贴 /
-            Ctrl+Shift+V
-          </span>
-          <button
-            type="button"
-            className="ml-auto underline underline-offset-2"
-            onClick={() => viewport.current?.focus()}
-            disabled={!writable}
-          >
+          {[['Tab', '补全'], ['↑ ↓', '历史命令'], ['Ctrl+C', '中断'], ['Ctrl+Shift+C', '复制'], ['Ctrl+Shift+V', '粘贴']].map(([keys, label]) => (
+            <span key={keys} className="inline-flex items-center gap-1.5"><kbd className="rounded border px-1.5 py-0.5 text-xs">{keys}</kbd>{label}</span>
+          ))}
+          <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => viewport.current?.focus()} disabled={!writable}>
             聚焦终端
-          </button>
+          </Button>
         </div>
       </div>
-      <div hidden={drawer !== 'history'}>
+      <div data-feedback="panel" hidden={drawer !== 'history'}>
         <TerminalHistory terminal={terminal} records={snapshot.records} currentId={session?.id} />
       </div>
 
       {raw && session && (
-        <div className="flex max-h-64 shrink-0 flex-col gap-2 overflow-auto rounded-xl border border-[color:var(--hairline)] bg-[color:var(--card)] p-3">
+        <div data-feedback="panel" className="flex max-h-64 shrink-0 flex-col gap-2 overflow-auto rounded-xl border border-[color:var(--hairline)] bg-[color:var(--card)] p-3">
           <div className="flex items-center justify-between">
             <span className="text-[12px] text-[color:var(--text-muted)]">原始会话记录</span>
             <button
               type="button"
+              data-feedback="press"
               onClick={() => setRaw(false)}
               className="text-[12px] text-[color:var(--text-faint)] hover:text-[color:var(--text-body)]"
             >

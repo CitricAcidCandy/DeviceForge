@@ -47,8 +47,12 @@ export function manifestPluginSources(
           signal.throwIfAborted();
           const declaredConfiguration = component.plugin.configuration;
           // 与发布包装一致，配置只在manifest声明；源码工厂无需再抄一份。
-          const plugin = readPluginModule(declaredConfiguration != null && record(produced)
-            ? { ...produced, configuration: structuredClone(declaredConfiguration) } : produced);
+          const subscriptions = component.plugin.config_subscriptions;
+          const plugin = readPluginModule(record(produced) && (declaredConfiguration != null || subscriptions != null)
+            ? { ...produced,
+                ...(declaredConfiguration != null ? { configuration: structuredClone(declaredConfiguration) } : {}),
+                ...(subscriptions != null ? { config_subscriptions: structuredClone(subscriptions) } : {}),
+              } : produced);
           if (plugin.id !== identity.id || plugin.version !== identity.version)
             throw new Error('随附插件导出身份与唯一开发清单不一致');
           return plugin;

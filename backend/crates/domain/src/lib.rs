@@ -174,6 +174,10 @@ pub trait Executor: Send + Sync {
     fn plugin_metadata(&self) -> Option<plugins::PluginDisplayMetadata> {
         None
     }
+    /// 仅供宿主读取当前代插件的共享配置声明，不并入公开插件元数据。
+    fn config_subscriptions(&self) -> &[Value] {
+        &[]
+    }
     /// 默认没有独立会话；不改变已有贡献构造或普通执行签名。
     fn session_provider(&self) -> Option<std::sync::Arc<dyn interactive::SessionProvider>> {
         None

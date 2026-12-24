@@ -1,6 +1,7 @@
 import { HostError } from '../plugin-sdk/index.ts';
 import type { Dispose, ExtensionAccess, HostContext, HostResult } from '../plugin-sdk/index.ts';
 import { scopedDeviceAccess } from './device-access.ts';
+import { childApplicationAccess, surfaceScopes } from './application-scope.ts';
 import { scopedArtifactAccess } from './artifact-access.ts';
 import { scopedTaskHistoryAccess } from './task-history-access.ts';
 import { scopedThemeAccess } from './theme-access.ts';
@@ -71,6 +72,9 @@ export function createPluginScope(host: HostContext): PluginScope {
     host.signal.addEventListener('abort', parentAbort, { once: true });
     track(() => host.signal.removeEventListener('abort', parentAbort));
   }
+  function scopedSignal(signal?: AbortSignal) {
+    return signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
+  }
   function current(logId: string | null = null) {
     if (closed) throw new HostError('cancelled', 'plugin_unloaded', '插件代际或面板已撤销', logId);
   }
@@ -88,8 +92,10 @@ export function createPluginScope(host: HostContext): PluginScope {
     return result;
   }
   const upstream = host.extensions;
+  const surfaces = upstream?.surfaces && surfaceScopes.get(upstream.surfaces)?.(controller.signal, track);
   const extensions: ExtensionAccess | undefined = upstream
     ? Object.freeze<ExtensionAccess>({
+        ...(surfaces ? { surfaces } : {}),
         ...(upstream.points ? { points: scopedPointAccess(upstream.points, controller.signal, track) } : {}),
         catalog: () => {
           current();
@@ -149,6 +155,7 @@ export function createPluginScope(host: HostContext): PluginScope {
   const data = scopedDataAccess(host.data, controller.signal, track);
   const onCleanup = scopedCleanupRegistration(host.onCleanup, controller.signal, track);
   const context = Object.freeze<HostContext>({
+    ...childApplicationAccess(host, controller.signal, track),
     apiVersion: 2,
     signal: controller.signal,
     listOperations: (signal) => call((current) => host.listOperations(current), signal),
@@ -196,6 +203,58 @@ export function createPluginScope(host: HostContext): PluginScope {
     ...(ui ? { ui } : {}),
     ...(transport ? { transport } : {}),
     ...(data ? { data } : {}),
+    ...(host.sharedConfigs ? { sharedConfigs: {
+      get(id) { current(); return host.sharedConfigs!.get(id); },
+      getSnapshot(id) { current(); return host.sharedConfigs!.getSnapshot(id); },
+      list() { current(); return host.sharedConfigs!.list(); },
+      status() { current(); return host.sharedConfigs!.status(); },
+      diagnostics() { current(); return host.sharedConfigs!.diagnostics(); },
+      subscribe(id, listener) {
+        current();
+        return track(host.sharedConfigs!.subscribe(id, (value, snapshot) => { if (!closed) listener(value, snapshot); }));
+      },
+      subscribeAll(listener) {
+        current();
+        return track(host.sharedConfigs!.subscribeAll(items => { if (!closed) listener(items); }));
+      },
+      refresh(id, options) {
+        current();
+        return host.sharedConfigs!.refresh(id, { ...options, signal: scopedSignal(options?.signal) });
+      },
+      setPersonalOverride(id, value, signal) {
+        current();
+        return host.sharedConfigs!.setPersonalOverride(id, value, scopedSignal(signal));
+      },
+      clearPersonalOverride(id, signal) {
+        current();
+        return host.sharedConfigs!.clearPersonalOverride(id, scopedSignal(signal));
+      },
+      setWorkspaceOverride(id, value, signal) {
+        current();
+        return host.sharedConfigs!.setWorkspaceOverride(id, value, scopedSignal(signal));
+      },
+      setRuntimeOverride(id, value, signal) {
+        current();
+        return host.sharedConfigs!.setRuntimeOverride(id, value, scopedSignal(signal));
+      },
+      catalog(options) {
+        current();
+        return host.sharedConfigs!.catalog({ ...options, signal: scopedSignal(options?.signal) });
+      },
+      history(id, options) {
+        current();
+        return host.sharedConfigs!.history(id, { ...options, signal: scopedSignal(options?.signal) });
+      },
+      fetchVersion(id, version, options) {
+        current();
+        return host.sharedConfigs!.fetchVersion(id, version, { ...options, signal: scopedSignal(options?.signal) });
+      },
+      publish(input, signal) {
+        current();
+        return host.sharedConfigs!.publish(input, scopedSignal(signal));
+      },
+      registerEditor(id, editor) { current(); return track(host.sharedConfigs!.registerEditor(id, editor)); },
+    } } : {}),
     ...(host.configuration ? { configuration: {
       get() { current(); const configuration = host.configuration; if (!configuration) throw new Error('插件配置入口已撤销'); return configuration.get(); },
       subscribe(listener) {

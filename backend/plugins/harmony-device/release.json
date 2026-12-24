@@ -2,14 +2,14 @@
   "format_version": 2,
   "host_api_version": 2,
   "id": "harmony-device",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "name": "Harmony 设备",
   "description": "自动绑定 HDC 和 HOScrcpy，优先复用本机 JDK 11 或更高版本，缺少时联网下载 JDK 17。支持鸿蒙设备发现、连接、应用管理、实时投屏、截图及输入。配合性能插件可采集应用 CPU 和 PSS 内存，需设备支持 HiDumper 并授权调试。",
   "components": [
     {
       "id": "harmony-device",
       "kind": "server",
-      "version": "0.1.9",
+      "version": "0.1.10",
       "variants": []
     }
   ],

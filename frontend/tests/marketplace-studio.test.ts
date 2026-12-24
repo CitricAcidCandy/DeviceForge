@@ -374,6 +374,9 @@ test('发现页已安装插件从管理进入同资源详情并返原按钮，�
     runtime: 'browser', installed_at: 1,
   };
   const state = await fixture(unit, false, [], [local]);
+  assert.equal(state.target.querySelector('[aria-label="选择 设备管理插件"]'), null);
+  assert.ok(named(state.target, '选择 日志导出工具'));
+  await click(named(state.target, '显示已安装'));
   const search = state.target.querySelector<HTMLInputElement>('input[aria-label="搜索市场"]'); assert.ok(search);
   await type(search, '设备'); await state.settleCatalog();
   const navigation = state.target.querySelector('[aria-label="市场导航"]'); assert.ok(navigation);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fullMcpUrl } from './mcp-endpoint.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -85,7 +86,7 @@ export async function verifyNativePlugins({ base, mcp, headers, cooperativeMarke
   let requestId = 10;
   async function rpc(method, params = {}) {
     const id = requestId++;
-    const response = await fetch(mcp, {
+    const response = await fetch(fullMcpUrl(mcp), {
       method: 'POST',
       headers: { ...headers, accept: 'application/json, text/event-stream', origin: base },
       body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),

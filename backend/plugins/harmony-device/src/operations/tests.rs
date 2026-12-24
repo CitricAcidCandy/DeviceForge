@@ -1,6 +1,27 @@
 use super::*;
 
 #[test]
+fn debug_queries_only_accept_declared_commands() {
+    let manifest: Value = serde_json::from_str(include_str!("../../manifest.json")).unwrap();
+    let op = manifest["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|op| op["name"] == "debug.query")
+        .unwrap();
+    let parse_query =
+        |input: Value| parse("debug.query", &json!({"device_id":"HDC001","input":input}));
+    for command in op["input_schema"]["properties"]["input"]["properties"]["command"]["enum"]
+        .as_array()
+        .unwrap()
+    {
+        assert!(parse_query(json!({"command":command})).is_ok());
+    }
+    assert!(parse_query(json!({"command":"date; reboot"})).is_err());
+    assert!(parse_query(json!({"command":"date","args":["-s"]})).is_err());
+}
+
+#[test]
 fn eleven_short_contributions_require_strict_inputs() {
     assert!(matches!(
         parse("discover", &json!({})).unwrap(),

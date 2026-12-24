@@ -78,7 +78,7 @@ async function api(path: string, method = 'GET', body?: Uint8Array | Record<stri
 }
 async function mcp(name: string, input: Record<string, unknown>) {
   const id = ++rpcId;
-  const response = await fetch(hostBase() + '/mcp', { method: 'POST',
+  const response = await fetch(hostBase() + '/mcp?mode=full', { method: 'POST',
     signal: AbortSignal.timeout(name === 'deviceforge.debug_reload' ? 45000 : 20000),
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', origin: hostBase(),
       'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'tools/call', 'Mcp-Name': name },

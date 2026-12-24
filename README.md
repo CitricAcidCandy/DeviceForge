@@ -63,7 +63,7 @@ See the [packaging guide](docs/官方插件合包与统一构建.md) for build o
 | Workbench and HTTP API | `http://127.0.0.1:7030` | `--port` |
 | MCP over Streamable HTTP | `http://127.0.0.1:7032/mcp` | `--mcp-port` |
 
-Point your MCP client at the second address. If authentication is enabled, send `Authorization: Bearer <token>`. Start by listing devices, then inspect the available operations for the selected device. See the [MCP guide](backend/docs/guides/MCP服务.md).
+Point your MCP client at the second address. If authentication is enabled, send `Authorization: Bearer <token>`. The default Index exposes only `deviceforge.search` and `deviceforge.execute`. Search with `{"query":"devices"}`, or skip search when you know the ID. For example, call `deviceforge.execute` with `{"id":"deviceforge.list_devices","arguments":{}}`. Legacy clients that call tools by their original names must use `/mcp?mode=full`. See the [MCP guide](backend/docs/guides/MCP服务.md).
 
 ## Plugins and storage
 

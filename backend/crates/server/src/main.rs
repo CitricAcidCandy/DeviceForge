@@ -242,6 +242,7 @@ async fn run(
     installations.bind_dependencies(dependencies.clone())?;
     dependencies.bind_installations(&installations)?;
     installations.restore().await?;
+    apk_server::shared_configs::start(&user_home, markets, plugin_service.clone(), shutdown.clone()).await;
     let router = apk_server::router_with_dependencies(
         app.clone(),
         token,

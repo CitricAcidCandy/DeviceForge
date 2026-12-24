@@ -226,7 +226,9 @@ try {
     assert.ok(
       report.bridge.requests.some(
         (actual) =>
-          actual.path === '/mcp' && actual.status === entry.status && actual.logId === entry.logId,
+          actual.path === '/mcp?mode=full' &&
+          actual.status === entry.status &&
+          actual.logId === entry.logId,
       ),
       'MCP日志不属于本次真实宿主',
     );

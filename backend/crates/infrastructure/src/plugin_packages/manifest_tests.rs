@@ -291,6 +291,132 @@ fn script_runtime_must_be_a_declared_required_dependency() {
 }
 
 #[test]
+fn invalid_config_subscriptions_do_not_generate_a_runtime_manifest() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(temporary.path()).unwrap();
+    fixture(&root, true);
+    let mut portable: serde_json::Value = paths::json(&root, "plugin.json").unwrap();
+    for invalid in [
+        json!({}),
+        json!([{}]),
+        json!([{"id":"../other"}]),
+        json!([{"id":"demo"},{"id":"demo"}]),
+        json!([{"id":"demo","required":"true"}]),
+        json!([{"id":"demo","array_merge":"key:"}]),
+        json!([{"id":"demo","protected_fields":[42]}]),
+    ] {
+        portable["config_subscriptions"] = invalid;
+        fs::write(
+            root.join("plugin.json"),
+            serde_json::to_vec(&portable).unwrap(),
+        )
+        .unwrap();
+        assert!(validate(&root, &root, PackageKind::Server, None).is_err());
+        assert!(!root.join("manifest.json").exists());
+    }
+}
+
+#[tokio::test]
+async fn config_subscriptions_survive_install_and_only_inject_the_current_plugins_snapshot() {
+    use crate::{artifacts::FileArtifacts, plugin_catalog::FilePluginCatalog};
+    use apk_domain::plugins::PluginCatalog;
+    use std::sync::Arc;
+    use tokio_util::sync::CancellationToken;
+
+    let temporary = tempfile::tempdir().unwrap();
+    let home = fs::canonicalize(temporary.path()).unwrap();
+    let plugins = home.join("plugins");
+    let snapshots = home.join("shared-configs/snapshots");
+    fs::create_dir_all(&snapshots).unwrap();
+    let declarations = json!([{
+        "id":"team.demo", "version":"^1", "schema_version":1, "required":true,
+        "auto_update":false, "allow_local_override":true, "array_merge":"key:name",
+        "source":"https://example.invalid","protected_fields":["region"],
+        "schema":{"type":"object"}, "defaults":{"region":"example"}
+    }]);
+    let node = node_binary(None).unwrap().unwrap();
+    for id in ["subscriber", "legacy"] {
+        let root = plugins.join(id);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("package.json"),
+            json!({
+                "version":"1.0.0","deviceforge":{"kind":"server","manifest":"plugin.json",
+                "entrypoints":{"any":{"runtime":"node","path":"main.cjs"}}}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(root.join("main.cjs"), r#"
+            require('node:readline').createInterface({input:process.stdin}).once('line', line => {
+                const {protocol_version,request_id} = JSON.parse(line);
+                const path = process.env.DEVICEFORGE_SHARED_CONFIGS;
+                const result = {path:path ?? null, owner:path ? JSON.parse(require('node:fs').readFileSync(path)).plugin : null};
+                console.log(JSON.stringify({response:{protocol_version,request_id,result},cleanup:'complete'}));
+            });
+        "#).unwrap();
+        let mut portable = json!({"id":id, "version":"1.0.0", "protocol_version":3,
+            "operations":[{"name":"inspect","title":"检查","input_schema":{"type":"object"}}]});
+        if id == "subscriber" {
+            portable["config_subscriptions"] = declarations.clone();
+        }
+        fs::write(root.join("plugin.json"), portable.to_string()).unwrap();
+        validate(&root, &plugins, PackageKind::Server, Some(&node)).unwrap();
+        let runtime: serde_json::Value = paths::json(&root, "manifest.json").unwrap();
+        assert_eq!(
+            runtime.get("config_subscriptions"),
+            portable.get("config_subscriptions")
+        );
+    }
+
+    let artifacts = Arc::new(FileArtifacts::open(home.join("artifacts")).await.unwrap());
+    let catalog = FilePluginCatalog::open(&plugins, artifacts)
+        .await
+        .unwrap()
+        .with_dependency_root(home.to_owned());
+    let initial = catalog.initial().await.unwrap();
+    assert!(initial[0].config_subscriptions().is_empty());
+    assert_eq!(
+        initial[1].config_subscriptions(),
+        declarations.as_array().unwrap()
+    );
+    let active = catalog.load("subscriber").await.unwrap();
+    assert_eq!(
+        active.executor.config_subscriptions(),
+        initial[1].config_subscriptions()
+    );
+    async fn inspect(executor: &dyn Executor, id: &str) -> serde_json::Value {
+        let result = executor
+            .execute(
+                &format!("plugin.{id}.inspect"),
+                json!({}),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        result["result"].clone()
+    }
+    let missing = json!({"path":null,"owner":null});
+    fs::write(snapshots.join("legacy.json"), r#"{"plugin":"legacy"}"#).unwrap();
+    assert_eq!(
+        inspect(active.executor.as_ref(), "subscriber").await,
+        missing
+    );
+    let own = snapshots.join("subscriber.json");
+    fs::write(&own, r#"{"plugin":"subscriber"}"#).unwrap();
+    assert_eq!(
+        inspect(active.executor.as_ref(), "subscriber").await,
+        json!({"path":own,"owner":"subscriber"})
+    );
+    assert_eq!(inspect(initial[0].as_ref(), "legacy").await, missing);
+    fs::remove_file(own).unwrap();
+    assert_eq!(
+        inspect(active.executor.as_ref(), "subscriber").await,
+        missing
+    );
+}
+
+#[test]
 fn browser_configuration_accepts_missing_policy_and_required_inputs_but_rejects_bad_defaults() {
     let temporary = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(temporary.path()).unwrap();

@@ -2,6 +2,7 @@ import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { StudioCount, studioSegmentClass } from '../StudioControls/index.tsx';
 import { cn } from '../../utils/classnames.ts';
+import { feedback } from '../Pressable/index.tsx';
 import { Tabs as TabsPrimitive } from 'radix-ui';
 
 function Tabs({
@@ -55,7 +56,8 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "relative inline-flex h-auto flex-1 items-center justify-center gap-1.5 rounded-none border-0 border-b-2 border-transparent bg-transparent px-[2px] py-[10px] text-sm font-medium whitespace-nowrap text-foreground/60 shadow-none transition-all @max-[640px]:min-h-11 @max-[640px]:flex-[1_0_auto] group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        feedback.choice,
+        "relative inline-flex h-auto flex-1 items-center justify-center gap-1.5 rounded-none border-0 border-b-2 border-transparent bg-transparent px-[2px] py-[10px] text-sm font-medium whitespace-nowrap text-foreground/60 shadow-none @max-[640px]:min-h-11 @max-[640px]:flex-[1_0_auto] group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         'data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none',
         className,
       )}
@@ -76,7 +78,7 @@ function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPr
   return (
     <TabsPrimitive.Content
       data-slot="tabs-content"
-      className={cn('flex-1 outline-none', className)}
+      className={cn('flex-1 outline-none', feedback.panel, className)}
       {...props}
     />
   );

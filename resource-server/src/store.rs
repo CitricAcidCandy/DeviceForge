@@ -1,5 +1,8 @@
+pub(crate) mod grants;
+
 use crate::{
     catalog_versions::select_latest_versions,
+    classification::{self, Classification},
     model::{CatalogQuery, CatalogView, MarketEntry, Visibility, validate_market_entry},
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -14,6 +17,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
+    #[error("配置只能通过受控接口发布")]
+    Protected,
     #[error("资源存储 I/O 失败：{0}")]
     Io(#[from] std::io::Error),
     #[error("资源数据库失败：{0}")]
@@ -45,6 +50,7 @@ pub struct CatalogResult {
     pub total: usize,
     pub offset: usize,
     pub limit: usize,
+    pub(crate) classifications: classification::Classification,
 }
 
 #[derive(Clone)]
@@ -65,6 +71,13 @@ impl Store {
             "PRAGMA journal_mode=WAL;
              PRAGMA synchronous=NORMAL;
              PRAGMA busy_timeout=5000;
+             CREATE TABLE IF NOT EXISTS shared_config_grants (
+                 fingerprint TEXT NOT NULL,
+                 plugin_id TEXT NOT NULL,
+                 config_id TEXT NOT NULL,
+                 PRIMARY KEY (fingerprint, config_id)
+             );
+             CREATE INDEX IF NOT EXISTS shared_config_grants_config ON shared_config_grants(config_id);
              CREATE TABLE IF NOT EXISTS resources (
                  id TEXT PRIMARY KEY,
                  sha256 TEXT NOT NULL,
@@ -243,15 +256,48 @@ impl Store {
         entry: &MarketEntry,
         market_authority: Option<&str>,
     ) -> Result<(), StoreError> {
+        if crate::shared_configs::is_shared(entry) {
+            return Err(StoreError::Protected);
+        }
+        self.insert_checked(entry, market_authority, None)
+    }
+
+    pub(crate) fn insert_shared(&self, entry: &MarketEntry, expected: &str, bytes: &[u8], scope: Option<&grants::Scope>) -> Result<(), StoreError> {
+        self.insert_checked(entry, None, Some((expected, bytes, scope)))
+    }
+
+    fn insert_checked(&self, entry: &MarketEntry, market_authority: Option<&str>, shared: Option<(&str, &[u8], Option<&grants::Scope>)>) -> Result<(), StoreError> {
         validate_market_entry(entry).map_err(|error| StoreError::Metadata(error.to_string()))?;
         crate::releases::validate(self, entry, market_authority)?;
-        let payload = serde_json::to_string(entry).map_err(|_| StoreError::Conflict)?;
         let visibility = match entry.visibility {
             Visibility::Market => "market",
             Visibility::Internal => "internal",
         };
-        let connection = self.connection.lock().map_err(|_| StoreError::Conflict)?;
-        let transaction = connection.unchecked_transaction()?;
+        let mut connection = self.connection.lock().map_err(|_| StoreError::Conflict)?;
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if let Some((expected, bytes, scope)) = shared {
+            if let Some(scope) = scope {
+                scope.check(&transaction, &entry.id)?;
+            }
+            crate::shared_configs::check_revision(&transaction, entry, expected)?;
+            let digest = entry.resource_id.as_deref().ok_or(StoreError::Missing)?;
+            let path = self.blob_path(digest)?;
+            if !path.exists() {
+                fs::create_dir_all(path.parent().ok_or(StoreError::InvalidId)?)?;
+                let tmp = self.temp_path();
+                let result = fs::write(&tmp, bytes).and_then(|_| fs::rename(&tmp, &path));
+                if let Err(error) = result {
+                    let _ = fs::remove_file(tmp);
+                    return Err(error.into());
+                }
+            }
+            transaction.execute(
+                "INSERT OR IGNORE INTO resources (id, sha256, filename, media_type, kind, size, created_at) VALUES (?1, ?1, ?2, 'application/json', 'config', ?3, ?4)",
+                params![digest, format!("{}.json", entry.id), bytes.len(), now_ms()],
+            )?;
+        } else if has_shared_config(&transaction, &entry.id)? {
+            return Err(StoreError::Protected);
+        }
         let previous: Option<String> = transaction
             .query_row(
                 "SELECT sha256 FROM release_identities WHERE id = ?1 AND version = ?2",
@@ -280,6 +326,8 @@ impl Store {
         {
             return Err(StoreError::Conflict);
         }
+        let entry = classification::for_publication(&transaction, entry)?;
+        let payload = serde_json::to_string(&entry).map_err(|_| StoreError::Conflict)?;
         transaction.execute(
             "INSERT INTO market_entries (id, version, visibility, payload) VALUES (?1, ?2, ?3, ?4)",
             params![entry.id, entry.version, visibility, payload],
@@ -295,6 +343,9 @@ impl Store {
     pub fn remove_market_entry(&self, id: &str, version: &str) -> Result<bool, StoreError> {
         let connection = self.connection.lock().map_err(|_| StoreError::Conflict)?;
         let transaction = connection.unchecked_transaction()?;
+        if has_shared_config(&transaction, id)? {
+            return Err(StoreError::Protected);
+        }
         let removed = transaction.execute(
             "DELETE FROM market_entries WHERE id = ?1 AND version = ?2",
             params![id, version],
@@ -307,6 +358,19 @@ impl Store {
         }
         transaction.commit()?;
         Ok(removed > 0)
+    }
+
+    pub(crate) fn classifications(&self) -> Result<Classification, StoreError> {
+        let connection = self.connection.lock().map_err(|_| StoreError::Conflict)?;
+        classification::options(&connection)
+    }
+
+    pub(crate) fn edit_classification(&self, id: &str, version: &str, value: Classification) -> Result<MarketEntry, StoreError> {
+        let connection = self.connection.lock().map_err(|_| StoreError::Conflict)?;
+        let transaction = connection.unchecked_transaction()?;
+        let updated = classification::edit(&transaction, id, version, value)?;
+        transaction.commit()?;
+        Ok(updated)
     }
 
     pub fn catalog(&self, query: &CatalogQuery) -> Result<CatalogResult, StoreError> {
@@ -351,6 +415,9 @@ impl Store {
         if query.view == CatalogView::Latest {
             entries = select_latest_versions(entries);
         }
+        if query.project.is_some() || query.scope.is_some() || query.function_category.is_some() {
+            entries.retain(|entry| classification::matches(entry, query));
+        }
         if query
             .q
             .as_deref()
@@ -369,6 +436,7 @@ impl Store {
             total,
             offset,
             limit,
+            classifications: classification::options(&connection)?,
         })
     }
 }
@@ -499,7 +567,17 @@ fn search_score(entry: &MarketEntry, query: &str) -> u8 {
     1
 }
 
-fn now_ms() -> u64 {
+fn has_shared_config(connection: &Connection, id: &str) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM market_entries WHERE id=?1
+         AND json_extract(payload,'$.kind')='config'
+         AND json_extract(payload,'$.details.config_type')='shared')",
+        [id],
+        |row| row.get(0),
+    )?)
+}
+
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

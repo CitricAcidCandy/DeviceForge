@@ -302,3 +302,75 @@ test('任务页读取期间的多次通知合并补查，快照失败后的独�
   for (let elapsed = 0; elapsed < 60_000; elapsed += 10_000) await f.tick();
   assert.deepEqual(f.calls, idleCalls);
 });
+
+test('首屏读取失败可以重试，手动刷新保留列表，后台更新不显示手动等待文案', async (unit) => {
+  const f = await fixture(unit);
+  let finish = () => {};
+  f.beforeList(async () => {
+    await new Promise<void>((resolve) => { finish = resolve; });
+    if (f.calls.list === 1) throw new Error('列表读取超时');
+  });
+  await f.mount();
+  const button = (label: string) => {
+    const found = [...f.target.querySelectorAll('button')].find((item) => item.textContent === label);
+    assert.ok(found, label); return found;
+  };
+  assert.match(f.target.textContent ?? '', /正在读取任务列表/);
+  await act(async () => finish());
+  assert.match(f.target.textContent ?? '', /任务列表读取失败.*错误详情.*列表读取超时/s);
+  assert.doesNotMatch(f.target.textContent ?? '', /还没有任务记录/);
+  await act(async () => button('重试').click());
+  assert.equal(button('刷新中…').getAttribute('aria-busy'), 'true');
+  await act(async () => finish());
+  assert.doesNotMatch(f.target.textContent ?? '', /列表读取超时/);
+  assert.ok(button('刷新').querySelector('[aria-label="列表已更新"]'));
+  const row = task(f.target);
+  assert.equal(row.dataset.feedback, 'press');
+  await act(async () => button('刷新').click());
+  assert.equal(button('刷新中…').disabled, true);
+  assert.equal(task(f.target), row);
+  await act(async () => finish());
+  await f.tick();
+  assert.equal(f.calls.list, 4);
+  assert.equal(button('刷新').getAttribute('aria-busy'), 'false');
+  await act(async () => finish());
+  assert.equal(f.timers.size, 1);
+});
+
+test('任务行原地显示详情失败，取消回执丢失后只能查询，不能重复取消', async (unit) => {
+  const f = await fixture(unit, true);
+  const history = f.context.taskHistory; assert.ok(history);
+  let finish = () => {};
+  unit.mock.method(history, 'get', async () => {
+    await new Promise<void>((resolve) => { finish = resolve; });
+    throw new Error('详情读取超时');
+  }, { times: 1 });
+  const cancel = unit.mock.method(f.context, 'cancelJob', async () => {
+    await new Promise<void>((resolve) => { finish = resolve; });
+    throw new Error('没有收到取消回执');
+  });
+  await f.mount();
+  const row = task(f.target);
+  const article = row.closest('article'); assert.ok(article);
+  const button = (label: string) => {
+    const found = [...article.querySelectorAll('button')].find((item) => item.textContent === label);
+    assert.ok(found, label); return found;
+  };
+  await act(async () => row.click());
+  assert.match(article.textContent ?? '', /正在读取详情和日志/);
+  await act(async () => finish());
+  assert.match(article.textContent ?? '', /详情或日志读取失败.*详情读取超时/s);
+  await act(async () => button('重试').click());
+  assert.doesNotMatch(article.textContent ?? '', /详情读取超时/);
+  await act(async () => button('取消任务').click());
+  assert.equal(button('正在取消…').disabled, true);
+  assert.doesNotMatch(article.textContent ?? '', /查询取消结果/);
+  await act(async () => finish());
+  assert.match(article.textContent ?? '', /取消结果未知/);
+  assert.equal(button('取消任务').disabled, true);
+  const reads = f.calls.get;
+  await act(async () => button('查询取消结果').click());
+  assert.equal(f.calls.get, reads + 1);
+  assert.equal(cancel.mock.callCount(), 1);
+  assert.equal(button('取消任务').disabled, true);
+});

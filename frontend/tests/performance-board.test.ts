@@ -194,7 +194,7 @@ test('画面保留真实采样索引，并按三张图共用的时间比例居�
 test('时间轴刻度按跨度取整秒步长，并覆盖末端', () => {
   const panel = JSDOM.fragment(renderBoard(3));
   for (const metric of ['帧率', 'CPU', '内存']) {
-    const axis = panel.querySelector(`[role="slider"][aria-label="${metric}采样选择"]`);
+    const axis: Element | null = panel.querySelector(`[role="slider"][aria-label="${metric}采样选择"]`);
     assert.ok(axis);
     assert.deepEqual(Array.from(axis.children).map((tick) => tick.textContent?.replace(/\s*s$/, '')),
       ['0', '2', '4', '6', '8', '10']);
@@ -263,7 +263,7 @@ test('帧率、CPU、内存分别渲染三张图，当前读数与游标按同�
   assert.equal(readout(panel, 'PSS').textContent?.replace(/\s/g, ''), '0.39GB');
   assert.match(readout(panel, 'RSS').textContent ?? '', /0\.45\s*GB/);
   for (const metric of ['帧率', 'CPU', '内存']) {
-    const axis = panel.querySelector(`[role="slider"][aria-label="${metric}采样选择"]`);
+    const axis: Element | null = panel.querySelector(`[role="slider"][aria-label="${metric}采样选择"]`);
     assert.ok(axis);
     assert.equal(axis.getAttribute('aria-valuenow'), '3');
     assert.match(axis.getAttribute('aria-valuetext') ?? '', /6\.00/);

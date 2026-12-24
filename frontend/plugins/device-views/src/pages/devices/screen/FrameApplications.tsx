@@ -20,7 +20,7 @@ export function launchSampler(context: HostContext, identity: string) {
 }
 
 // 帧来源不需要创建媒体会话。安装器与图标提供者由平台插件通过画面来源协议注入。
-export function useFrameApplications(context: HostContext, identity: string, instanceId: string, source: DeviceScreenSource) {
+export function useFrameApplications(context: HostContext, identity: string, instanceId: string, source?: DeviceScreenSource) {
   const [services, setServices] = useState<LauncherServices | null>(null);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -28,8 +28,8 @@ export function useFrameApplications(context: HostContext, identity: string, ins
   const snapshot = useSnapshot(devices);
   const supported = deviceIdentity(snapshot.selection) === identity && snapshot.selected?.state === 'online' &&
     snapshot.selected.capabilities.some(c => c.id === 'packages' && c.version === 1 && c.available);
-  const installer = source.installer;
-  const appIcons = source.appIcons;
+  const installer = source?.installer;
+  const appIcons = source?.appIcons;
   useEffect(() => {
     if (!supported || !context.artifacts || !context.listOperations || !context.subscribeOperations) return;
     const operations = createOperationSource(context);

@@ -118,7 +118,7 @@ export async function downloadAndOpenProfileArchive(
   reader: ArtifactReader,
   result: PublishedResult<ProfileResult>,
   signal: AbortSignal,
-): Promise<ApiResult<OpenedProfileArchive>> {
+): Promise<ApiResult<OpenedProfileArchive> & { readonly zip: Blob }> {
   const downloaded = await downloadProfileArchive(reader, result, signal);
   try {
     const bytes = await abortable(downloaded.data.arrayBuffer(), signal);
@@ -137,7 +137,7 @@ export async function downloadAndOpenProfileArchive(
       signal,
     );
     const data = openProfileFiles(files, result.result, downloaded.logId, signal);
-    return { data, logId: downloaded.logId };
+    return { data, logId: downloaded.logId, zip: downloaded.data };
   } catch (error) {
     if (error instanceof ApiError && error.kind === 'cancelled' && error.logId === null)
       throw new ApiError(

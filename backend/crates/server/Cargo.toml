@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 [dependencies]
+deviceforge-mcp-adapters = { path = "../../plugins/mcp-adapters" }
 apk-domain.workspace = true
 apk-application.workspace = true
 apk-infrastructure.workspace = true
@@ -22,6 +23,10 @@ deviceforge-observability.workspace = true
 uuid.workspace = true
 schemars = "1"
 sha2 = "0.10"
+semver = "1"
+jsonschema = { version = "0.33", default-features = false }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+tempfile = "3"
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 async-trait.workspace = true
@@ -37,8 +42,9 @@ features = ["transport-streamable-http-server", "schemars"]
 workspace = true
 [dependencies.percent-encoding]
 version = "2"
-[dev-dependencies.tempfile]
-version = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 
 [dev-dependencies.zip]
 version = "8.6"

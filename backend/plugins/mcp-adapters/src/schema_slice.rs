@@ -443,9 +443,8 @@ pub(crate) fn apply_view_to_entry(
         }
         entry["inputSchema"] = sliced;
         if !ok {
-            entry["hint"] = json!(
-                "未能安全定位唯一动作分支，已回退完整 Schema；请检查 action 名称或传 view=\"usage\" 查看可用动作列表。"
-            );
+            entry["hint"] =
+                json!("动作分支不唯一或无法切片，已返回完整定义。用 view=usage 查动作。");
         }
         return;
     }
@@ -471,8 +470,7 @@ pub(crate) fn apply_view_to_entry(
             entry["required"] = json!(required);
             entry["optional"] = json!(optional);
             entry["fullSchemaChars"] = json!(full_chars);
-            entry["hint"] =
-                json!("传入 view=\"usage\" 获取最小调用示例，或 view=\"schema\" 获取完整 Schema。");
+            entry["hint"] = json!("view=usage 查示例，view=schema 查完整定义。");
         }
         SchemaView::Usage => {
             let site = find_discriminator(&full_schema);
@@ -490,13 +488,9 @@ pub(crate) fn apply_view_to_entry(
             if let Some(site) = site {
                 entry["discriminatorPath"] = json!(site.path);
                 entry["availableActions"] = json!(site.actions);
-                entry["hint"] = json!(
-                    "此工具 Schema 较大，已默认返回用法摘要。请传 action=\"<动作名>\" 获取单动作精确参数，或传 view=\"schema\" 读取完整定义。"
-                );
+                entry["hint"] = json!("传 action 查单个动作参数，view=schema 查完整定义。");
             } else {
-                entry["hint"] = json!(
-                    "此工具 Schema 较大，已默认返回用法摘要。如确需完整参数约束，请传 view=\"schema\"。"
-                );
+                entry["hint"] = json!("完整参数约束用 view=schema。");
             }
         }
     }

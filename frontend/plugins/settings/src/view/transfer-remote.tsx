@@ -71,7 +71,7 @@ export function TransferRemote({ formId, identity, state, remote, visible, pendi
       </div>
       <div className={settingsEditorClass}>
         <Textarea ref={editor} id={`${formId}-remote-content`} className={settingsCodeClass}
-          value={remote.text} disabled={!visible} placeholder="读取远端，或输入待保存的 JSON 原值" rows={8}
+          value={remote.text} disabled={!visible} placeholder="读取远端或输入 JSON" rows={8}
           onSelect={remember} onScroll={remember} onBlur={remember} onChange={(event) => { remember(); onDraft(event.target.value); }} />
       </div>
     </div>} incoming={latest !== null ? <section aria-label="远端读取结果核对" className="min-w-0">
@@ -88,7 +88,7 @@ export function TransferRemote({ formId, identity, state, remote, visible, pendi
           <Switch id={`${formId}-remote-backup`} checked={state.backup} disabled={!visible} onCheckedChange={onBackup} />
           <Label htmlFor={`${formId}-remote-backup`} className="text-[13px] leading-5">保存远端时更新本地备份</Label>
         </div>
-        {remote.text.length > 0 && <p className="text-[12px] text-muted-foreground">{remote.text !== remote.baseline ? '有未保存更改' : '内容与最近基线一致'}</p>}
+        {remote.text.length > 0 && <p className="text-[12px] text-muted-foreground">{remote.text !== remote.baseline ? '有未保存更改' : '与基线一致'}</p>}
       </div>
       <div className="ml-auto flex w-full flex-wrap items-center gap-3 @min-[520px]/settings-content:w-auto">
         {pending === 'save' && <Button type="button" variant="outline" className={settingsButtonClass} disabled={!visible} onClick={onCancel}>取消等待</Button>}
@@ -103,7 +103,7 @@ export function TransferRemote({ formId, identity, state, remote, visible, pendi
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 @min-[600px]/settings-content:block"><dt className="text-muted-foreground @min-[600px]/settings-content:mb-1">远端已提交</dt><dd>{remote.result.remote_committed ? '是' : '否'}</dd></div>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 @min-[600px]/settings-content:block"><dt className="text-muted-foreground @min-[600px]/settings-content:mb-1">本地备份已更新</dt><dd>{remote.result.backup_updated ? '是' : '否'}</dd></div>
         </dl>
-        {remote.result.revision === null && <p className="text-[12px] leading-6 text-muted-foreground">本地修订待核对。重新读取当前归属后再写入；已提交的远端操作不会重放。</p>}
+        {remote.result.revision === null && <p className="text-[12px] leading-6 text-muted-foreground">本地修订待核对，请先重读当前归属再写入。远端不会重复提交。</p>}
       </div></div>
     </aside>}
   </div>;

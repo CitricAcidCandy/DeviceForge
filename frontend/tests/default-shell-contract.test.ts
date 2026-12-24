@@ -53,7 +53,7 @@ test('独立插件源码仅导入自身模块、公开SDK、已声明的公共�
   const root = fileURLToPath(new URL('../plugins/default-shell/src/', import.meta.url));
   const shell = JSON.parse(await readFile(resolve(root, '../package.json'), 'utf8'));
   const kit = JSON.parse(await readFile(resolve(root, '../../business-kit/package.json'), 'utf8'));
-  const publicControls = ['@deviceforge/business-kit/sheet', '@deviceforge/business-kit/dropdown-menu'];
+  const publicControls = ['@deviceforge/business-kit/sheet', '@deviceforge/business-kit/dropdown-menu', '@deviceforge/business-kit/react'];
   for (const file of await readdir(root)) {
     if (!/\.tsx?$/.test(file)) continue;
     const source = await readFile(resolve(root, file), 'utf8');

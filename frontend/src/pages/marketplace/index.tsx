@@ -29,7 +29,8 @@ import type {
 } from '../../features/marketplace/index.ts';
 import type { PackageInfo } from '../../services/api/index.ts';
 import { ActionFeedback } from '../../app/product/feedback.tsx';
-import { installedEntry } from './presentation.ts';
+import { installedEntry, entryConfigurationTargets } from './presentation.ts';
+import { SharedConfigs } from './shared-configs/index.tsx';
 import { categoryLabels } from './presentation.ts';
 import { useMarketplace } from './use-marketplace.ts';
 import { MarketplaceAdvancedFilters } from './components/MarketplaceFilters/index.tsx';
@@ -74,6 +75,7 @@ export function MarketplacePage({
   const [upload, setUpload] = useState(false);
   const [localImport, setLocalImport] = useState(false);
   const [resources, setResources] = useState(false);
+  const [shared, setShared] = useState<MarketplaceEntry | 'manage' | null>(null);
   const [filters, setFilters] = useState(false);
   const [selected, setSelected] = useState<MarketplaceEntry | null>(null);
   const [configuration, setConfiguration] = useState<MarketplaceEntry | null>(null);
@@ -87,6 +89,7 @@ export function MarketplacePage({
       setUpload(false);
       setLocalImport(false);
       setResources(false);
+      setShared(null);
       setFilters(false);
       setSelected(null);
       setConfiguration(null);
@@ -184,6 +187,7 @@ export function MarketplacePage({
             本地导入
           </Button>
           {tab === 'installed' && <Button variant="outline" size="sm" disabled={market.action.pending} onClick={() => setResources(true)}>托管资源</Button>}
+          {market.query.kind === 'config' && tab === 'discover' && <Button variant="outline" size="sm" onClick={() => setShared('manage')}>配置管理</Button>}
           <Button size="sm" onClick={() => setUpload(true)}>
             <CloudUpload />
             上传发布
@@ -415,7 +419,23 @@ export function MarketplacePage({
         </SheetContent>
       </Sheet>
 
+      <Sheet open={active && !!shared} onOpenChange={open => { if (!open) setShared(null); }}>
+        <SheetContent side="right" className="w-full gap-0 bg-card p-0 sm:max-w-3xl">
+          <SheetHeader className="border-b border-hairline p-5">
+            <SheetTitle>{shared && shared !== 'manage' ? shared.name : '配置管理'}</SheetTitle>
+            <SheetDescription>{shared && shared !== 'manage' && shared.kind === 'plugin' ? '配置订阅' : '共享配置与订阅'}</SheetDescription>
+          </SheetHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
+            {active && shared && <SharedConfigs services={services} onPublished={market.refresh}
+              entry={shared === 'manage' ? null : shared}
+              targets={(shared !== 'manage' && shared.kind === 'plugin' ? [shared] : market.installedEntries.map(item => item.entry))
+                .flatMap(entry => entryConfigurationTargets(entry, market.installations).map(item => item.kind + ':' + item.id))} />}
+          </div>
+        </SheetContent>
+      </Sheet>
       <MarketplaceDetail
+        onSharedConfigs={selected && (selected.kind === 'config' || (selected.kind === 'plugin' && (tab === 'installed' || installedEntry(selected, market.packages, market.installations))))
+          ? () => { setShared(selected); setSelected(null); } : undefined}
         entry={active ? selected : null}
         installed={selected ? selected.details['bundled'] === true ? { version: selected.version } : installedEntry(selected, market.packages, market.installations) : undefined}
         recoveryBlocked={selected ? market.installations.some((item) => item.id === selected.id && installationRequiresRecovery(item)) : false}

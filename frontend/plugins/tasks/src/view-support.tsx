@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { HostError, hostUi } from '@deviceforge/plugin-sdk';
 import type { HostUiComponentProps } from '@deviceforge/plugin-sdk';
 
+export const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' });
+
 export function Button(props: HostUiComponentProps['Button']) {
   const Component = hostUi().Button;
   return <Component {...props} />;
@@ -14,17 +16,10 @@ export function EmptyState(props: HostUiComponentProps['EmptyState']) {
   const Component = hostUi().EmptyState;
   return <Component {...props} />;
 }
-export function JsonResult(props: HostUiComponentProps['JsonResult']) {
-  const Component = hostUi().JsonResult;
-  return <Component {...props} />;
-}
 export function cn(...values: (string | false | null | undefined)[]) {
   return values.filter(Boolean).join(' ');
 }
-export async function copyText(value: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(value); return true; }
-  catch { return false; }
-}
+export { CopyId, type CopyMessages } from '@deviceforge/business-kit/react';
 export function useSnapshot<T>(source: { snapshot(): T; subscribe(listener: (value: T) => void): () => void }): T {
   const store = useMemo(() => ({
     snapshot: () => source.snapshot(),
@@ -32,9 +27,8 @@ export function useSnapshot<T>(source: { snapshot(): T; subscribe(listener: (val
   }), [source]);
   return useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
 }
-interface ActionOptions { quiet?: boolean; success?: string | null; pending?: string }
-export function useAction() {
-  const [state, setState] = useState<{ pending: boolean; error: unknown }>({ pending: false, error: null });
+export function useAction<Name extends string = string>() {
+  const [state, setState] = useState<{ pending: boolean; name: Name | null; error: unknown }>({ pending: false, name: null, error: null });
   const active = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
@@ -44,29 +38,41 @@ export function useAction() {
   const cancel = useCallback(() => {
     active.current?.abort();
     active.current = null;
-    if (mounted.current) setState((current) => ({ ...current, pending: false }));
+    if (mounted.current) setState({ pending: false, name: null, error: null });
   }, []);
   const run = useCallback(async (
-    action: (signal: AbortSignal) => Promise<unknown>, _options: ActionOptions = {},
+    action: (signal: AbortSignal) => Promise<unknown>, name: Name | null = null,
   ) => {
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
-    setState({ pending: true, error: null });
+    // 后台重读保留上一次错误，直到真正读到新数据。
+    setState((previous) => ({ pending: true, name, error: name === null ? previous.error : null }));
+    let failure: unknown = null;
     try { await action(controller.signal); }
-    catch (error) {
-      if (mounted.current && active.current === controller && !controller.signal.aborted)
-        setState({ pending: false, error });
-    } finally {
-      if (mounted.current && active.current === controller) setState((current) => ({ ...current, pending: false }));
-      if (active.current === controller) active.current = null;
+    catch (error) { failure = error ?? new Error('请求失败'); }
+    if (mounted.current && active.current === controller) {
+      active.current = null;
+      setState({ pending: false, name, error: failure });
     }
   }, []);
   return { ...state, run, cancel };
 }
-export function ActionError({ error }: { error: unknown }) {
-  if (!error || (error instanceof HostError && error.kind === 'cancelled')) return null;
+export function ActionError({ error, title, retry, logId }: {
+  error: unknown; title: string; retry?: () => void; logId?: string | null;
+}) {
+  if (!error) return null;
   const Component = hostUi().ErrorNotice;
-  return <Component message={error instanceof Error ? error.message : String(error)}
-    logId={error instanceof HostError ? error.logId : null} />;
+  const message = error instanceof Error ? error.message : String(error);
+  const id = error instanceof HostError ? error.logId : logId;
+  return <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-1 text-studio-note [overflow-wrap:anywhere]">
+    <Component message={message} logId={id ?? null} />
+    <span role="alert" className="font-medium">{title}</span>
+    {retry && <Button type="button" size="xs" variant="outline" onClick={retry}>重试</Button>}
+    <details className="min-w-0"><summary data-feedback="press" className="cursor-pointer">错误详情</summary>
+      <p className="select-text whitespace-pre-wrap">{message}</p>
+      {error instanceof HostError && <p className="select-text font-studio-mono">{error.status && 'HTTP ' + error.status + ' · '}{error.code}</p>}
+      {id && <code className="select-text">日志 ID {id}</code>}
+    </details>
+  </div>;
 }

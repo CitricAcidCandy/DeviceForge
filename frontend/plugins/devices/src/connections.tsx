@@ -44,7 +44,7 @@ function ConnectionForm({ scope, operations, initialProvider, onRefresh }: {
   useEffect(() => {
     invocation.current++;
     model.cancel(); observationController.current?.abort(); observationController.current = null;
-    setConfirmation(null); setObservation(null); setObserving(false);
+    setConfirmation(null); setObservation(null); setFormError(null); setObserving(false);
   }, [key, model]);
   const observe = async (target: DeviceProviderInfo) => {
     observationController.current?.abort();
@@ -64,9 +64,9 @@ function ConnectionForm({ scope, operations, initialProvider, onRefresh }: {
   const run = async (id: 'connect' | 'disconnect', target: DeviceProviderInfo, targetAddress: string) => {
     const serial = ++invocation.current;
     const source = operations.snapshot(), latest = context.devices?.snapshot();
-    if (!latest) return;
+    if (!latest) { setFormError(new Error('设备列表不可用，请重新打开连接窗口。')); return; }
     const gate = capabilityGate(latest, source.pending ? [] : source.result?.data ?? [], id, target);
-    if (!gate.capability) return;
+    if (!gate.capability) { setFormError(new Error('连接方式已变化，请重新选择设备插件。')); return; }
     setObservation(null); setFormError(null);
     let result;
     try { result = await model.run({ provider: target, capability: gate.capability, reference: null, input: { address: targetAddress } }); }
@@ -74,39 +74,51 @@ function ConnectionForm({ scope, operations, initialProvider, onRefresh }: {
     if (context.signal.aborted || serial !== invocation.current || result.phase !== 'succeeded') return;
     try { decodeDeviceBusinessResult(result.result, result.logId); }
     catch {
-      setObservation({ outcome: 'failed', message: '任务已返回，但业务结果结构未确认；未自动重新发现设备', logId: result.logId });
+      setObservation({ outcome: 'failed', message: '无法确认操作结果，请重新发现设备并检查连接状态。', logId: result.logId });
       return;
     }
     await observe(target);
   };
   const busy = state.pending || observing;
-  return <section data-product-section="devices-connect" className="space-y-4 p-5 text-xs text-foreground">
-    <div><h3 className="text-sm font-semibold">连接设备提供者</h3><p className="mt-1 leading-6 text-muted-foreground">地址格式由提供者校验。任务确认完成后重新发现；停止等待不代表后台取消。</p></div>
+  const supports = (id: string) => provider?.definition.capabilities.some((item) => item.scope === 'provider' && item.id === id && item.version === 1);
+  const unavailable = (id: 'connect' | 'disconnect') => {
+    const action = id === 'connect' ? '连接' : '断开';
+    return supports(id) ? '暂时无法' + action + '，请刷新可用操作。' : '此插件不支持按地址' + action + '。';
+  };
+  return <section data-product-section="devices-connect" className="space-y-4 p-5 text-sm text-foreground">
     <ErrorNotice error={catalogue.error} />
     <ErrorNotice error={formError} />
-    <button type="button" disabled={catalogue.pending || busy} onClick={onRefresh} className="text-primary disabled:opacity-50">{catalogue.pending ? '正在读取能力目录' : '刷新能力目录'}</button>
     {snapshot.providers.length ? <>
-      <fieldset disabled={busy} className="grid min-w-0 gap-4">
-        <label className="grid min-w-0 gap-2">连接提供者<select aria-label="连接提供者" value={provider ? selection : ''} onChange={(event) => setSelection(event.target.value)} className="min-w-0 w-full rounded-md border border-hairline bg-card px-3 py-2">
-          <option value="">选择当前运行提供者</option>
-          {snapshot.providers.map((entry) => <option key={providerKey(entry)} value={providerKey(entry)}>{entry.id} · {entry.definition.platform} · {entry.generation}</option>)}
-        </select></label>
-        <label className="grid gap-2">设备连接地址<input aria-label="设备连接地址" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="填写所选提供者支持的真实地址" className="min-w-0 w-full rounded-md border border-hairline bg-card px-3 py-2" /></label>
+      <fieldset disabled={busy} className="grid min-w-0 gap-4 @min-[520px]/device-tools:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <label className="grid min-w-0 gap-2">设备插件
+          <select value={provider ? selection : ''} onChange={(event) => setSelection(event.target.value)} className="h-10 min-w-0 w-full rounded-md border border-input bg-card px-3 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+            <option value="">请选择设备插件</option>
+            {snapshot.providers.map((entry) => <option key={providerKey(entry)} value={providerKey(entry)}>{entry.definition.platform} · {entry.id}</option>)}
+          </select>
+        </label>
+        <label className="grid min-w-0 gap-2">设备连接地址
+          <ui.Input aria-label="设备连接地址" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="例如 192.168.1.10:5555" className="h-10 min-w-0 w-full" />
+        </label>
       </fieldset>
+      {catalogue.pending ? <p role="status" className="text-muted-foreground">正在检查连接方式…</p> :
+        provider && (!connect.capability || !disconnect.capability) && <div className="flex flex-wrap items-center gap-2">
+          <p role="status" className="flex-1 text-muted-foreground">{!connect.capability && unavailable('connect')}{!disconnect.capability && unavailable('disconnect')}</p>
+          <ui.Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onRefresh}>刷新可用操作</ui.Button>
+        </div>}
       <div className="flex flex-wrap gap-2">
-        <ui.Button size="sm" disabled={!provider || !address.trim() || !connect.capability || busy} title={connect.reason ?? undefined} onClick={() => { if (provider) void run('connect', provider, address.trim()); }}>{state.phase === 'unknown' ? '明确重新连接' : '连接地址'}</ui.Button>
-        <ui.Button size="sm" variant="outline" disabled={!provider || !address.trim() || !disconnect.capability || busy} title={disconnect.reason ?? undefined} onClick={() => { if (provider) setConfirmation({ provider, address: address.trim() }); }}>断开地址</ui.Button>
-        <ui.Button size="sm" variant="ghost" disabled={!provider || busy} onClick={() => { if (provider) void observe(provider); }}>重新发现并更新目录</ui.Button>
+        <ui.Button disabled={!provider || !address.trim() || !connect.capability || busy} onClick={() => { if (provider) void run('connect', provider, address.trim()); }}>{state.phase === 'unknown' ? '重新连接' : '连接设备'}</ui.Button>
+        <ui.Button variant="outline" disabled={!provider || !address.trim() || !disconnect.capability || busy} onClick={() => { if (provider) setConfirmation({ provider, address: address.trim() }); }}>断开连接</ui.Button>
+        <ui.Button variant="ghost" disabled={!provider || busy} onClick={() => { if (provider) void observe(provider); }}>{observing ? '正在查找…' : '重新发现设备'}</ui.Button>
       </div>
-      {provider && connect.reason && <p className="leading-6 text-muted-foreground">连接：{connect.reason}</p>}
-      {provider && disconnect.reason && <p className="leading-6 text-muted-foreground">断开：{disconnect.reason}</p>}
-    </> : <p className="rounded-lg border border-dashed border-hairline p-4 leading-6 text-muted-foreground">没有运行中的设备提供者，请先在市场启用并刷新目录。</p>}
-    {state.phase === 'unknown' && <p className="text-warning">先查询任务并核对实际连接状态，再明确决定是否重新提交。</p>}
-    {observing && <p role="status">{state.phase === 'succeeded' ? '任务已完成，正在重新发现并更新目录' : '正在重新发现并更新目录'}</p>}
-    {observation && <div role="status" className="rounded-lg border border-hairline p-3 leading-6 text-muted-foreground"><p>{observation.message}</p>{observation.logId && <p className="break-all font-mono text-[10px]">目录日志 ID：{observation.logId}</p>}</div>}
+    </> : <p className="rounded-lg border border-dashed border-hairline p-4 leading-6 text-muted-foreground">暂时没有可选的设备插件。请刷新设备列表，或在插件市场检查启用状态。</p>}
+    {observing && <p role="status">正在刷新设备列表…</p>}
+    {observation && <div role={observation.outcome === 'failed' ? 'alert' : 'status'} className="rounded-lg border border-hairline p-3 text-muted-foreground">
+      <p>{observation.outcome === 'completed' ? '设备列表已刷新' : observation.message}</p>
+      {observation.logId && <p className="mt-1 select-all break-all font-mono text-xs">刷新日志 ID：{observation.logId}</p>}
+    </div>}
     <ActionStatus model={model} />
-    <WorkbenchDialog open={confirmation !== null} onOpenChange={(open) => { if (!open) setConfirmation(null); }} title="断开设备地址？" description="该地址的连接会被断开；停止等待不会回滚已执行的断开。">
-      <div className="space-y-4 p-5"><p className="break-all text-xs leading-6">提供者 {confirmation?.provider.id} / {confirmation?.provider.generation}，地址 {confirmation?.address}</p>
+    <WorkbenchDialog open={confirmation !== null} onOpenChange={(open) => { if (!open) setConfirmation(null); }} title="断开设备连接？" description="断开后需重新连接才能继续使用。停止等待不会撤销断开操作。">
+      <div className="space-y-4 p-5"><p className="break-all text-xs leading-6">{confirmation?.provider.id} · {confirmation?.address}</p>
         <div className="flex flex-wrap justify-end gap-2"><ui.Button variant="outline" onClick={() => setConfirmation(null)}>保持连接</ui.Button>
           <ui.Button variant="destructive" disabled={!confirmation || key !== providerKey(confirmation.provider) || !disconnect.capability || busy} onClick={() => {
             const target = confirmation; setConfirmation(null);

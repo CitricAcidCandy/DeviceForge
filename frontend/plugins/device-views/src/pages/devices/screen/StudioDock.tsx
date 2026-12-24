@@ -4,10 +4,13 @@ import { Bell, Camera, CircleDot, Ellipsis, Folder, LayoutGrid, LockKeyhole, Max
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@deviceforge/business-kit/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../../tooltip.tsx';
 import type { StudioControls } from './StudioStage.tsx';
+import type { DeviceScreenSource } from '@deviceforge/devices/model';
+import { DockDiagnostics } from './DockDiagnostics.tsx';
 
 import type { ScreenKey as KeyName } from '@deviceforge/business-kit/media';
 
 interface DockProps {
+  diagnostics?: DeviceScreenSource['diagnostics'];
   active: boolean;
   studio: Pick<StudioControls, 'pages' | 'actionTarget'>;
   silver: boolean;
@@ -41,7 +44,9 @@ export function DockHint({ label, reason, children }: { label: string; reason: s
   </Tooltip>;
 }
 
-export function StudioDock({ active, studio, silver, keys, apps, launcherOpen, launcher, toggleLauncher, openParams, appRef, moreRef, fullscreen, resolution, press, keyBlocked, capture, captureBlocked, record, recording, recordBlocked = null, wifi, wifiBlocked = null }: DockProps) {
+export function StudioDock({ active, studio, silver, keys, apps, launcherOpen, launcher, toggleLauncher, openParams, appRef, moreRef, fullscreen, resolution, press, keyBlocked, capture, captureBlocked, record, recording, recordBlocked = null, wifi, wifiBlocked = null, diagnostics }: DockProps) {
+  const [debugOpen, setDebugOpen] = useState(false);
+  useLayoutEffect(() => setDebugOpen(false), [diagnostics, active]);
   const bar = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(708);
   const [notice, setNotice] = useState('');
@@ -55,6 +60,7 @@ export function StudioDock({ active, studio, silver, keys, apps, launcherOpen, l
   }, []);
   const navigationWidth = Math.max(120, Math.min(216, width - 320));
   const slots = Math.max(0, Math.floor((width - navigationWidth) / 80) - 1);
+  const inlineDebug = slots >= (wifi ? 4 : 3);
   const pages = studio.pages ?? [];
   function invoke(button: HTMLButtonElement, action: string) {
     const scope = action === 'focus' || action === 'search' ? 'shell' : 'device';
@@ -97,9 +103,10 @@ export function StudioDock({ active, studio, silver, keys, apps, launcherOpen, l
   const menuAction = (label: string, action: string, Icon: typeof Plus) => <DropdownMenuItem onSelect={() => {
     if (moreRef.current) invoke(moreRef.current, action);
   }}><Icon />{label}</DropdownMenuItem>;
-  return <TooltipProvider><div ref={bar} data-studio-dock={active || undefined} role="group" aria-label="画布操作"
+  return <TooltipProvider><div ref={bar} data-studio-dock={active || undefined} data-surface-protected="" role="group" aria-label="画布操作"
     style={{ gridTemplateColumns: `1fr minmax(0,${navigationWidth}px) 1fr` }}
     className={`absolute left-1/2 z-10 grid h-[42px] w-[calc(100%-16px)] max-w-[708px] -translate-x-1/2 items-center rounded-full text-studio-black ${silver ? 'bg-white' : 'bg-studio-action-soft'} ${studio.actionTarget ? 'bottom-8 @max-[680px]/device-screen:bottom-[9px]' : 'bottom-24'}`}>
+    {debugOpen && diagnostics && <DockDiagnostics tools={diagnostics} close={() => setDebugOpen(false)} />}
     {notice && <button type="button" className="absolute bottom-full left-1/2 mb-1 -translate-x-1/2 rounded-lg bg-card px-2 py-1 text-xs" onClick={() => setNotice('')}><span role="status">{notice}</span> ×</button>}
     <div className={group}>
       {apps && <DockHint label="打开设备应用" reason={null}>
@@ -126,11 +133,14 @@ export function StudioDock({ active, studio, silver, keys, apps, launcherOpen, l
         </DockHint>
         <DropdownMenuContent side="top" align="end">{wifiItems}</DropdownMenuContent>
       </DropdownMenu>}
+      {diagnostics && inlineDebug && <button type="button" className={`${buttonClass} text-xs font-semibold`}
+        aria-expanded={debugOpen} onClick={() => setDebugOpen(open => !open)}>{diagnostics.title}</button>}
       <DropdownMenu>
         <DockHint label="更多工具" reason={null}>
           <DropdownMenuTrigger asChild><button type="button" ref={moreRef} className={`${buttonClass} @max-[216px]/device-screen:absolute @max-[216px]/device-screen:bottom-full @max-[216px]/device-screen:right-0 @max-[216px]/device-screen:bg-card`}><Ellipsis /></button></DropdownMenuTrigger>
         </DockHint>
         <DropdownMenuContent side="top" align="end" className="max-h-[min(60vh,420px)] overflow-y-auto">
+          {diagnostics && !inlineDebug && <DropdownMenuItem onSelect={() => setDebugOpen(true)}><Terminal />{diagnostics.title} 调试</DropdownMenuItem>}
           {slots < 3 && wifiItems}
           {[...right.slice(slots), ...left.slice(slots), ...more].map(({ label, Icon, reason, run }) => (
             <DropdownMenuItem key={label} disabled={reason !== null} onSelect={reason === null ? run : undefined} className="max-w-64 wrap-anywhere">

@@ -65,7 +65,8 @@ async function fixture(unit: TestContext, options: { reduced?: boolean; media?: 
   unit.mock.method(globalThis, 'fetch', async () => { network++; throw new Error('市场动画单元禁止真实网络'); });
   const { createRoot } = await import('react-dom/client');
   const { AnimatedContent } = await import('../plugins/marketplace/src/workbench/studio/react-bits/animated-content.tsx');
-  const target = w.document.querySelector('main'); assert.ok(target);
+  const main = w.document.querySelector('main'); assert.ok(main);
+  const target = main;
   const root = createRoot(target);
   let mounted = true, actions = 0;
   async function unmount() {
@@ -143,6 +144,30 @@ test('快速更换动画目标与隐藏时撤销旧作用域，按钮不等待�
   assert.equal(state.listenerCount(), 0);
   assert.equal(state.target.childElementCount, 0);
   assert.equal(state.network(), 0);
+});
+
+test('工作台减少动态效果和系统偏好分别生效，切换时保留市场输入', async (unit) => {
+  const state = await fixture(unit);
+  const shell = state.target;
+  shell.setAttribute('data-navigation-collapsed', 'false');
+  await state.render();
+  const button = state.content();
+  async function setReduced(value: boolean) {
+    await act(async () => {
+      shell.classList.toggle('reduce-motion', value);
+      window.dispatchEvent(new window.Event('deviceforge:motionchange'));
+    });
+  }
+  await setReduced(true);
+  assert.equal(state.contexts[0]?.reverted, 1);
+  await state.render({ animationKey: '详情' });
+  assert.equal(state.contexts.length, 1);
+  await state.reduce(true);
+  await setReduced(false);
+  assert.equal(state.contexts.length, 1);
+  await state.reduce(false);
+  assert.equal(state.contexts.length, 2);
+  assert.equal(state.content(), button);
 });
 
 test('动态启用减少运动会撤销当前动画，保留内容输入并在卸载时解除媒体订阅', async (unit) => {

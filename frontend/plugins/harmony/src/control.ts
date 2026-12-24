@@ -13,22 +13,54 @@ export function harmonyTarget({ selection, selected, providers }: DeviceSnapshot
   if (!selection || selected?.state !== 'online' || !sameDevice(selection, selected.reference)) return null;
   const provider = providers.find(p => p.id === selection.providerId && p.generation === selection.generation);
   if (provider?.definition.platform !== 'harmony') return null;
-  const available = (id: 'screenshot' | 'input' | 'app.install') => provider?.definition.capabilities.some(c =>
-    c.scope === 'device' && c.access === 'write' && c.id === id && c.version === 1 && c.operation === 'plugin.harmony-device.' + id) &&
+  const available = (id: 'screenshot' | 'input' | 'app.install' | 'debug.query') => provider.definition.capabilities.some(c =>
+    c.scope === 'device' && c.access === (id === 'debug.query' ? 'read' : 'write') && c.id === id && c.version === 1 && c.operation === 'plugin.harmony-device.' + id) &&
     selected.capabilities.some(c => c.id === id && c.version === 1 && c.available);
   if (!available('screenshot')) return null;
-  return { reference: selection, input: !!available('input'), install: !!available('app.install') };
+  return { reference: selection, input: !!available('input'), install: !!available('app.install'), debug: available('debug.query') };
+}
+
+export function diagnostics(context: HostContext, reference: DeviceRef, lifetime: AbortSignal) {
+  const queries = {
+    '系统版本': 'param get const.ohos.fullname',
+    '设备时间': 'date',
+    '运行时长': 'uptime',
+    'CPU 占用': 'hidumper --cpuusage',
+    '内存详情': 'cat /proc/meminfo',
+    '磁盘空间': 'df -h',
+    '进程列表': 'ps -A',
+    '应用包名': 'bm dump -a',
+    '网络地址': 'ifconfig',
+  };
+  return {
+    title: 'HDC',
+    commands: Object.entries(queries).map(([label, command]) => ({
+      label, command: 'hdc shell ' + command,
+      async run(signal: AbortSignal) {
+        const active = AbortSignal.any([signal, lifetime, context.signal]);
+        active.throwIfAborted();
+        const target = context.devices && harmonyTarget(context.devices.snapshot());
+        if (!target?.debug || !sameDevice(reference, target.reference)) throw new Error('鸿蒙设备或能力已变化');
+        const { result } = await invokeHarmony(context, reference, active, 'debug.query', command);
+        if (!isRecord(result) || result.device_id !== reference.localId || result.command !== command || typeof result.output !== 'string')
+          throw new Error('HDC 返回结果不匹配');
+        return result.output;
+      },
+    })),
+  };
 }
 
 export async function invokeHarmony(context: HostContext, reference: DeviceRef, active: AbortSignal,
-  capability: 'input' | 'screenshot' | 'mirror.status', action?: Input) {
+  capability: 'input' | 'screenshot' | 'mirror.status' | 'debug.query', action?: Input | string) {
   const { devices } = context;
   if (!devices) throw new Error('设备服务不可用');
   const runner = createJobRunner({
     submit: (_, __, current) => devices.invoke({
       providerId: reference.providerId, generation: reference.generation,
       deviceId: capability === 'mirror.status' ? null : reference.localId,
-      capability, version: 1, input: capability === 'input' && action ? { action } : {},
+      capability, version: 1,
+      input: capability === 'debug.query' && typeof action === 'string' ? { command: action }
+        : capability === 'input' && action && typeof action !== 'string' ? { action } : {},
     }, current),
     getJob: (id, current) => context.getJob(id, current),
     cancelJob: (id, current) => context.cancelJob(id, current),

@@ -1,11 +1,11 @@
 {
   "manifest_version": 1,
   "id": "deviceforge_tasks",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "name": "任务与日志",
-  "description": "通过公开历史、取消、日志查询和产物能力管理后台任务。",
+  "description": "查看后台任务进度，取消正在运行的任务，或从日志找到相关任务和文件。",
   "market": {
-    "summary": "可热拔插的任务工作区，支持筛选、分页、日志查询与产物校验下载。",
+    "summary": "查任务进度、搜索日志，下载任务生成的文件。",
     "keywords": ["任务", "日志", "产物"],
     "categories": ["function", "ui"],
     "applies_to": ["deviceforge"],

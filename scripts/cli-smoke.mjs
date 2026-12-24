@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { npmCommand, spawnManaged } from '../cli/src/processes.mjs';
 import { inside } from '../cli/src/paths.mjs';
+import { verifyMcpModes } from '../cli/tests/mcp-contract.mjs';
 import { packFixture } from './cli-smoke-fixture.mjs';
 import { installNativePlugins, verifyNativePlugins } from './cli-smoke-native.mjs';
 import { verifyLiveInstallation } from './cli-smoke-lifecycle.mjs';
@@ -48,6 +49,8 @@ const pluginDirectory = join(temporary, '独立插件');
 const cooperativeMarkers = join(temporary, '合作资源标记');
 environment.APK_PLUGIN_DIR = relative(process.cwd(), pluginDirectory);
 delete environment.APK_PERFORMANCE_PLUGIN;
+// 只隔离验收子进程，不能让本机的外部绑定替代正式包内置 Index。
+delete environment.DEVICEFORGE_INGRESS_CONFIG;
 const token = randomBytes(32).toString('hex');
 environment.APK_API_TOKEN = token;
 const runNpx = (args) =>
@@ -151,6 +154,9 @@ try {
   );
   const webPort = await port();
   const mcpPort = await port();
+  const localMcp = `http://127.0.0.1:${mcpPort}/mcp`;
+  const fullMcp = `${localMcp}?mode=full`;
+  const localWeb = `http://127.0.0.1:${webPort}`;
   const marketplaceUrl = `http://127.0.0.1:${await port()}`;
   shutdownTarget = {
     url: `http://127.0.0.1:${webPort}/api/v2/system/shutdown`,
@@ -188,6 +194,8 @@ try {
     await delay(50);
   }
   assert.match(output, /监听 0.0.0.0/);
+  assert.ok(output.includes(`MCP：${localMcp}\n`));
+  assert.match(output, /MCP \/mcp（宿主内置）：Index/);
   assert.ok(!output.includes(token));
   assert.ok(output.includes(`市场来源：${marketplaceUrl}`));
   assert.equal((await readdir(dataDirectory)).includes('resources'), false);
@@ -208,10 +216,12 @@ try {
     `http://127.0.0.1:${webPort}`,
     shutdownTarget.headers,
   );
+  evidence.stage = '显式令牌 Web 端口 MCP 三入口';
+  await verifyMcpModes(`${localWeb}/mcp`, localWeb, shutdownTarget.headers);
   evidence.stage = '显式令牌普通业务';
   authorizedPhase.ordinary_business = await verifyOrdinaryNpx({
-    base: `http://127.0.0.1:${webPort}`,
-    mcp: `http://127.0.0.1:${mcpPort}/mcp`,
+    base: localWeb,
+    mcp: fullMcp,
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     ordinary,
   });
@@ -230,8 +240,8 @@ try {
     fixture,
     dataDirectory,
     pluginDirectory,
-    base: `http://127.0.0.1:${webPort}`,
-    mcp: `http://127.0.0.1:${mcpPort}/mcp`,
+    base: localWeb,
+    mcp: fullMcp,
     headers,
   });
   evidence.stage = '显式令牌统一发现';
@@ -242,8 +252,8 @@ try {
     runNpx,
     prefix,
     dataDirectory,
-    base: `http://127.0.0.1:${webPort}`,
-    mcp: `http://127.0.0.1:${mcpPort}/mcp`,
+    base: localWeb,
+    mcp: fullMcp,
     headers,
   });
   evidence.stage = '显式令牌既有服务';
@@ -270,13 +280,7 @@ try {
     }
     assert.equal(result.status, 'succeeded');
     assert.equal(result.result.message, 'npm 包依赖可用');
-    const reply = await fetch(mcp, {
-      method: 'POST',
-      headers: { ...headers, accept: 'application/json, text/event-stream', origin: base },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
-    });
-    assert.equal(reply.status, 200);
-    const tools = (await reply.json()).result.tools;
+    const tools = await verifyMcpModes(mcp, base, headers);
     for (const name of [
       'plugin.npx_demo.echo',
       'plugin.echo.echo',
@@ -287,10 +291,10 @@ try {
       'plugin.performance_demo.sample',
       'plugin.cooperative_demo.wait',
     ]) {
-      assert.ok(tools.some((tool) => tool.name === name));
+      assert.ok(tools.includes(name), `full 缺少 ${name}`);
     }
-    await verifyNativePlugins({ base, mcp, headers, cooperativeMarkers });
-    await verifyNpxAlias({ base, mcp, headers });
+    await verifyNativePlugins({ base, mcp: `${mcp}?mode=full`, headers, cooperativeMarkers });
+    await verifyNpxAlias({ base, mcp: `${mcp}?mode=full`, headers });
     assert.equal(
       (await fetch(`http://${address}:${mcpPort}/api/v1/health`, { headers })).status,
       404,
@@ -371,6 +375,8 @@ try {
   assert.match(anonymousOutput, /DeviceForge 已启动/);
   assert.ok(anonymousOutput.includes('市场来源：http://127.0.0.1:7040'));
   assert.match(anonymousOutput, /监听 0.0.0.0/);
+  assert.ok(anonymousOutput.includes(`MCP：${localMcp}\n`));
+  assert.match(anonymousOutput, /MCP \/mcp（宿主内置）：Index/);
   assert.ok(!anonymousOutput.includes(token));
   const anonymousHeaders = { 'content-type': 'application/json' };
   assert.equal(Object.hasOwn(anonymousHeaders, 'authorization'), false);
@@ -385,10 +391,12 @@ try {
     `http://127.0.0.1:${webPort}`,
     anonymousHeaders,
   );
+  evidence.stage = '默认免令牌 Web 端口 MCP 三入口';
+  await verifyMcpModes(`${localWeb}/mcp`, localWeb, anonymousHeaders);
   evidence.stage = '默认免令牌普通业务';
   anonymousPhase.ordinary_business = await verifyOrdinaryNpx({
-    base: `http://127.0.0.1:${webPort}`,
-    mcp: `http://127.0.0.1:${mcpPort}/mcp`,
+    base: localWeb,
+    mcp: fullMcp,
     headers: anonymousHeaders,
     ordinary,
   });
@@ -401,20 +409,8 @@ try {
       await fetch(`${base}/api/v2/operations`, { signal: AbortSignal.timeout(3000) }),
     );
     assert.ok(operations.some((item) => item.id === 'plugin.cooperative_demo.wait'));
-    const reply = await fetch(`http://${address}:${mcpPort}/mcp`, {
-      method: 'POST',
-      headers: { ...anonymousHeaders, accept: 'application/json, text/event-stream', origin: base },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
-      signal: AbortSignal.timeout(3000),
-    });
-    assert.equal(reply.status, 200);
-    const logId = reply.headers.get('x-deviceforge-log-id');
-    assert.match(logId, logIdPattern);
-    const body = await reply.json();
-    assert.equal(body.id, 2);
-    assert.equal(body.error, undefined);
-    assert.equal(body.result._meta['deviceforge/log_id'], logId);
-    assert.ok(body.result.tools.some((item) => item.name === 'plugin.cooperative_demo.wait'));
+    const tools = await verifyMcpModes(`http://${address}:${mcpPort}/mcp`, base, anonymousHeaders);
+    assert.ok(tools.includes('plugin.cooperative_demo.wait'));
   }
   await verifyNpxDeviceProvider({
     root,
@@ -422,8 +418,8 @@ try {
     runNpx,
     prefix,
     dataDirectory,
-    base: `http://127.0.0.1:${webPort}`,
-    mcp: `http://127.0.0.1:${mcpPort}/mcp`,
+    base: localWeb,
+    mcp: fullMcp,
   });
   await verifyNpxNestedArtifacts({
     root,
@@ -432,12 +428,12 @@ try {
     prefix,
     dataDirectory,
     pluginDirectory,
-    base: `http://127.0.0.1:${webPort}`,
-    mcp: `http://127.0.0.1:${mcpPort}/mcp`,
+    base: localWeb,
+    mcp: fullMcp,
   });
   await verifyNpxAlias({
-    base: `http://127.0.0.1:${webPort}`,
-    mcp: `http://127.0.0.1:${mcpPort}/mcp`,
+    base: localWeb,
+    mcp: fullMcp,
     headers: anonymousHeaders,
   });
   evidence.stage = '默认免令牌统一发现';
@@ -448,8 +444,8 @@ try {
     runNpx,
     prefix,
     dataDirectory,
-    base: `http://127.0.0.1:${webPort}`,
-    mcp: `http://127.0.0.1:${mcpPort}/mcp`,
+    base: localWeb,
+    mcp: fullMcp,
     headers: anonymousHeaders,
   });
   const anonymousShutdown = await assertJsonReply(
@@ -490,7 +486,7 @@ try {
   evidence.stage = '完成';
   evidence.passed = true;
   console.log(
-    `npx 打包运行验收通过：显式令牌授权与拒绝、同 tgz 默认免令牌 0.0.0.0 启动、无 Authorization HTTP/MCP 与日志 ID、启动后安装/加载/卸载/重载、Node 依赖与 ${native.length} 个 release 原生插件、公开设备示例实际安装/发现/HTTP与MCP能力调用/新旧代际、回显/产物复制/MessagePack/MCP/合成采样、合作任务/显式取消/卸载清理、相对插件目录、安装脚本禁用、${addresses.length} 个本机/局域网地址与两阶段正常退出/监听释放；未验证真实设备`,
+    `npx 打包运行验收通过：显式令牌授权与拒绝、同 tgz 默认免令牌 0.0.0.0 启动、默认 /mcp 两工具、full 与 compact、无 Authorization HTTP/MCP 与日志 ID、启动后安装/加载/卸载/重载、Node 依赖与 ${native.length} 个 release 原生插件、公开设备示例实际安装/发现/HTTP与MCP能力调用/新旧代际、回显/产物复制/MessagePack/MCP/合成采样、合作任务/显式取消/卸载清理、相对插件目录、安装脚本禁用、${addresses.length} 个本机/局域网地址与两阶段正常退出/监听释放；未验证真实设备`,
   );
 } catch (error) {
   evidence.failure = { name: error.name, code: error.code, stage: evidence.stage };

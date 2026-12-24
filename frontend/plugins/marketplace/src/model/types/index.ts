@@ -35,9 +35,13 @@ export interface MarketplaceEntry {
 }
 
 export interface MarketplaceQuery {
+  readonly id?: string;
   readonly view?: 'latest' | 'all';
   readonly kind?: MarketplaceKind;
   readonly category?: string;
+  readonly project?: string;
+  readonly scope?: string;
+  readonly function_category?: string;
   readonly applies_to?: string;
   readonly supports_mcp?: MarketplaceMcp;
   readonly supports_agent?: boolean;
@@ -50,6 +54,7 @@ export interface MarketplaceQuery {
 }
 
 export interface MarketplaceSnapshot {
+  readonly classifications?: import('../classification.ts').PluginClassification;
   readonly entries: readonly MarketplaceEntry[];
   readonly total: number;
   readonly offset: number;

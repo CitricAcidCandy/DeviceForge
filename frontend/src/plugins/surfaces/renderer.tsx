@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import {
-  Activity, Box, Command, Crosshair, List, Minimize2, Puzzle, RotateCcw, Search,
+  Activity, Box, Command, Crosshair, Layers, List, Minimize2, Puzzle, RotateCcw, Search,
   SlidersHorizontal, Terminal, Wrench, X, Zap,
 } from 'lucide-react';
 import type { SurfaceContributionInfo } from '../../plugin-sdk/index.ts';
-import { moveWithin, resizeWithin } from './geometry.ts';
-import type { Rect, ResizeDirection } from './geometry.ts';
+import { moveFree, moveWithin, resizeFree, resizeWithin } from './geometry.ts';
+import { registerNavigationDock } from '../navigation.ts';
+import type { Rect, ResizeDirection, WindowLayoutMode } from './geometry.ts';
 import type { MountedView, SurfaceController, SurfaceWindowSnapshot } from './renderer-contract.ts';
 const cn = (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(' ');
 
@@ -50,7 +52,7 @@ export function disposeRenderer(controller: SurfaceController): void {
 export function attachDock(controller: SurfaceController, presentationId: string): () => void {
   const presentation = controller.presentationInfo(presentationId);
   if (!presentation) return () => {};
-  if (presentation.layout === 'toolbar' || presentation.layout === 'menu') ensureOverlay(controller, presentation.anchor.ownerDocument);
+  if (presentation.layout !== 'overlay') ensureOverlay(controller, presentation.anchor.ownerDocument);
   // 独立子节点让新旧挂载互不覆盖，避免父组件提交期间同步卸载。
   const container = presentation.anchor.ownerDocument.createElement('div');
   container.style.display = 'contents';
@@ -86,21 +88,45 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
   void revision;
   const all = controller.contributionsFor(presentationId);
   const items = all.filter((item) => item.state === 'active');
+  // 同一扩展面可以同时提供普通内容和浮窗。只读覆盖层绝不生成交互入口。
+  const layout = presentation?.layout;
+  const mixed = layout === 'tabs' || layout === 'inline';
+  const tools = mixed ? items.filter(item => item.presentation?.mode === 'floating')
+    : layout === 'overlay' ? [] : items;
+  const content = mixed ? items.filter(item => item.presentation?.mode !== 'floating')
+    : layout === 'overlay' ? items : [];
   const suppressed = all.filter((item) => item.state === 'suppressed').length;
+  const embedded = useRef(new Map<string, HTMLElement>());
+
+  useLayoutEffect(() => registerNavigationDock(controller, (request, present) => {
+    if (!presentation || !presentation.anchor.isConnected ||
+        presentation.anchor.closest('[hidden],[inert]')) return null;
+    const index = items.findIndex(item => item.provider.pluginId === request.pluginId &&
+      request.locationId === 'surface:' + presentation.surface.id + ':' + item.id);
+    if (index < 0) return null;
+    const item = items[index]!;
+    const toolIndex = tools.indexOf(item);
+    if (presentation.layout === 'tabs' && toolIndex < 0) {
+      if (selected !== item.id) { if (present) setSelected(item.id); return null; }
+    } else if (presentation.layout === 'menu' || (tools.length > 6 && toolIndex >= 5)) {
+      if (!menuOpen) { if (present) setMenuOpen(true); return null; }
+    }
+    return buttons.current.get(item.id) ?? embedded.current.get(item.id) ?? null;
+  }), [controller, presentation, items, tools, menuOpen, selected]);
 
   useEffect(() => {
     const release = controller.registerDockFocus(presentationId, (contributionId) => {
       const target = buttons.current.get(contributionId) ??
         buttons.current.get(contributionId.replace(/^open:/, '')) ??
-        [...buttons.current.values()][0];
+        toolbarRef.current?.querySelector<HTMLButtonElement>('[data-surface-more]') ?? [...buttons.current.values()][0];
       try { target?.focus({ preventScroll: true }); } catch { /* 入口可能刚被撤销。 */ }
     });
     return () => { void release(); };
   }, [controller, presentationId]);
 
   useEffect(() => {
-    if (!items.length || (presentation?.layout !== 'menu' && items.length <= 6)) setMenuOpen(false);
-  }, [items.length, presentation?.layout]);
+    if (!tools.length || (layout !== 'menu' && tools.length <= 6)) setMenuOpen(false);
+  }, [tools.length, layout]);
 
   // 操作区经常位于滚动抽屉或裁剪容器，菜单进入浏览器顶层并跟随触发器。
   useLayoutEffect(() => {
@@ -129,7 +155,7 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
       viewport.removeEventListener('scroll', position, true);
       if (panel.isConnected && panel.hidePopover) panel.hidePopover();
     };
-  }, [menuOpen, items.length]);
+  }, [menuOpen, tools.length]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -153,10 +179,13 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
 
   if (!presentation) return null;
   if (!items.length) return presentation.layout === 'toolbar' ? <div hidden data-surface-toolbar={presentation.surface.id} /> : null;
-  const { layout, surface } = presentation;
+  const { surface } = presentation;
   const title = controller.title(surface);
-  const choices = items.filter(item => item.key && all.some(other => other.key === item.key && other.state === 'suppressed')).map(item => {
+  const canvas = presentation.anchor.hasAttribute('data-device-canvas-surface');
+  const choices = (entries: typeof items) => entries.filter(item => item.key && all.some(other => other.key === item.key && other.state === 'suppressed')).map(item => {
     const options = all.filter(other => other.key === item.key && ['active', 'suppressed'].includes(other.state));
+    // 同一工具的新旧协议并存时只保留当前入口，不额外占用画布放置选择框。
+    if (canvas && options.every(option => option.title === item.title)) return null;
     const preferred = controller.preference(surface, item.key!);
     return <select key={item.key} aria-label={item.title + ' · 选择提供者'} title="选择提供者"
       className="max-w-36 rounded-md border border-hairline bg-card px-1 text-xs text-ink"
@@ -166,34 +195,37 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
       {options.map(option => <option key={option.id} value={option.id}>{option.title} · {option.provider.pluginId}</option>)}
     </select>;
   });
-  if (layout === 'inline' || layout === 'tabs' || layout === 'overlay') {
-    const active = items.find(item => item.id === selected) ?? items[0]!;
+  let body = null;
+  if (content.length) {
+    const active = content.find(item => item.id === selected) ?? content[0]!;
     const overlay = layout === 'overlay';
-    return <div data-surface-layout={layout} className={overlay ? 'pointer-events-none absolute inset-0 overflow-hidden' : 'min-w-0'}>
-      {!overlay && choices}
+    body = <div data-surface-layout={layout} className={overlay ? 'pointer-events-none absolute inset-0 overflow-hidden' : 'min-w-0'}>
+      {!overlay && choices(content)}
       {layout === 'tabs' && <div role="tablist" aria-label={title} className="flex gap-1 overflow-x-auto">
-        {items.map((item, index) => <button type="button" key={item.id} role="tab" aria-selected={item === active}
+        {content.map((item, index) => <button type="button" key={item.id} role="tab" aria-selected={item === active}
           id={presentationId + '-tab-' + index} aria-controls={presentationId + '-panel'} tabIndex={item === active ? 0 : -1}
           className="shrink-0 rounded-md px-2 py-1 text-xs hover:bg-surface-hover aria-selected:bg-studio-selected"
           onClick={() => setSelected(item.id)} onKeyDown={event => {
-            const next = event.key === 'ArrowRight' ? (index + 1) % items.length : event.key === 'ArrowLeft' ?
-              (index - 1 + items.length) % items.length : event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : -1;
+            const next = event.key === 'ArrowRight' ? (index + 1) % content.length : event.key === 'ArrowLeft' ?
+              (index - 1 + content.length) % content.length : event.key === 'Home' ? 0 : event.key === 'End' ? content.length - 1 : -1;
             if (next < 0) return;
             event.preventDefault();
-            setSelected(items[next]!.id);
+            setSelected(content[next]!.id);
             event.currentTarget.ownerDocument.getElementById(presentationId + '-tab-' + next)?.focus();
           }}>{item.title}</button>)}
       </div>}
       <div {...(layout === 'tabs' ? { role: 'tabpanel', id: presentationId + '-panel',
-        'aria-labelledby': presentationId + '-tab-' + items.indexOf(active) } : {})}>
-        {(layout === 'tabs' ? [active] : items).map(item => <EmbeddedView key={item.id + ':' + item.provider.generation}
-          controller={controller} presentationId={presentationId} contributionId={item.id} overlay={overlay} />)}
+        'aria-labelledby': presentationId + '-tab-' + content.indexOf(active) } : {})}>
+        {(layout === 'tabs' ? [active] : content).map(item => <EmbeddedView key={item.id + ':' + item.provider.generation}
+          controller={controller} presentationId={presentationId} contributionId={item.id} overlay={overlay} embedded={embedded.current} />)}
       </div>
     </div>;
   }
-  const direct = layout === 'menu' ? [] : items.length > 6 ? items.slice(0, 5) : items;
-  const overflow = items.slice(direct.length);
+  const direct = layout === 'menu' ? [] : tools.length > 6 ? tools.slice(0, 5) : tools;
+  const overflow = tools.slice(direct.length);
   const renderItem = (item: SurfaceContributionInfo, inMenu = false) => {
+    const labelled = (canvas || mixed) && !inMenu;
+    const prefix = item.title.trimStart().split(/\s+/, 1)[0] ?? '';
     const window = item.kind === 'view' ? controller.windowFor(presentationId, item.id) : null;
     const state = window?.state ?? null;
     const collapsed = window?.collapsed ?? false;
@@ -212,18 +244,25 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
         onClick={() => { setMenuOpen(false); controller.openContribution(presentationId, item.id); }}
         className={cn(
           'inline-flex h-9 shrink-0 items-center justify-center rounded-full text-studio-black hover:bg-surface-hover',
-          inMenu ? 'w-full justify-start gap-2 px-3 text-left text-xs font-medium' : 'size-9',
+          inMenu ? 'w-full justify-start gap-2 px-3 text-left text-xs font-medium'
+            : labelled ? 'gap-1.5 px-2 text-xs font-medium' : 'size-9',
           state !== null && 'bg-studio-selected',
         )}
       >
         <SurfaceIcon name={item.icon} />
+        {labelled && <span className="max-w-32 truncate @max-[520px]/device-screen:max-w-12">
+          {prefix}<span className="@max-[520px]/device-screen:hidden">{item.title.trimStart().slice(prefix.length)}</span>
+        </span>}
         {inMenu && <span className="truncate">{item.title}</span>}
       </button>
     );
   };
   const definition = controller.presentationInfo(presentationId);
-  const collapsed = items.some((item) => item.kind === 'view' && controller.windowFor(presentationId, item.id)?.collapsed);
-  return (
+  const collapsedWindows = tools
+    .map((item) => item.kind === 'view' ? controller.windowFor(presentationId, item.id) : null)
+    .filter((win): win is SurfaceWindowSnapshot => !!win?.collapsed);
+  const collapsed = collapsedWindows.length > 0;
+  const toolbar = tools.length > 0 && (
     <div
       ref={toolbarRef}
       role="toolbar"
@@ -238,7 +277,7 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
         }
       }}
     >
-      {choices}
+      {choices(tools)}
       {direct.map((item) => renderItem(item))}
       {overflow.length > 0 && (
         <div className="relative flex shrink-0">
@@ -278,18 +317,32 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
       )}
       {collapsed && (
         <span role="status" data-surface-space-hint=""
-          className="max-w-60 truncate rounded-full bg-warning/10 px-2 text-[11px] text-warning">
-          空间不足，工具已收起；放大窗口或关闭遮挡区域后可恢复
+          className="inline-flex max-w-80 items-center gap-1.5 rounded-full bg-warning/10 px-2 py-0.5 text-[11px] text-warning">
+          <span className="truncate">空间不足，工具已收起；放大窗口、关闭遮挡或切换自由布局打开</span>
+          <button
+            type="button"
+            data-surface-open-free=""
+            aria-label="以自由布局打开工具窗"
+            onClick={() => { for (const win of collapsedWindows) controller.setWindowLayoutMode(win.id, 'free'); }}
+            className="shrink-0 rounded-full bg-card px-2 py-0.5 font-medium text-studio-black shadow-xs hover:bg-surface-hover"
+          >
+            自由布局打开
+          </button>
         </span>
       )}
       <span className="sr-only" data-surface-definition={definition ? `${definition.surface.id}@${definition.surface.version}` : ''}>
-        {items.length} 个工具
+        {tools.length} 个工具
       </span>
     </div>
   );
+  // 外壳提供独立入口时，浮窗贡献不在页面内创建工具行。无外壳的呈现仍能就地打开。
+  const outlet = mixed && toolbar && presentation.anchor.closest('[data-surface-scope]')
+    ?.querySelector<HTMLElement>('[data-surface-floating-outlet]');
+  return <>{outlet ? createPortal(toolbar, outlet) : toolbar}{body}</>;
 }
 
-function EmbeddedView({ controller, presentationId, contributionId, overlay }: {
+function EmbeddedView({ controller, presentationId, contributionId, overlay, embedded }: {
+  embedded: Map<string, HTMLElement>;
   controller: SurfaceController; presentationId: string; contributionId: string; overlay: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -310,10 +363,12 @@ function EmbeddedView({ controller, presentationId, contributionId, overlay }: {
       const current = controller.embeddedView(presentationId, contributionId);
       if (cancellation.signal.aborted || !current || current.error || current.identity !== identity) return release(lease);
       binding.current = { lease, signature: current.signature };
+      embedded.set(contributionId, element);
       if (current.signature !== view.signature) lease.setTarget(current.target);
     }).catch(() => { if (!cancellation.signal.aborted) setError('扩展视图加载失败'); });
     return () => {
       cancellation.abort();
+      embedded.delete(contributionId);
       if (binding.current) void release(binding.current.lease);
       binding.current = null;
       element.remove();
@@ -336,19 +391,37 @@ function SurfaceOverlay({ controller }: { controller: SurfaceController }) {
   const subscribe = useCallback((listener: () => void) => controller.subscribe(listener), [controller]);
   useSyncExternalStore(subscribe, controller.revision, controller.revision);
   const windows = controller.allWindows();
-  return <>{windows.map((item) => <SurfaceWindow key={item.id} controller={controller} windowId={item.id} />)}</>;
+  const activeInteraction = windows.find((item) => item.interacting);
+  return <>
+    {activeInteraction && (
+      <div
+        data-surface-interaction-shield=""
+        aria-hidden="true"
+        onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); }}
+        onPointerMove={(event) => { event.preventDefault(); event.stopPropagation(); }}
+        onPointerUp={(event) => { event.preventDefault(); event.stopPropagation(); }}
+        style={{
+          position: 'fixed', inset: 0, zIndex: Math.max(0, activeInteraction.z - 1),
+          pointerEvents: 'auto', touchAction: 'none',
+        }}
+      />
+    )}
+    {windows.map((item) => <SurfaceWindow key={item.id} controller={controller} windowId={item.id} />)}
+  </>;
 }
 
 interface Interaction {
   readonly mode: 'move' | 'resize';
+  readonly layoutMode: WindowLayoutMode;
   readonly direction?: ResizeDirection;
   readonly pointerId: number;
   readonly startX: number;
   readonly startY: number;
   readonly rect: Rect;
-  readonly cell: Rect;
+  readonly container: Rect;
   readonly minimum: { width: number; height: number };
   readonly maximum: { width: number; height: number };
+  readonly cleanup?: () => void;
 }
 
 function SurfaceWindow({ controller, windowId }: { controller: SurfaceController; windowId: string }) {
@@ -438,8 +511,9 @@ function SurfaceWindow({ controller, windowId }: { controller: SurfaceController
     const active = interaction.current;
     if (!active) return;
     interaction.current = null;
+    active.cleanup?.();
     try {
-      if (rootRef.current?.hasPointerCapture(active.pointerId)) rootRef.current.releasePointerCapture(active.pointerId);
+      if (rootRef.current?.hasPointerCapture?.(active.pointerId)) rootRef.current.releasePointerCapture(active.pointerId);
     } catch { /* 指针可能由浏览器自动释放。 */ }
     controller.cancelWindowInteraction(windowId);
   }, [controller, windowId]);
@@ -447,43 +521,100 @@ function SurfaceWindow({ controller, windowId }: { controller: SurfaceController
   useEffect(() => {
     const blur = () => { if (interaction.current) cancelInteraction(); };
     window.addEventListener('blur', blur);
-    return () => window.removeEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('blur', blur);
+      interaction.current?.cleanup?.();
+    };
   }, [cancelInteraction]);
 
   if (!snapshot) return null;
   const visible = snapshot.state === 'open' && !snapshot.collapsed;
 
+  function applyInteractionMove(active: Interaction, clientX: number, clientY: number) {
+    const dx = clientX - active.startX, dy = clientY - active.startY;
+    const rect = active.layoutMode === 'free'
+      ? (active.mode === 'move'
+        ? moveFree(active.rect, active.container, dx, dy)
+        : resizeFree(active.rect, active.container, active.direction!, dx, dy, active.minimum, active.maximum))
+      : (active.mode === 'move'
+        ? moveWithin(active.rect, active.container, dx, dy)
+        : resizeWithin(active.rect, active.container, active.direction!, dx, dy, active.minimum, active.maximum));
+    controller.previewWindowRect(windowId, rect);
+  }
+  function finishInteraction(pointerId: number, commit: boolean) {
+    const active = interaction.current;
+    if (!active || active.pointerId !== pointerId) return;
+    interaction.current = null;
+    active.cleanup?.();
+    try {
+      if (rootRef.current?.hasPointerCapture?.(active.pointerId)) rootRef.current.releasePointerCapture(active.pointerId);
+    } catch { /* 捕获可能已丢失。 */ }
+    const latest = controller.getWindow(windowId);
+    if (commit && latest?.rect) controller.commitWindowRect(windowId, latest.rect);
+    else controller.cancelWindowInteraction(windowId);
+  }
   function startInteraction(event: React.PointerEvent, mode: 'move' | 'resize', direction?: ResizeDirection) {
-    if (!snapshot || !snapshot.rect || !snapshot.cell || event.button !== 0 || !event.isPrimary) return;
+    const container = snapshot?.layoutMode === 'free' ? (snapshot.bounds ?? snapshot.cell) : snapshot?.cell;
+    if (!snapshot || !snapshot.rect || !container || event.button !== 0 || !event.isPrimary) return;
     if (mode === 'move' && event.target instanceof Element && event.target.closest('button')) return;
+    event.stopPropagation();
     event.preventDefault();
-    try { rootRef.current?.setPointerCapture(event.pointerId); } catch { return; }
+    let captured = false;
+    if (typeof rootRef.current?.setPointerCapture === 'function') {
+      try {
+        rootRef.current.setPointerCapture(event.pointerId);
+        captured = typeof rootRef.current.hasPointerCapture === 'function'
+          ? rootRef.current.hasPointerCapture(event.pointerId)
+          : true;
+      } catch { captured = false; }
+    }
+    let cleanup: (() => void) | undefined;
+    if (!captured) {
+      const onMove = (nativeEvent: globalThis.PointerEvent) => {
+        const active = interaction.current;
+        if (!active || active.pointerId !== nativeEvent.pointerId) return;
+        nativeEvent.preventDefault();
+        nativeEvent.stopPropagation();
+        applyInteractionMove(active, nativeEvent.clientX, nativeEvent.clientY);
+      };
+      const onUp = (nativeEvent: globalThis.PointerEvent) => {
+        if (interaction.current?.pointerId !== nativeEvent.pointerId) return;
+        nativeEvent.stopPropagation();
+        finishInteraction(nativeEvent.pointerId, true);
+      };
+      const onCancel = (nativeEvent: globalThis.PointerEvent) => {
+        if (interaction.current?.pointerId !== nativeEvent.pointerId) return;
+        nativeEvent.stopPropagation();
+        finishInteraction(nativeEvent.pointerId, false);
+      };
+      window.addEventListener('pointermove', onMove, true);
+      window.addEventListener('pointerup', onUp, true);
+      window.addEventListener('pointercancel', onCancel, true);
+      cleanup = () => {
+        window.removeEventListener('pointermove', onMove, true);
+        window.removeEventListener('pointerup', onUp, true);
+        window.removeEventListener('pointercancel', onCancel, true);
+      };
+    }
     interaction.current = {
-      mode, ...(direction ? { direction } : {}), pointerId: event.pointerId,
-      startX: event.clientX, startY: event.clientY, rect: snapshot.rect, cell: snapshot.cell,
-      minimum: snapshot.minimum, maximum: snapshot.maximum,
+      mode, layoutMode: snapshot.layoutMode, ...(direction ? { direction } : {}), pointerId: event.pointerId,
+      startX: event.clientX, startY: event.clientY, rect: snapshot.rect, container,
+      minimum: snapshot.minimum, maximum: snapshot.maximum, ...(cleanup ? { cleanup } : {}),
     };
     controller.beginWindowInteraction(windowId);
   }
   function moveInteraction(event: React.PointerEvent) {
     const active = interaction.current;
     if (!active || active.pointerId !== event.pointerId) return;
-    const dx = event.clientX - active.startX, dy = event.clientY - active.startY;
-    const rect = active.mode === 'move'
-      ? moveWithin(active.rect, active.cell, dx, dy)
-      : resizeWithin(active.rect, active.cell, active.direction!, dx, dy, active.minimum, active.maximum);
-    controller.previewWindowRect(windowId, rect);
+    event.stopPropagation();
+    event.preventDefault();
+    applyInteractionMove(active, event.clientX, event.clientY);
   }
   function endInteraction(event: React.PointerEvent, commit: boolean) {
     const active = interaction.current;
     if (!active || active.pointerId !== event.pointerId) return;
-    interaction.current = null;
-    try {
-      if (rootRef.current?.hasPointerCapture(active.pointerId)) rootRef.current.releasePointerCapture(active.pointerId);
-    } catch { /* 捕获可能已丢失。 */ }
-    const latest = controller.getWindow(windowId);
-    if (commit && latest?.rect) controller.commitWindowRect(windowId, latest.rect);
-    else controller.cancelWindowInteraction(windowId);
+    event.stopPropagation();
+    finishInteraction(event.pointerId, commit);
   }
 
   const resizeHandle = (direction: ResizeDirection, className: string) => snapshot.resizable && (
@@ -508,8 +639,10 @@ function SurfaceWindow({ controller, windowId }: { controller: SurfaceController
       data-surface-window={windowId}
       data-surface-contribution={snapshot.contributionId}
       data-surface-window-state={snapshot.state}
+      data-surface-layout-mode={snapshot.layoutMode}
       data-surface-collapsed={snapshot.collapsed ? 'true' : 'false'}
       data-surface-resizable={snapshot.resizable ? 'true' : 'false'}
+      onPointerDown={(event) => { event.stopPropagation(); controller.focusWindow(windowId); }}
       onPointerMove={moveInteraction}
       onPointerUp={(event) => endInteraction(event, true)}
       onPointerCancel={(event) => endInteraction(event, false)}
@@ -534,6 +667,18 @@ function SurfaceWindow({ controller, windowId }: { controller: SurfaceController
           <span className="truncate">{snapshot.title}</span>
         </span>
         <span className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            data-surface-layout-toggle=""
+            aria-pressed={snapshot.layoutMode === 'free'}
+            aria-label={snapshot.layoutMode === 'free' ? '切换为避让布局' : '切换为自由布局'}
+            title={snapshot.layoutMode === 'free' ? '当前为自由布局，点击恢复自动避让受保护区域' : '切换为自由布局（允许停靠在受保护区域上方）'}
+            onClick={() => controller.setWindowLayoutMode(windowId, snapshot.layoutMode === 'free' ? 'avoid' : 'free')}
+            className={cn(
+              'grid size-7 place-items-center rounded-full text-studio-black hover:bg-surface-hover',
+              snapshot.layoutMode === 'free' && 'bg-studio-selected',
+            )}
+          ><Layers aria-hidden="true" className="size-3.5" /></button>
           <button
             type="button"
             aria-label="收起工具窗"

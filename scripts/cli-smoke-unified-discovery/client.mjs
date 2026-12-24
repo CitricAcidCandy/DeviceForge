@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fullMcpUrl } from '../mcp-endpoint.mjs';
 import { poll } from '../device-provider/client.mjs';
 
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/;
@@ -51,7 +52,7 @@ export function clientFor({ base, mcp, headers, evidence }) {
     const rpcHeaders = new Headers(common);
     rpcHeaders.set('accept', 'application/json, text/event-stream');
     rpcHeaders.set('origin', base);
-    const reply = await send(mcp, {
+    const reply = await send(fullMcpUrl(mcp), {
       method: 'POST',
       headers: rpcHeaders,
       body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),

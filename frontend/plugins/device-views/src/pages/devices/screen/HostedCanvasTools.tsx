@@ -109,12 +109,28 @@ export function useCanvasHostSurface(input: {
   const items = input.items;
   const itemsSignature = JSON.stringify(items.map((item) => [item.id, item.provider.pluginId, item.provider.generation,
     item.order, item.data]));
+  // 适配只声明新旧入口的对应关系，展开和定位均由宿主 SurfaceDock 完成。
+  const alias = input.context.navigation?.alias;
+  useLayoutEffect(() => {
+    if (!alias || !available || !anchor || !input.active || input.signal.aborted) return;
+    const bindings = items.map(item => alias(
+      { pluginId: item.provider.pluginId, locationId: 'point:' + item.id },
+      'surface:' + surface.id + ':' + contributionId(input.canvasId, item.id),
+    ));
+    const releaseAll = () => {
+      input.signal.removeEventListener('abort', releaseAll);
+      for (const release of bindings.splice(0)) void release();
+    };
+    input.signal.addEventListener('abort', releaseAll, { once: true });
+    return releaseAll;
+  }, [alias, available, anchor, input.active, input.signal, input.canvasId, itemsSignature, surface.id]);
   const protectedElements = () => {
     const root = input.stage.current;
     if (!root) return [] as HTMLElement[];
     const selectors = [
       '.media-frame', '[data-studio-dock]', '[data-canvas-toolbar]',
-      '.media-keyboard-hint', '[data-canvas-bottom]', '[data-source-actions]',
+      '.media-keyboard-hint', '[data-canvas-bottom]', '[data-source-actions]', '.media-stage-dock',
+      '[data-canvas-quick-controls]',
     ];
     const found = new Set<HTMLElement>();
     for (const selector of selectors) {
