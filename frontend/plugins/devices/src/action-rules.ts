@@ -13,7 +13,7 @@ export interface DeviceActionRequest {
 export function parseDeviceInput(text: string): { [key: string]: JsonData } {
   let value: unknown;
   try { value = JSON.parse(text); } catch { throw new Error('请填写有效的 JSON 对象'); }
-  if (!jsonObject(value)) throw new Error('设备业务输入必须是有限、无循环的 JSON 对象');
+  if (!jsonObject(value)) throw new Error('参数必须是 JSON 对象，例如 {"name":"示例"}');
   return value;
 }
 export function deviceActionReason(

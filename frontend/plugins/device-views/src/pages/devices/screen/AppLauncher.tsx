@@ -1,9 +1,11 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { WorkbenchSearch, WorkbenchSegments } from '@deviceforge/business-kit/react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { RefObject } from 'react';
-import { Calculator, CalendarDays, Camera, Clock, Contact, Folder, Image, Mail, MapPin, MessageSquare, Music, Phone, Video, CircleStop, FileDown, Info, PackagePlus, RefreshCw, RotateCcw, Search, Settings, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Calculator, CalendarDays, Camera, Clock, Contact, Folder, Image, Mail, MapPin, MessageSquare, Music, Phone, Video, CircleStop, FileDown, Info, PackagePlus, RefreshCw, RotateCcw, Settings, Trash2, X } from 'lucide-react';
 import type { LaunchSampling, StudioControls } from './StudioStage.tsx';
 import { RecentTasks, type RecentHandle } from './RecentTasks.tsx';
+import { usePackageNames, type PackageNames } from './package-names.ts';
 import { Switch } from '../../../ui.tsx';
 import { useAction } from '../../../ui.tsx';
 import type { LauncherServices } from '../../../services.ts';
@@ -87,6 +89,16 @@ const settingsKey = `${samplingKey}.settings`;
 const intervals = [1, 2, 3, 5, 10, 30, 60];
 const durations = [1, 3, 5, 10, 15, 20, 30];
 
+// 仅记住隐藏的项目，其他设备上未出现的项目保留偏好，新项目默认显示。
+const hiddenTabsKey = 'deviceforge.studio.launcher.hiddenProjects';
+function readHiddenTabs(): Set<string> {
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(hiddenTabsKey) ?? '[]');
+    if (Array.isArray(value)) return new Set(value.filter(item => typeof item === 'string' && item.trim()));
+  } catch { /* 存储不可用或内容损坏时显示所有项目 */ }
+  return new Set();
+}
+
 function readSampling(): LaunchSampling {
   try {
     const value = JSON.parse(window.localStorage.getItem(settingsKey) ?? '{}');
@@ -105,6 +117,7 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
     const saved = lastLists.get(services);
     return target && saved?.key === key && Date.now() - saved.loadedAt < listLifetime ? saved : null;
   });
+  const names = usePackageNames(services, cache?.list.identifiers);
   const { run, pending, error, cancel } = useAction();
   const installation = useAction();
   const [installed, setInstalled] = useState(0);
@@ -307,7 +320,7 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
         renderIcon={(app) => <AppIcon app={app} />}
         listing={props.recents} start={props.actions['app.start']} stop={props.actions['app.stop']}
         apps={cache?.list.applications} launched={launched} />}
-    {open && <LauncherPanel {...props} list={cache?.list ?? null} pending={pending}
+    {open && <LauncherPanel {...props} list={cache?.list ?? null} names={names} pending={pending}
     settings={settings} configure={(next) => {
       setSettings(next);
       try { window.localStorage.setItem(settingsKey, JSON.stringify(next)); } catch { /* 仅本次生效 */ }
@@ -323,6 +336,7 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
 }
 
 interface PanelProps extends LauncherProps {
+  names: PackageNames;
   beforeLaunch: () => ((name: string) => void) | undefined;
   settings: LaunchSampling;
   configure: (settings: LaunchSampling) => void;
@@ -341,13 +355,29 @@ interface PanelProps extends LauncherProps {
 
 function LauncherPanel({ services, target, listing, catalogPending, refreshCatalog, actions, trigger, close,
   dragging, installing, drop, autoSample, toggleSample, launched, sampleOnLaunch,
-  settings, configure, beforeLaunch, list, pending, error, refresh, removeApp }: PanelProps) {
+  settings, configure, beforeLaunch, list, names, pending, error, refresh, removeApp }: PanelProps) {
   const [configuring, setConfiguring] = useState(false);
+  const [hiddenTabs, setHiddenTabs] = useState(readHiddenTabs);
+  const [saveFailed, setSaveFailed] = useState(false);
   const packageFile = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLUListElement>(null);
   const hoverTimer = useRef<number | undefined>(undefined);
   const [query, setQuery] = useState('');
+  const [project, setProject] = useState('');
+  const projects = useMemo(() => [...new Set(Array.from(names.values(), item => item.project))], [names]);
+  const visibleProjects = projects.filter(name => !hiddenTabs.has(name));
+  const activeProject = visibleProjects.includes(project) ? project : '';
+  const hasSettings = !!sampleOnLaunch || projects.length > 0;
+  const settingsOpen = configuring && hasSettings;
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const scrollBeforeSettings = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (settingsOpen || scrollBeforeSettings.current === null) return;
+    if (grid.current) grid.current.scrollTop = scrollBeforeSettings.current;
+    scrollBeforeSettings.current = null;
+    settingsButton.current?.focus({ preventScroll: true });
+  }, [settingsOpen]);
   const task = useAction();
   const [toolbar, setToolbar] = useState<{ identifier: string; top: number; left: number; above: boolean } | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -358,6 +388,26 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
   function hideTools() {
     window.clearTimeout(hoverTimer.current);
     setToolbar(null);
+  }
+  function selectProject(name: string) {
+    setProject(name);
+    hideTools();
+    if (grid.current) grid.current.scrollTop = 0;
+  }
+  function setTabVisible(name: string, visible: boolean) {
+    const next = new Set(hiddenTabs);
+    if (visible) next.delete(name);
+    else next.add(name);
+    if (!visible && project === name) {
+      scrollBeforeSettings.current = 0;
+      selectProject('');
+    }
+    setHiddenTabs(next);
+    try {
+      if (next.size) window.localStorage.setItem(hiddenTabsKey, JSON.stringify([...next]));
+      else window.localStorage.removeItem(hiddenTabsKey);
+      setSaveFailed(false);
+    } catch { setSaveFailed(true); }
   }
   useEffect(() => {
     const element = panel.current!;
@@ -410,7 +460,7 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
         const info = response.data.result;
         if (!info || typeof info !== 'object' || Array.isArray(info)) throw new Error('应用详情格式无效');
         const version = [info['versionName'], info['versionCode']].filter(v => typeof v === 'string' || typeof v === 'number').join(' · ');
-        setStatus([app.label, version || app.identifier].join(' · '));
+        setStatus(!version && app.label === app.identifier ? app.label : [app.label, version || app.identifier].join(' · '));
         return;
       }
       if (action === 'app.start') {
@@ -427,13 +477,18 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
     const details = new Map(list?.applications?.map((item) => [item.identifier, item]));
     return (list?.identifiers ?? []).map((identifier) =>
       details.get(identifier) ?? { identifier, label: identifier, icon: undefined },
-    ).filter(({ label, identifier }) => label.toLowerCase().includes(term) || identifier.toLowerCase().includes(term));
-  }, [list, term]);
+    ).filter(({ label, identifier }) => {
+      const alias = names.get(identifier);
+      if (activeProject && alias?.project !== activeProject) return false;
+      return !term || [label, identifier, alias?.project, alias?.channel].some(field => field?.toLowerCase().includes(term));
+    });
+  }, [list, term, names, activeProject]);
   const problem = catalogPending ? '正在读取设备能力…' : listing.reason ||
     (error && !list ? error instanceof AppListFormatError ? error.message : '读取应用失败，请检查设备连接和授权后重试' : null);
   const iconButton = 'grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-studio-selected hover:text-studio-black disabled:opacity-50';
 
-  return <div ref={panel} data-app-launcher="" role="dialog" aria-label="设备应用" onDrop={(event) => {
+  // 点击卡片留白时让焦点留在抽屉内，避免外层可聚焦容器触发 focusin 关闭。
+  return <div ref={panel} data-app-launcher="" data-feedback="panel" tabIndex={-1} role="dialog" aria-label="设备应用" onDrop={(event) => {
     if (!event.dataTransfer.types.includes('Files')) return;
     event.preventDefault();
     if (services.installer && !confirmation && !task.pending && !installing) drop(event.dataTransfer.files);
@@ -441,10 +496,15 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
     if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.stopPropagation();
       if (confirmation) setConfirmation(null);
+      else if (settingsOpen) setConfiguring(false);
       else dismiss();
     }
   }} className="absolute bottom-full left-0 z-10 mb-3 flex h-[min(510px,calc(100cqh-164px))] max-h-[75vh] w-full max-w-[552px] flex-col rounded-[26px] bg-card bg-linear-to-b from-studio-action-soft/75 to-transparent to-48% p-3 shadow-[0_18px_54px_-10px_#19183140,0_2px_8px_#19183112] ring-1 ring-black/5 @max-[216px]/device-screen:mb-12">
-    {confirmation ? <div role="alertdialog" aria-label={confirmation.action === 'app.reset' ? '重置数据' : '卸载应用'}
+    {dragging && !confirmation && !task.pending && <div className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-3 rounded-[20px] border-2 border-dashed border-studio-black bg-card/95">
+      <PackagePlus className="size-9" /><strong>拖动到此处进行安装</strong>
+      <span className="text-xs text-muted-foreground">{services.installer?.formats}</span>
+    </div>}
+    {confirmation ? <div data-feedback="panel" role="alertdialog" aria-label={confirmation.action === 'app.reset' ? '重置数据' : '卸载应用'}
       className="my-auto flex flex-col items-center gap-3 overflow-auto p-3 text-center">
       <AppIcon app={confirmation.app} />
       <div className="max-w-full wrap-anywhere">
@@ -457,15 +517,56 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
         <button type="button" className="rounded-full bg-red-600 px-5 py-2 text-white hover:bg-red-700"
           onClick={() => perform(confirmation.action, confirmation.app)}>{confirmation.action === 'app.reset' ? '确认重置' : '确认卸载'}</button>
       </div>
-    </div> : <>
+    </div> : settingsOpen ? <>
+    <div className="mb-3 flex shrink-0 items-center gap-2">
+      <button type="button" autoFocus className={iconButton} aria-label="返回应用列表" onClick={() => setConfiguring(false)}>
+        <ArrowLeft className="size-[18px]" />
+      </button>
+      <h3 className="mr-auto text-base font-semibold">应用设置</h3>
+      <button type="button" className={iconButton} aria-label="关闭应用列表" onClick={dismiss}><X className="size-[18px]" /></button>
+    </div>
+    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-1 pb-2 text-sm">
+      {sampleOnLaunch && <div className="divide-y divide-hairline rounded-2xl bg-card px-3 ring-1 ring-black/5">
+        <label className="flex cursor-pointer items-center justify-between gap-3 py-3 font-medium">
+          启动应用时自动采样<Switch aria-label="启动应用时自动采样" checked={autoSample} onCheckedChange={toggleSample} />
+        </label>
+        <label className="flex items-center justify-between gap-2 py-2">采样间隔
+          <select className="rounded-lg bg-muted px-2 py-1" value={settings.interval_ms / 1000}
+            onChange={event => configure({ ...settings, interval_ms: Number(event.target.value) * 1000 })}>
+            {intervals.map(n => <option key={n} value={n}>{n} 秒</option>)}
+          </select>
+        </label>
+        <label className="flex items-center justify-between gap-2 py-2">最长时长
+          <select className="rounded-lg bg-muted px-2 py-1" value={settings.duration_secs / 60}
+            onChange={event => configure({ ...settings, duration_secs: Number(event.target.value) * 60 })}>
+            {durations.map(n => <option key={n} value={n}>{n} 分钟</option>)}
+          </select>
+        </label>
+      </div>}
+      {projects.length > 0 && <div>
+        <h4 className="mb-1.5 px-3 text-xs font-medium text-muted-foreground">显示项目页签</h4>
+        <ul aria-label="显示项目页签" className="rounded-2xl bg-card p-1 ring-1 ring-black/5">
+          {projects.map(name => <li key={name}>
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2 py-2.5 hover:bg-studio-selected focus-within:bg-studio-action-soft">
+              <span className="min-w-0 wrap-anywhere" dir="auto">{name}</span>
+              <input type="checkbox" className="size-4 shrink-0 accent-studio-black"
+                checked={!hiddenTabs.has(name)} onChange={event => setTabVisible(name, event.target.checked)} />
+            </label>
+          </li>)}
+        </ul>
+        {saveFailed && <span role="alert" className="px-2 text-xs text-red-600">无法保存，设置仅在本次打开时生效</span>}
+      </div>}
+    </div>
+    </> : <>
     <div className="mb-3 flex items-center gap-1 pl-2">
       <h3 className="text-base font-semibold">应用</h3>
       <span className="mr-auto ml-1 text-xs tabular-nums text-muted-foreground">{list && apps.length}</span>
-      {sampleOnLaunch && <label className="flex items-center gap-2 text-xs" title={`每 ${settings.interval_ms / 1000} 秒一次，最长 ${settings.duration_secs / 60} 分钟`}>
-        启动应用时自动采样<Switch aria-label="启动应用时自动采样" checked={autoSample} onCheckedChange={toggleSample} />
-      </label>}
-      {sampleOnLaunch && <button type="button" className={iconButton} title="自动采样设置" aria-label="自动采样设置"
-        aria-expanded={configuring} onClick={() => setConfiguring(!configuring)}><Settings className="size-4" /></button>}
+      {hasSettings && <button type="button" ref={settingsButton} className={iconButton} title="应用设置" aria-label="应用设置"
+        onClick={() => {
+          hideTools();
+          scrollBeforeSettings.current = grid.current?.scrollTop ?? 0;
+          setConfiguring(true);
+        }}><Settings className="size-4" /></button>}
       <button type="button" className={iconButton} aria-label="刷新应用" title="刷新应用" disabled={busy || pending}
         onClick={() => {
           hideTools();
@@ -477,16 +578,6 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
       </button>
       <button type="button" className={iconButton} aria-label="关闭应用列表" onClick={dismiss}><X className="size-[18px]" /></button>
     </div>
-    {sampleOnLaunch && configuring && <div className="mx-1 mb-3 flex flex-wrap justify-between gap-2 rounded-xl bg-card p-3 text-xs">
-      <label>采样间隔 <select className="rounded-lg bg-muted px-2 py-1" value={settings.interval_ms / 1000}
-        onChange={(event) => configure({ ...settings, interval_ms: Number(event.target.value) * 1000 })}>
-        {intervals.map((n) => <option key={n} value={n}>{n} 秒</option>)}
-      </select></label>
-      <label>最长时长 <select className="rounded-lg bg-muted px-2 py-1" value={settings.duration_secs / 60}
-        onChange={(event) => configure({ ...settings, duration_secs: Number(event.target.value) * 60 })}>
-        {durations.map((n) => <option key={n} value={n}>{n} 分钟</option>)}
-      </select></label>
-    </div>}
     {services.installer?.accept && <div className="mx-1 mb-2 flex justify-end">
       <input hidden ref={packageFile} type="file" accept={services.installer.accept} aria-label={`选择 ${services.installer.formats} 文件`} onChange={event => {
         const files = event.currentTarget.files;
@@ -498,16 +589,14 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
         <PackagePlus className="size-4" />安装 {services.installer.formats}
       </button>
     </div>}
-    <label className="mx-1 mb-3 flex h-10 shrink-0 items-center gap-2 rounded-[14px] bg-card px-3 shadow-sm ring-1 ring-black/5 focus-within:ring-studio-black/30">
-        <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <input autoFocus type="search" aria-label="搜索应用" placeholder="搜索应用名或包名" value={query}
-          className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+    <div className="mx-1 mb-3 flex shrink-0 items-center gap-2">
+      <WorkbenchSearch className="flex-1" autoFocus aria-label="搜索应用" placeholder={names.size ? '搜索应用、项目、渠道或包名' : '搜索应用名或包名'} value={query}
           onFocus={hideTools}
           onChange={(event) => { setQuery(event.target.value); hideTools(); if (grid.current) grid.current.scrollTop = 0; }} />
-      </label>
-    {dragging && !task.pending && <div className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-3 rounded-[20px] border-2 border-dashed border-studio-black bg-card/95">
-      <PackagePlus className="size-9" /><strong>拖动到此处进行安装</strong>
-      <span className="text-xs text-muted-foreground">{services.installer?.formats}</span>
+    </div>
+    {visibleProjects.length > 0 && <div className="mx-1 mb-2 flex min-w-0 shrink-0">
+      <WorkbenchSegments label="按项目筛选" value={activeProject} onChange={selectProject}
+        options={['', ...visibleProjects].map(value => ({ value, label: value || '全部' }))} />
     </div>}
     {problem || !apps.length ? <div role="status" className="grid min-h-0 flex-1 place-items-center overflow-auto text-center text-sm text-muted-foreground">
       <div>
@@ -518,6 +607,9 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
     </div> : <ul ref={grid} aria-label="应用列表" onScroll={hideTools}
       className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(94px,1fr))] content-start gap-y-1 overflow-y-auto overscroll-contain px-1 py-1">
       {apps.map((app) => {
+        const alias = names.get(app.identifier);
+        const channel = alias?.channel ?? '未收录';
+        const caption = !alias ? app.label : activeProject ? channel : alias.project + ' · ' + channel;
         const selected = (!!logs || availableTools.length > 0) && toolbar?.identifier === app.identifier;
         return <li key={app.identifier} className="min-w-0"
           onMouseEnter={(event) => {
@@ -529,19 +621,19 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
           onMouseLeave={hideTools}
           onBlur={(event) => { if (selected && !event.currentTarget.contains(event.relatedTarget)) hideTools(); }}>
           <div className="relative">
-            <button type="button" aria-label={`启动 ${app.label}`} title={actions['app.start'].reason ?? app.identifier}
+            <button type="button" data-feedback="press" aria-label={`启动 ${caption}`} title={actions['app.start'].reason ?? undefined}
               aria-disabled={!actions['app.start'].capability || busy} onClick={() => perform('app.start', app)}
               onContextMenu={(event) => { event.preventDefault(); showTools(event.currentTarget, app.identifier); }}
               onFocus={(event) => showTools(event.currentTarget, app.identifier)}
               className={`group flex w-full flex-col items-center gap-1.5 rounded-[18px] px-1 py-2.5 text-[13px] hover:bg-studio-selected/60 focus-visible:outline-primary ${selected ? 'bg-studio-selected' : ''}`}>
               <span className="grid size-[52px] place-items-center transition-transform group-hover:scale-105"><AppIcon app={app} /></span>
-              <span className="w-full truncate">{app.label}</span>
+              <span className={alias ? 'w-full break-all leading-4' : 'w-full truncate'}>{caption}</span>
             </button>
           </div>
-          {selected && <div role="toolbar" aria-label={`${app.label} 操作`} style={{ top: toolbar.top, left: toolbar.left }}
+          {selected && <div data-feedback="panel" role="toolbar" aria-label={`${app.label} 操作`} style={{ top: toolbar.top, left: toolbar.left }}
             className={`absolute z-20 w-[min(316px,calc(100%-16px))] ${toolbar.above ? '-translate-y-full pb-1' : 'pt-1'}`}>
             <div className="rounded-[18px] bg-studio-black p-1.5 text-white shadow-xl">
-              <div className="truncate px-2 pt-0.5 text-xs text-white/75">{app.label} · {app.identifier}</div>
+              <div className="break-all px-2 pt-0.5 text-xs text-white/75">{app.label === app.identifier ? app.label : `${app.label} · ${app.identifier}`}</div>
               <div className="mt-1 grid grid-flow-col auto-cols-fr">
                 {availableTools.map(({ id, label, Icon }) => <button key={id} type="button" aria-label={label}
                   disabled={!actions[id].capability} title={label}

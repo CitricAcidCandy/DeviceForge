@@ -186,3 +186,7 @@ guide-suite/
 `examples/extensions/automation` 的服务器组件声明带输入 Schema 的普通操作，在有限步骤中产生可检查结果；浏览器只使用 `context.submit/getJob/cancelJob`，不读取宿主队列或写任意文件。成功验收分别提交可完成、业务失败和被取消的输入，保留受理回执、Job ID、日志关联和最终状态；关闭页面后通过同一 Job 查询或取消，未知/断线不自动重放。流程由插件代码维护，宿主不提供无代码 DSL、后台触发器或任意脚本执行。
 
 四种独立工程及递归扩展的打包、类型检查与验收步骤在 `target:'frontend',topic:'examples'` 与 `validation` 主题。服务端贡献仍是普通进程，不享受宿主私有数据库或路径；需要反向调用公共服务时按 `sdk` 选择协议 6，不能假定协议 1 能持有长期句柄。
+
+## 市场共享配置
+
+`examples/shared-config-profiles` 演示服务器离线快照、浏览器热更新、个人偏好、表格编辑和冲突处理。运行 `node --test examples/shared-config-profiles/tests/example.test.mjs`；完整接入说明见 sdk 主题。

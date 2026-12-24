@@ -523,9 +523,17 @@ export function DeviceScreen({
       setShareMessage('浏览器未允许自动复制，请手动复制链接');
     }
   }
+  const activePointers = useRef(new Set<number>());
   function pointer(event: PointerEvent<HTMLCanvasElement | HTMLVideoElement>, type: 'down' | 'move' | 'up') {
-    if (type === 'down' && controlReady) event.currentTarget.focus({ preventScroll: true });
-    if (!controlReady || !videoSize || (type === 'move' && !event.buttons)) return;
+    if (type === 'down') {
+      if (controlReady) event.currentTarget.focus({ preventScroll: true });
+      if (!controlReady || !videoSize || (event.pointerType === 'mouse' && event.button !== 0)) return;
+      activePointers.current.add(event.pointerId);
+    } else {
+      if (!activePointers.current.has(event.pointerId)) return;
+      if (type === 'up') activePointers.current.delete(event.pointerId);
+      if (!controlReady || !videoSize || (type === 'move' && !event.buttons)) return;
+    }
     const target = event.currentTarget;
     const rect = target.getBoundingClientRect();
     if (type === 'down') target.setPointerCapture(event.pointerId);

@@ -24,10 +24,43 @@ function strings(value, maximum, label) {
     throw new Error(`${label}重复`);
   return value;
 }
+function mergeClassification(result, value) {
+  if (value === undefined) return;
+  fields(value, ['projects', 'scopes', 'categories'], 'market.classification');
+  for (const [key, items] of Object.entries(value)) {
+    const label = `market.classification.${key}`;
+    if (!Array.isArray(items) || items.length > 16) throw new Error(`${label} 必须为最多 16 项的数组`);
+    const names = result[key] ??= [];
+    const seen = new Set(names.map((name) => name.toLowerCase()));
+    for (const item of items) {
+      if (typeof item !== 'string' || /\p{Cc}/u.test(item)) throw new Error(`${label} 必须为无控制字符的字符串`);
+      const name = text(item.trim(), 100, label);
+      const folded = name.toLowerCase();
+      if (seen.has(folded)) continue;
+      seen.add(folded);
+      names.push(name);
+    }
+    if (names.length > 16) throw new Error(`${label} 合并后超过 16 项`);
+  }
+}
+
+// 开发清单从 market.classification 读取，已打包的市场资料从 details.classification 读取。
+export function marketDetails(market, components = []) {
+  const details = { ...object(market.details ?? {}, 'market.details') };
+  delete details.classification;
+  const classification = {};
+  for (const source of [market, ...components]) {
+    mergeClassification(classification, source.classification);
+    mergeClassification(classification, source.details?.classification);
+  }
+  if (Object.keys(classification).length) details.classification = classification;
+  return details;
+}
+
 export function marketMetadata(declaration, identity = declaration, details = {}) {
   const market = fields(declaration.market ?? {}, [
     'summary', 'keywords', 'categories', 'applies_to', 'supports_mcp', 'supports_agent',
-    'restart_policy', 'author', 'license', 'homepage', 'visibility', 'details',
+    'restart_policy', 'author', 'license', 'homepage', 'visibility', 'details', 'classification',
   ], 'market');
   const summary = market.summary ?? [...declaration.description.replace(/\s+/g, ' ').trim()].reduce((result, character) =>
     utf8Length(result + character) <= 400 ? result + character : result, '');
@@ -41,7 +74,7 @@ export function marketMetadata(declaration, identity = declaration, details = {}
     supports_mcp: market.supports_mcp ?? 'none', supports_agent: market.supports_agent ?? false,
     restart_policy: market.restart_policy ?? 'none', visibility: market.visibility ?? 'market',
     platforms: [], architectures: [],
-    details: { ...object(market.details ?? {}, 'market.details'), ...details },
+    details: { ...marketDetails(market), ...details },
   };
   const entries = identity.entrypoints ? [identity] : declaration.components ?? [];
   const platforms = entries.flatMap((component) => Object.keys(component.entrypoints ?? {}));

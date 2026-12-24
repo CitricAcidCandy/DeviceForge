@@ -51,7 +51,7 @@ async fn rpc_with_host(
     params["_meta"] = json!({"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"contract-tests","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}});
     let mut request = Request::builder()
         .method("POST")
-        .uri("/mcp")
+        .uri("/mcp?mode=full")
         .header("host", host)
         .header("content-type", "application/json")
         .header("accept", "application/json, text/event-stream")
@@ -162,7 +162,7 @@ async fn browser_mcp_allows_preflight_and_catalog_from_loopback_and_lan() {
         let headers = "authorization,content-type,mcp-protocol-version,mcp-method,mcp-name,mcp-session-id,last-event-id";
         let preflight = Request::builder()
             .method("OPTIONS")
-            .uri("/mcp")
+            .uri("/mcp?mode=full")
             .header("host", host)
             .header("origin", origin)
             .header("access-control-request-method", "POST")

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import type { MarketplaceEntry } from '../../model/index.ts';
 import type { MarketplaceServices } from '../services.ts';
 import type { useMarketplace } from '../use-marketplace.ts';
@@ -8,10 +8,13 @@ import { ConfigurationOperation } from './operations/configuration.tsx';
 import { DependenciesOperation } from './operations/dependencies.tsx';
 import { ReleaseOperation } from './operations/release-upload.tsx';
 import { ComponentUploadOperation } from './operations/upload.tsx';
-import { Feedback, OperationFrame } from './operations/frame.tsx';
+import { Feedback, OperationFrame, OperationWindow } from './operations/frame.tsx';
 import { ResourcesAudit } from './operations/resources-audit.tsx';
 
+const SharedConfigsDrawer = lazy(() => import('./operations/shared-configs.tsx'));
+
 export type StudioOperation =
+  | { readonly kind: 'shared'; readonly entry: MarketplaceEntry | null }
   | { readonly kind: 'import' }
   | { readonly kind: 'upload' }
   | { readonly kind: 'config'; readonly entry: MarketplaceEntry }
@@ -28,18 +31,28 @@ export interface MarketplaceOperationsProps {
   readonly onClose: () => void;
 }
 
-export function MarketplaceOperations({ operation, services, market, visible = true, onClose }: MarketplaceOperationsProps) {
+export function MarketplaceOperations(props: MarketplaceOperationsProps) {
+  if (!props.operation) return null;
+  return <OperationWindow key={props.operation.kind} onClose={props.onClose}>
+    {(requestClose) => <CurrentOperation {...props} onClose={props.visible === false ? props.onClose : requestClose} />}
+  </OperationWindow>;
+}
+
+function CurrentOperation({ operation, services, market, visible = true, onClose }: MarketplaceOperationsProps) {
   if (!operation) return null;
   const shared = { services, visible, onClose };
+  if (operation.kind === 'shared') return visible ? <Suspense fallback={<span role="status">正在加载配置…</span>}>
+    <SharedConfigsDrawer connection={services.configConnection} entry={operation.entry} market={market} onClose={onClose} />
+  </Suspense> : null;
   if (operation.kind === 'import') return <ImportOperation {...shared} onImported={market.refresh} />;
-  if (operation.kind === 'upload') return <UploadOperation {...shared} onPublished={market.refresh} />;
+  if (operation.kind === 'upload') return <UploadOperation {...shared} options={market.classificationOptions} onPublished={market.refresh} />;
   if (operation.kind === 'config') return <ConfigurationOperation key={`${operation.entry.source}:${operation.entry.id}`} {...shared} entry={operation.entry} market={market} />;
   if (operation.kind === 'dependencies') return <DependenciesOperation key={`${operation.entry.source}:${operation.entry.id}`} {...shared} entry={operation.entry} market={market} />;
   if (operation.kind === 'resources') return <ResourcesOperation services={services} market={market} visible={visible} onClose={onClose} />;
   return <RemovalOperation operation={operation} services={services} market={market} visible={visible} onClose={onClose} />;
 }
 
-function UploadOperation(props: { services: MarketplaceServices; visible: boolean; onClose(): void; onPublished(): void }) {
+function UploadOperation(props: { services: MarketplaceServices; options: ReturnType<typeof useMarketplace>['classificationOptions']; visible: boolean; onClose(): void; onPublished(): void }) {
   const [legacy, setLegacy] = useState(false);
   return legacy ? <ComponentUploadOperation {...props} onRelease={() => setLegacy(false)} /> : <ReleaseOperation {...props} onLegacy={() => setLegacy(true)} />;
 }

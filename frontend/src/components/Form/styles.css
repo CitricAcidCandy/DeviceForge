@@ -1,5 +1,8 @@
 .form-section { min-width: 0; margin: 0 0 24px; padding: 12px 0 0; border: 0; border-top: 1px solid var(--border); }
 .form-section > legend { padding: 0 16px 0 0; font-size: 0.9375rem; font-weight: 600; }
+.form-item > label, .form-hint, .form-error, .ui-field-error, .ui-field-hint { overflow-wrap: anywhere; }
+.form-hint, .ui-field-hint { max-width: 64ch; text-wrap: pretty; }
+.form-error, .ui-field-error { animation: surface-enter 150ms ease-out; }
 .form-error { color: var(--destructive); font-size: 0.8125rem; line-height: 1.6; }
 .form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 20px 0 8px; padding-left: 164px; }
 @media (max-width: 640px) {

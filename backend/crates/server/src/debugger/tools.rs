@@ -337,7 +337,7 @@ pub(crate) fn tools() -> Vec<Tool> {
         ),
         (
             "ui_snapshot",
-            "只读获取本机工作台或浏览器插件的紧凑 UI 快照（自动管理临时会话）；无连接或多候选时返回明确诊断",
+            "只读查看本机浏览器（非设备屏幕）。默认 current 聚合工作台、可见活跃插件和弹窗；歧义时按候选指定 instance_id、plugin_id 或 root_id。since_revision 传上次 revision（workbench/browser_plugin 传 snapshot_revision），返回 unchanged、delta（JSON Patch）或全量",
             crate::openapi::schema::<ui_snapshot::UiSnapshotInput>(),
             true,
         ),

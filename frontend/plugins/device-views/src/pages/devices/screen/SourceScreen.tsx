@@ -48,6 +48,15 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
   const allowRecord = !!source.stream && source.recordable !== false;
   const recording = useFrameRecording(canvas, allowRecord && live === 'playing', setError);
   const keyboard = useRef<HTMLInputElement>(null);
+  const [keyFocus, setKeyFocus] = useState(false);
+  const direct = live === 'playing' ? source.keyboard : undefined;
+  useLayoutEffect(() => {
+    setKeyFocus(false);
+    if (!direct) return;
+    const release = () => { direct.release(); canvas.current?.blur(); setKeyFocus(false); };
+    window.addEventListener('blur', release);
+    return () => { window.removeEventListener('blur', release); direct.release(); };
+  }, [direct]);
   const composing = useRef(false);
   const [draft, setDraft] = useState('');
   const clearText = () => { composing.current = false; setDraft(''); };
@@ -142,6 +151,10 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
     className: 'media-canvas absolute inset-0 size-full select-none object-contain' + (interactive ? ' touch-none cursor-crosshair' : ''),
     onPointerDown(event: PointerEvent<Surface>) {
       if (!interactive || !event.isPrimary || event.button !== 0) return;
+      if (direct && event.currentTarget === canvas.current) {
+        direct.release();
+        event.currentTarget.focus({ preventScroll: true });
+      }
       event.currentTarget.setPointerCapture(event.pointerId);
       down.current = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, timeStamp: event.timeStamp };
     },
@@ -154,7 +167,7 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
       const size = 'naturalWidth' in view ? { width: view.naturalWidth, height: view.naturalHeight } : view;
       const request = source.gesture?.(view.getBoundingClientRect(), size, start, event);
       if (request) {
-        if (event.pointerType === 'mouse' && Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) < 5)
+        if (!direct && event.pointerType === 'mouse' && Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) < 5)
           keyboard.current?.focus({ preventScroll: true });
         void run(request);
       }
@@ -179,6 +192,7 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
         <div data-source-actions="" className="absolute inset-x-4 top-2 z-10 flex flex-wrap items-center gap-3 text-xs text-studio-legend">
           {error && <span role="alert" className="text-danger">{error}</span>}
           {resolution}
+          {direct && <span className="pointer-events-none" aria-live="polite">{keyFocus ? '键盘直连 · Esc 退出' : '点击画面启用键盘'}</span>}
           {allowShare && live === 'playing' && stream.current && <FrameShare canvas={canvas} signal={stream.current.signal} />}
           {reference && <SourceCanvasTools context={context} canvasId={screenInstanceId} reference={reference}
             stage={stage} signal={lifetime} interactive={interactive && !!size} streaming={live === 'playing'}
@@ -201,7 +215,22 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
           {live === 'off' && (busy || url) && <button type="button" onClick={reset}>{busy ? '停止等待' : '关闭预览'}</button>}
         </div>
         <MediaFrame studio={studio} zoom={zoom} zoomTo={zoomTo} videoSize={size} orientation={orientation}>
-          {source.stream && <canvas {...gestures} ref={canvas} aria-label="设备实时投屏画面" role="img" hidden={live !== 'playing'} />}
+          {source.stream && <canvas {...gestures} ref={canvas} aria-label="设备实时投屏画面" role="img" hidden={live !== 'playing'}
+            tabIndex={direct ? 0 : undefined}
+            onFocus={() => setKeyFocus(true)}
+            onBlur={() => { direct?.release(); setKeyFocus(false); }}
+            onKeyDown={event => {
+              if (!direct || event.currentTarget !== document.activeElement || event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === 'Escape') {
+                event.stopPropagation(); event.preventDefault(); event.currentTarget.blur(); return;
+              }
+              const result = direct.press(event.nativeEvent);
+              if (!result) return;
+              event.preventDefault(); event.stopPropagation(); setError('');
+              void result.catch(cause => {
+                if (source.keyboard === direct && !lifetime.aborted) setError(cause instanceof Error ? cause.message : '键盘输入失败');
+              });
+            }} />}
           {live === 'starting' && <EmptyState title="正在连接设备画面" />}
           {live === 'off' && (url ? <img {...gestures} key={url} src={url} alt="设备截图" draggable={false}
             onLoad={({ currentTarget }) => setSize({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
@@ -209,7 +238,7 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
           {reference && size && (live === 'playing' || (live === 'off' && url)) &&
             <CanvasOverlay context={context} canvasId={screenInstanceId} size={size} streaming={live === 'playing'} signal={lifetime} />}
         </MediaFrame>
-        <StudioDock {...applications} {...(allowRecord ? recording : {})} active studio={studio} silver moreRef={moreRef} fullscreen={toggleFullscreen} resolution={resolution}
+        <StudioDock {...applications} {...(allowRecord ? recording : {})} diagnostics={source.diagnostics} active studio={studio} silver moreRef={moreRef} fullscreen={toggleFullscreen} resolution={resolution}
           {...(Object.keys(keys).length ? { keys } : {})} keyBlocked={keyBlocked} capture={capture} captureBlocked={canCapture ? null : '当前无法截图'} />
       </div>
     </section>

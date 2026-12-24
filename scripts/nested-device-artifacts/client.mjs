@@ -6,35 +6,20 @@ const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/;
 
 // 复用公开 JSON/MCP 客户端；只补二进制下载与失败请求冻结，不保存正文。
 export function clientFor(base, report, { mcp } = {}) {
-  const existing = createClient(base, report);
-  let toolsClient = existing;
   if (mcp) {
     const endpoint = new URL(mcp);
     assert.ok(['http:', 'https:'].includes(endpoint.protocol));
     assert.equal(endpoint.pathname, '/mcp', '独立 MCP URL 使用公开 /mcp 端点');
-    assert.ok(!endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash);
-    toolsClient = createClient(endpoint.origin, report);
-    report.mcp_endpoint = endpoint.href;
+    assert.ok(!endpoint.username && !endpoint.password && !endpoint.hash);
+    report.mcp_endpoint = endpoint.origin + endpoint.pathname;
   }
-  // 既有 action/manage 内部捕获了原 tool，需要一并覆盖 MCP 分支，HTTP 仍完全复用。
-  const overrides = {
-    tool: toolsClient.tool,
-    tools: toolsClient.tools,
-    action: (input, transport = 'http') =>
-      transport === 'mcp'
-        ? toolsClient.tool('deviceforge.invoke_device', input)
-        : existing.action(input, transport),
-    manage: (id, action_, transport = 'http') =>
-      transport === 'mcp'
-        ? toolsClient.tool(`deviceforge.${action_}_plugin`, { id })
-        : existing.manage(id, action_, transport),
-  };
+  const existing = createClient(base, report, { mcp });
   const remember = () => {
     report.failed_request ??= { ...report.last_request };
   };
   const client = new Proxy(existing, {
     get(target, name) {
-      const value = Object.hasOwn(overrides, name) ? overrides[name] : target[name];
+      const value = target[name];
       if (typeof value !== 'function') return value;
       return async (...args) => {
         try {
@@ -42,8 +27,6 @@ export function clientFor(base, report, { mcp } = {}) {
         } catch (error) {
           remember();
           throw error;
-        } finally {
-          for (const id of toolsClient.logIds) existing.logIds.add(id);
         }
       };
     },

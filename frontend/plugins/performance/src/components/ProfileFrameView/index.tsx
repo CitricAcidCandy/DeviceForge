@@ -33,12 +33,12 @@ export function ProfileFrameView({
   if (!reference || !frame)
     return (
       <EmptyState
-        title="本点没有画面"
+        title="该采样点没有截图"
         description={
           archive.timeline.frameReason ??
           (archive.timeline.frameStatus === 'disabled'
-            ? '录制时未请求画面'
-            : '没有发布与本点关联的画面')
+            ? '录制时未开启截图'
+            : '可选择其他采样点查看')
         }
       />
     );
@@ -53,24 +53,26 @@ export function ProfileFrameView({
           className="h-auto max-h-[440px] w-auto max-w-full object-contain"
         />
       )}
-      <figcaption>
-        <p>
-          {reference.filename} · {frame.width}×{frame.height} ·{' '}
-          {archive.index.frame_kind === 'scrcpy_sampled_frame' ? 'scrcpy 采样帧' : '采样截图'}
-        </p>
-        <p>
-          画面区间：{reference.begin_ns}–{reference.end_ns} ns（boottime）
-        </p>
-        {reference.device_time_ns !== undefined && (
-          <p>
-            帧设备时间：{reference.device_time_ns} ns · 选择偏移：
-            {reference.selection_delta_ns ?? '未提供'} ns · 时钟误差：
-            {reference.clock_error_ns ?? '未提供'} ns
-          </p>
-        )}
-        <p className="text-xs text-muted-foreground">
-          这是采样画面，不是全部显示帧；画面区间与指标区间独立关联，不插值成逐帧性能。
-        </p>
+      <figcaption className="text-xs text-muted-foreground">
+        <details>
+          <summary className="cursor-pointer py-2">查看截图时间与尺寸</summary>
+          <div data-feedback="popup" className="break-all">
+            <p>
+              {reference.filename} · {frame.width}×{frame.height} ·{' '}
+              {archive.index.frame_kind === 'scrcpy_sampled_frame' ? 'scrcpy 采样帧' : '采样截图'}
+            </p>
+            <p>
+              画面区间：{reference.begin_ns}–{reference.end_ns} ns（boottime）
+            </p>
+            {reference.device_time_ns !== undefined && (
+              <p>
+                帧设备时间：{reference.device_time_ns} ns · 选择偏移：
+                {reference.selection_delta_ns ?? '未提供'} ns · 时钟误差：
+                {reference.clock_error_ns ?? '未提供'} ns
+              </p>
+            )}
+          </div>
+        </details>
       </figcaption>
     </figure>
   );

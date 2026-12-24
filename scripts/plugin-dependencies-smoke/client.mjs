@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const protocol = '2025-11-25';
+const mcpPath = '/mcp?mode=full';
 export const tools = {
   get: 'deviceforge.get_plugin_dependencies',
   scan: 'dependency.scan',
@@ -37,7 +38,7 @@ export function client(base, directory, report, signal) {
         ...(input === undefined ? {} : { input }), ...(record.upload ? { upload: record.upload } : {}),
         ...(headers['x-deviceforge-plugin-release'] ? { release: headers['x-deviceforge-plugin-release'] } : {}) },
       status: response.status, log_id: record.log_id, body: text });
-      if (response.status === 404 && (path.startsWith('/api/v2/plugin-dependencies/') || path === '/mcp')) {
+      if (response.status === 404 && (path.startsWith('/api/v2/plugin-dependencies/') || path === mcpPath)) {
         throw new Error(`冻结宿主尚未实现目标接口：${method} ${path}；原响应已保留`);
       }
       assert.match(record.log_id ?? '', uuid, '公开响应必须包含日志 ID');
@@ -55,7 +56,7 @@ export function client(base, directory, report, signal) {
   }
   async function rpc(method, params = {}) {
     const id = ++rpcId;
-    const { body, logId } = await raw('/mcp', { method: 'POST',
+    const { body, logId } = await raw(mcpPath, { method: 'POST',
       headers: { 'MCP-Protocol-Version': protocol, 'Mcp-Method': method, ...(params.name ? { 'Mcp-Name': params.name } : {}) },
       input: { jsonrpc: '2.0', id, method, params: { ...params, _meta: {
         'io.modelcontextprotocol/protocolVersion': protocol,

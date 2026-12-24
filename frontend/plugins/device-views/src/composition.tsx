@@ -61,7 +61,7 @@ export function ScreenComposition({ services, context, screenInstanceId, active,
     const release = context.extensions?.subscribeEvent(DEVICE_WORKBENCH_PANE_EVENT, (event) => {
       const data = event.data;
       if (!active || context.signal.aborted || !data || typeof data !== 'object' || Array.isArray(data) ||
-          data.screenInstanceId !== screenInstanceId || data.pane !== 'apps' && data.pane !== 'params') return;
+          data.screenInstanceId !== screenInstanceId || data.pane !== 'apps' && data.pane !== 'params' && data.pane !== 'close') return;
       setPanelOpen(data.pane === 'params');
       if (data.pane === 'apps') requestLauncher((value) => value + 1);
     });

@@ -255,3 +255,31 @@ async fn explicit_snapshot_fixture_passes_the_same_runtime_digest_and_topic_vali
     assert_eq!(store.fetches.load(Ordering::SeqCst), 1);
     assert_eq!(store.saves.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn shared_configs_are_discoverable_in_both_embedded_guides() {
+    let guides = service(Arc::new(MemoryStore::default()));
+    for target in ["frontend", "backend"] {
+        for (topic, terms) in [
+            ("manifest", &["config_subscriptions"][..]),
+            ("examples", &["examples/shared-config-profiles"][..]),
+            ("sdk", &[
+                "## 15. 旧配置迁移指南",
+                "DEVICEFORGE_SHARED_CONFIGS",
+                "load_shared_config_value",
+                "context.sharedConfigs",
+                "expectedRevision",
+                "registerEditor",
+                "deviceforge.get_shared_config_diagnostics",
+            ][..]),
+        ] {
+            let response = current(json!({"target": target, "topic": topic}), &guides)
+                .await
+                .unwrap();
+            let content = response["documents"][0]["content"].as_str().unwrap();
+            for term in terms {
+                assert!(content.contains(term), "{target}/{topic} 缺少 {term}");
+            }
+        }
+    }
+}

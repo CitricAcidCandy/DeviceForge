@@ -61,12 +61,21 @@ export interface ScreenAppIconProvider {
   forget?(target: DeviceRef, identifier: string): void;
 }
 export interface DeviceScreenSource {
+  readonly diagnostics?: {
+    readonly title: string;
+    readonly commands: readonly { label: string; command: string; run(signal: AbortSignal): Promise<string> }[];
+  };
   readonly capture: FrameRequest;
   /** draw 同步使用帧，资源始终由适配插件持有，signal 撤销时停止会话。 */
   readonly stream?: (draw: (frame: ScreenVideoFrame) => void, signal: AbortSignal) => Promise<void>;
   readonly keys?: Readonly<Record<string, FrameRequest>>;
   /** 一次提交一段文字到当前焦点，不附加设备回车。 */
   readonly focusedText?: (text: string) => FrameRequest;
+  /** 仅投屏画面获得焦点时传入按键。返回 null 时由浏览器继续处理。 */
+  readonly keyboard?: {
+    press(event: KeyboardEvent): Promise<void> | null;
+    release(): void;
+  } | undefined;
   readonly gesture?: (bounds: DOMRect, size: { width: number; height: number },
     start: ScreenPoint, end: ScreenPoint) => FrameRequest | null;
   readonly installer?: ScreenAppInstaller;

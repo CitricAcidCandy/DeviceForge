@@ -259,17 +259,17 @@ export function DevicesPage({ services, active }: { services: ProductServices; a
                 <div className="flex flex-col items-center gap-1.5">
                   <p className="text-[18px] font-semibold text-ink">
                     {snapshot.providers.length === 0
-                      ? '还没有可用的设备提供者'
+                      ? '暂无可用的设备插件'
                       : deviceTotal === 0
                         ? '还没有发现设备'
-                        : '还没有设备进入工作台'}
+                        : '请选择要投屏的设备'}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {snapshot.providers.length === 0
-                      ? '在市场页「已安装」里启用设备提供者，再回到这里发现设备'
+                      ? '请在插件市场的“已安装”中启用设备插件，再回来查找设备。'
                       : deviceTotal === 0
                         ? '连接一台设备，或在「选择设备」中重新发现'
-                        : `目录里已有 ${deviceTotal} 台设备，选一台开始投屏`}
+                        : `已找到 ${deviceTotal} 台设备，选一台开始投屏`}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
@@ -282,7 +282,7 @@ export function DevicesPage({ services, active }: { services: ProductServices; a
                     </Button>
                   ) : (
                     <Button className="h-9 rounded-lg px-4" asChild>
-                      <a href="#marketplace">去市场页启用</a>
+                      <a href="#marketplace">检查插件</a>
                     </Button>
                   )}
                   <Button

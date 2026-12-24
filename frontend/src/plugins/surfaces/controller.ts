@@ -1,3 +1,4 @@
+import { surfaceScopes } from '../application-scope.ts';
 import type {
   Dispose, JsonValue, SurfaceAccess, SurfaceActionInput, SurfaceContribution, SurfaceContributionHandle,
   SurfaceContributionInfo, SurfaceDefinition, SurfaceDefinitionHandle, SurfaceLayout,
@@ -7,10 +8,10 @@ import { SURFACE_FEATURES } from '../../plugin-sdk/index.ts';
 import { HostError } from '../../plugin-sdk/models.ts';
 import { snapshotJson } from '../points/rules.ts';
 import {
-  chooseCell, defaultSizes, freeCells, placeInCell, preferenceFor, validPreference,
-  workspaceBounds,
+  chooseCell, clampFreeRect, defaultSizes, freeCells, placeInCell, placeInFreeBounds,
+  preferenceFor, preferenceForFree, validPreference, workspaceBounds,
 } from './geometry.ts';
-import type { LayoutPreference, Rect } from './geometry.ts';
+import type { LayoutPreference, Rect, WindowLayoutMode } from './geometry.ts';
 import {
   ALL_SURFACE_FEATURES, checkSurfaceRef, deepEqual, definitionInfo, normalizeContribution,
   normalizeDefinition, resolveEntries, sameRef,
@@ -57,9 +58,11 @@ interface WindowRecord {
   readonly ownerGeneration: number;
   readonly openedAt: number;
   state: SurfaceWindowState;
+  layoutMode: WindowLayoutMode;
   collapsed: boolean;
   rect: Rect | null;
   cell: Rect | null;
+  bounds: Rect | null;
   pref: LayoutPreference | null;
   autoHeight: number | null;
   userSized: boolean;
@@ -289,16 +292,37 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     const entry = activeEntry(presentation, window.contributionId);
     if (!entry) return false;
     const sizes = defaultSizes(entry.info.presentation);
-    const previousCollapsed = window.collapsed, previousRect = window.rect, previousCell = window.cell;
+    const previousCollapsed = window.collapsed, previousRect = window.rect, previousCell = window.cell, previousBounds = window.bounds;
     if (window.interacting) return false;
-    const cells = freeCells(boundsFor(presentation), protectedRects());
+    const bounds = boundsFor(presentation);
     const saved = window.pref;
     const preferred = { width: saved?.width ?? sizes.preferred.width, height: saved?.height ?? sizes.preferred.height };
     if (window.autoHeight !== null && !saved) preferred.height = window.autoHeight;
+    if (window.layoutMode === 'free') {
+      const minW = Math.min(sizes.minimum.width, Math.max(120, Math.floor(bounds.width)));
+      const minH = Math.min(sizes.minimum.height, Math.max(80, Math.floor(bounds.height)));
+      const maxW = Math.max(minW, sizes.maximum.width);
+      const maxH = Math.max(minH, sizes.maximum.height);
+      const width = saved
+        ? Math.min(Math.max(preferred.width, minW), maxW)
+        : Math.min(Math.max(preferred.width, minW), Math.min(maxW, Math.max(minW, Math.floor(bounds.width))));
+      const height = saved
+        ? Math.min(Math.max(preferred.height, minH), maxH)
+        : Math.min(Math.max(preferred.height, minH), Math.min(maxH, Math.max(minH, Math.floor(bounds.height))));
+      const anchor = saved?.anchor ?? 'top-right';
+      const dx = saved?.dx ?? 8, dy = saved?.dy ?? 8;
+      window.collapsed = false; window.bounds = bounds; window.cell = bounds;
+      window.rect = placeInFreeBounds(bounds, { width, height }, anchor, dx, dy);
+      return previousCollapsed !== window.collapsed || !sameRect(previousRect, window.rect) ||
+        !sameRect(previousCell, window.cell) || !sameRect(previousBounds, window.bounds);
+    }
+    const cells = freeCells(bounds, protectedRects());
     const cell = chooseCell(cells, preferred, sizes.minimum);
+    window.bounds = bounds;
     if (!cell) {
       window.collapsed = true; window.rect = null; window.cell = null;
-      return previousCollapsed !== window.collapsed || !sameRect(previousRect, window.rect) || !sameRect(previousCell, window.cell);
+      return previousCollapsed !== window.collapsed || !sameRect(previousRect, window.rect) ||
+        !sameRect(previousCell, window.cell) || !sameRect(previousBounds, window.bounds);
     }
     const width = Math.min(Math.max(preferred.width, sizes.minimum.width), Math.min(sizes.maximum.width, cell.width));
     const height = Math.min(Math.max(preferred.height, sizes.minimum.height), Math.min(sizes.maximum.height, cell.height));
@@ -306,7 +330,8 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     const dx = saved?.dx ?? 8, dy = saved?.dy ?? 8;
     window.collapsed = false; window.cell = cell;
     window.rect = placeInCell(cell, { width, height }, anchor, dx, dy);
-    return previousCollapsed !== window.collapsed || !sameRect(previousRect, window.rect) || !sameRect(previousCell, window.cell);
+    return previousCollapsed !== window.collapsed || !sameRect(previousRect, window.rect) ||
+      !sameRect(previousCell, window.cell) || !sameRect(previousBounds, window.bounds);
   }
 
   function closeWindowRecord(id: string, restoreFocus: boolean): boolean {
@@ -404,7 +429,8 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     return Object.freeze({
       id: window.id, presentationId: window.presentationId, contributionId: window.contributionId,
       title: entry.info.title, description: entry.info.description, icon: entry.info.icon,
-      state: window.state, collapsed: window.collapsed, rect: window.rect, cell: window.cell,
+      state: window.state, layoutMode: window.layoutMode, collapsed: window.collapsed,
+      interacting: window.interacting, rect: window.rect, cell: window.cell, bounds: window.bounds,
       minimum: sizes.minimum, maximum: sizes.maximum,
       resizable: entry.info.presentation?.resizable ?? true,
       fit: entry.info.presentation?.fit ?? 'content',
@@ -444,9 +470,10 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     if (input.signal.aborted) throw new HostError('cancelled', 'surface_present_cancelled', '扩展面呈现已取消');
     const id = `surface-presentation-${++presentationSequence}`;
     const cancellation = new AbortController();
+    let protectedRegions = Object.freeze(regions);
     const record: PresentationRecord = {
       id, owner, layout, surface: Object.freeze({ ...ref }), context, anchor: input.anchor,
-      protectedRegions: Object.freeze(regions), bounds: input.bounds ?? null,
+      get protectedRegions() { return protectedRegions; }, bounds: input.bounds ?? null,
       signal: AbortSignal.any([input.signal, owner.signal, cancellation.signal]), lastError: null,
       cleanup: () => {},
     };
@@ -456,12 +483,29 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     const abort = () => { void tracked(); };
     input.signal.addEventListener('abort', abort, { once: true });
     let observer: ResizeObserver | null = null;
+    let mutations: MutationObserver | null = null;
+    // 画面切换、弹出原生控件时，不重建呈现或丢失已打开视图的草稿。
+    const bounds = record.bounds;
+    const syncRegions = () => {
+      if (!bounds || record.signal.aborted) return;
+      const next = [...new Set([...regions, ...bounds.querySelectorAll<HTMLElement>('[data-surface-protected]')])].slice(0, 64);
+      if (next.length === protectedRegions.length && next.every((el, i) => protectedRegions[i] === el)) return;
+      for (const el of protectedRegions) if (!next.includes(el) && el !== bounds) observer?.unobserve(el);
+      for (const el of next) if (!protectedRegions.includes(el)) observer?.observe(el);
+      protectedRegions = Object.freeze(next);
+      refreshLayout();
+    };
     try {
       if (typeof ResizeObserver !== 'undefined') {
         observer = new ResizeObserver(() => refreshLayout());
         for (const element of [...regions, ...(input.bounds ? [input.bounds] : [])]) observer.observe(element);
       }
     } catch { observer = null; }
+    if (bounds && typeof MutationObserver !== 'undefined') {
+      syncRegions();
+      mutations = new MutationObserver(syncRegions);
+      mutations.observe(bounds, { subtree: true, childList: true, attributeFilter: ['data-surface-protected'] });
+    }
     let released = false;
     const remove = () => {
       if (released) return;
@@ -473,6 +517,7 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
       void tracked();
       cancellation.abort();
       input.signal.removeEventListener('abort', abort);
+      mutations?.disconnect();
       observer?.disconnect();
       try { unmount?.(); } catch { /* 锚点可能已经随所属 DOM 移除。 */ }
     };
@@ -504,12 +549,7 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
 
   function refreshLayout(): void {
     if (closed) return;
-    let changed = false;
-    if (reconcileWindows()) changed = true;
-    for (const window of windows.values()) {
-      if (recomputeWindow(window)) changed = true;
-    }
-    if (changed) notify();
+    if (reconcileWindows()) notify();
   }
   function syncPreferencesFromStorage(): void {
     if (closed) return;
@@ -521,6 +561,7 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
       if (!presentation || !entry) continue;
       const pref = readPreference(storageKey(presentation, entry.info));
       window.pref = pref;
+      window.layoutMode = pref?.mode ?? 'avoid';
       window.interacting = false;
       if (recomputeWindow(window)) changed = true;
     }
@@ -566,14 +607,16 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     if (entry.info.kind === 'action') { invokeContribution(presentationId, contributionId); return; }
     for (const existing of windows.values()) {
       if (existing.presentationId === presentationId && existing.contributionId === contributionId) {
-        existing.state = 'open'; existing.z = ++zSequence; notify(); return;
+        existing.state = 'open'; existing.z = ++zSequence; recomputeWindow(existing); notify(); return;
       }
     }
     const id = `surface-window-${++windowSequence}`;
+    const pref = readPreference(storageKey(presentation, entry.info));
     const window: WindowRecord = {
       id, presentationId, contributionId, ownerPluginId: entry.info.provider.pluginId,
-      ownerGeneration: entry.info.provider.generation, openedAt: Date.now(), state: 'open', collapsed: false,
-      rect: null, cell: null, pref: readPreference(storageKey(presentation, entry.info)),
+      ownerGeneration: entry.info.provider.generation, openedAt: Date.now(), state: 'open',
+      layoutMode: pref?.mode ?? 'avoid', collapsed: false,
+      rect: null, cell: null, bounds: null, pref,
       autoHeight: null, userSized: false, interacting: false, z: ++zSequence,
     };
     windows.set(id, window);
@@ -589,6 +632,52 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     notify();
     if (state === 'minimized') dockFocus.get(window.presentationId)?.(window.contributionId);
   }
+  function focusWindow(id: string): void {
+    const window = windows.get(id);
+    if (!window || window.z === zSequence) return;
+    window.z = ++zSequence;
+    notify();
+  }
+  function setWindowLayoutMode(id: string, mode: WindowLayoutMode): void {
+    const window = windows.get(id);
+    const presentation = window ? presentations.get(window.presentationId) : null;
+    const entry = window && presentation ? activeEntry(presentation, window.contributionId) : null;
+    if (!window || !presentation || !entry || window.interacting) return;
+    const bounds = boundsFor(presentation);
+    if (mode === 'free') {
+      const currentRect = window.rect;
+      window.layoutMode = 'free';
+      window.state = 'open';
+      window.z = ++zSequence;
+      if (currentRect) {
+        const clamped = clampFreeRect(currentRect, bounds);
+        window.bounds = bounds;
+        window.cell = bounds;
+        window.collapsed = false;
+        window.rect = clamped;
+        window.pref = preferenceForFree(bounds, clamped);
+      } else {
+        window.pref = window.pref ? { ...window.pref, mode: 'free' } : null;
+        recomputeWindow(window);
+        if (window.rect) window.pref = preferenceForFree(bounds, window.rect);
+      }
+      if (window.pref) writePreference(storageKey(presentation, entry.info), window.pref);
+      notify();
+      return;
+    }
+    window.layoutMode = 'avoid';
+    if (window.pref) {
+      window.pref = {
+        ...window.pref,
+        mode: 'avoid',
+        dx: Math.max(0, window.pref.dx),
+        dy: Math.max(0, window.pref.dy),
+      };
+      writePreference(storageKey(presentation, entry.info), window.pref);
+    }
+    recomputeWindow(window);
+    notify();
+  }
   function closeWindow(id: string): void {
     if (closeWindowRecord(id, true)) notify();
   }
@@ -598,13 +687,17 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     const entry = window && presentation ? activeEntry(presentation, window.contributionId) : null;
     if (!window || !presentation || !entry) return;
     removePreference(storageKey(presentation, entry.info));
+    window.layoutMode = 'avoid';
     window.pref = null; window.autoHeight = null; window.userSized = false;
     recomputeWindow(window);
     notify();
   }
   function beginWindowInteraction(id: string): void {
     const window = windows.get(id);
-    if (window) window.interacting = true;
+    if (!window) return;
+    window.interacting = true;
+    window.z = ++zSequence;
+    notify();
   }
   function previewWindowRect(id: string, rect: Rect): void {
     const window = windows.get(id);
@@ -616,7 +709,18 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     const window = windows.get(id);
     const presentation = window ? presentations.get(window.presentationId) : null;
     const entry = window && presentation ? activeEntry(presentation, window.contributionId) : null;
-    if (!window || !presentation || !entry || !window.cell) { if (window) window.interacting = false; return; }
+    if (!window || !presentation || !entry) { if (window) { window.interacting = false; notify(); } return; }
+    if (window.layoutMode === 'free') {
+      const bounds = window.bounds ?? boundsFor(presentation);
+      const clamped = clampFreeRect(rect, bounds);
+      window.rect = clamped; window.bounds = bounds; window.cell = bounds;
+      window.userSized = true; window.interacting = false;
+      window.pref = preferenceForFree(bounds, clamped);
+      writePreference(storageKey(presentation, entry.info), window.pref);
+      invalidate();
+      return;
+    }
+    if (!window.cell) { window.interacting = false; notify(); return; }
     window.rect = rect; window.userSized = true; window.interacting = false;
     window.pref = preferenceFor(window.cell, rect);
     writePreference(storageKey(presentation, entry.info), window.pref);
@@ -692,7 +796,7 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
   function access(owner: SurfaceOwner): SurfaceAccess {
     const ensure = () => ensureOwner(owner);
     const tracked = (cleanup: () => void) => ownerTracked(owner, cleanup);
-    return Object.freeze<SurfaceAccess>({
+    const scoped = Object.freeze<SurfaceAccess>({
       version: 1,
       features: ALL_SURFACE_FEATURES,
       catalog() {
@@ -773,6 +877,8 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
         return tracked(() => { listeners.delete(guarded); });
       },
     });
+    surfaceScopes.set(scoped, (signal, track) => access({ ...owner, signal: AbortSignal.any([owner.signal, signal]), track }));
+    return scoped;
   }
 
   const controller = {
@@ -787,6 +893,7 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
     getWindow, allWindows, mountView, embeddedView, mountEmbedded, openContribution, invokeContribution, closeWindow,
     minimizeWindow(id: string) { setWindowState(id, 'minimized'); },
     restoreWindow(id: string) { setWindowState(id, 'open'); },
+    focusWindow, setWindowLayoutMode,
     resetWindowLayout, beginWindowInteraction, previewWindowRect, commitWindowRect, cancelWindowInteraction,
     measureContent, registerDockFocus,
     defineHostSurface(definition: SurfaceDefinition): Dispose {

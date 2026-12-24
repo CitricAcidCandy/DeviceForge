@@ -83,7 +83,7 @@ export function DesktopAutomation({ services, visible = true }: { services: Auto
       : limit === 'duration'
         ? { kind: limit, duration_ms: Number(duration) }
         : { kind: limit, max_duration_ms: Number(duration) };
-  const run = <T extends DesktopView>(operation: (signal: AbortSignal) => Promise<JobOutcome<T>>) =>
+  const run = <T extends DesktopView>(key: 'position' | 'click' | 'repeat', operation: (signal: AbortSignal) => Promise<JobOutcome<T>>) =>
     action.run(async (signal) => {
       await services.automation.refreshOperations(signal);
       const result = await operation(signal);
@@ -92,7 +92,7 @@ export function DesktopAutomation({ services, visible = true }: { services: Auto
         if ('coordinate_space' in result.data) setPosition(result.data);
       }
       return result;
-    });
+    }, { key, pending: key === 'position' ? '正在读取鼠标位置…' : key === 'repeat' ? '正在连续点击…' : '正在点击…' });
   return (
     <section className="flex min-h-0 min-w-0 grow shrink-0 basis-auto flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
@@ -103,14 +103,13 @@ export function DesktopAutomation({ services, visible = true }: { services: Auto
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4 @lg/automation:px-6">
           <h2 className="text-base font-semibold">服务器桌面输入</h2>
           <div className="flex items-center gap-2">
-            {action.pending && <Button size="sm" variant="outline" onClick={action.cancel}>取消等待</Button>}
             <Button size="sm" disabled={!visible || !canRepeat || action.pending}
               onClick={(event) => {
                 if (!visible) return;
                 commandTrigger.current = event.currentTarget;
                 setCommand({ kind: 'repeat', input: { ...base, interval_ms: Number(interval), repeat: repetition, stop_on_f9: f9 } });
               }}>
-              <Play aria-hidden="true" />执行连续点击
+              <Play aria-hidden="true" />{action.isPending('repeat') ? '正在执行…' : '执行连续点击'}
             </Button>
           </div>
         </header>
@@ -127,8 +126,8 @@ export function DesktopAutomation({ services, visible = true }: { services: Auto
                 <span className="ml-2 text-xs font-normal text-faint">Y</span><span>{position?.y ?? '—'}</span>
               </div>
               <Button className="mt-5" variant="outline" disabled={!canPosition || action.pending}
-                onClick={() => void run((signal) => services.automation.mousePosition(signal))}>
-                <Crosshair aria-hidden="true" />读取位置
+                onClick={() => void run('position', (signal) => services.automation.mousePosition(signal))}>
+                <Crosshair aria-hidden="true" />{action.isPending('position') ? '正在读取…' : '读取位置'}
               </Button>
             </div>
             <div className="border-t border-border pt-5">
@@ -168,7 +167,7 @@ export function DesktopAutomation({ services, visible = true }: { services: Auto
               commandTrigger.current = event.currentTarget;
               setCommand({ kind: 'click', input: base });
             }}>
-              <MousePointer2 aria-hidden="true" />执行一次点击
+              <MousePointer2 aria-hidden="true" />{action.isPending('click') ? '正在点击…' : '执行一次点击'}
             </Button>
             <div className="mt-6 border-t border-border pt-6">
               <h3 className="text-base font-semibold">连续点击</h3>
@@ -196,18 +195,14 @@ export function DesktopAutomation({ services, visible = true }: { services: Auto
                 <Switch id={`${id}-stop-f9`} checked={f9} onCheckedChange={setF9} />
               </div>
             </div>
-            <p className="mt-auto pt-6 text-xs leading-relaxed text-faint">次数模式总等待及各模式时限最多 10 分钟。</p>
+            <p className="mt-auto pt-6 text-xs leading-relaxed text-faint">单次任务最长等待 10 分钟。</p>
           </div>
         </div>
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3 text-xs text-faint @lg/automation:px-6">
-          <span>回执确认输入派发，界面效果需另行观察。</span>
-          <span>{action.pending ? '正在执行' : output ? '已有执行回执' : '尚无本次执行回执'}</span>
-        </footer>
       </div>
       <ActionFeedback {...action} />
       {output && (
-        <section className="min-w-0 rounded-lg border border-border bg-card p-5">
-          <h3 className="mb-3 text-sm font-semibold">桌面执行回执</h3>
+        <section data-feedback="panel" className="min-w-0 rounded-lg border border-border bg-card p-5">
+          <h3 className="mb-3 text-sm font-semibold">{action.completed ? '执行结果' : '上次执行结果'}</h3>
           <DesktopResult result={output.data} />
           <p className="break-all text-xs text-muted-foreground">任务 ID：{output.job.id}</p>
           <JsonResult value={output} />
@@ -230,7 +225,7 @@ export function DesktopAutomation({ services, visible = true }: { services: Auto
               {command?.kind === 'repeat' ? '在服务器桌面连续点击' : '在服务器桌面点击'}
             </DialogTitle>
             <DialogDescription>
-              将向服务器电脑当前前台窗口派发真实鼠标输入。确认此电脑及窗口是本次操作目标。
+              将实际点击服务器电脑的前台窗口，请确认目标窗口。
             </DialogDescription>
           </DialogHeader>
           {command && (
@@ -268,8 +263,8 @@ export function DesktopAutomation({ services, visible = true }: { services: Auto
                 if (!visible || !selected) return;
                 setCommand(null);
                 if (selected.kind === 'click')
-                  void run((signal) => services.automation.clickMouse(selected.input, signal));
-                else void run((signal) => services.automation.repeatMouse(selected.input, signal));
+                  void run('click', (signal) => services.automation.clickMouse(selected.input, signal));
+                else void run('repeat', (signal) => services.automation.repeatMouse(selected.input, signal));
               }}
             >
               确认执行
@@ -296,7 +291,7 @@ function DesktopResult({ result }: { result: DesktopView }) {
   return (
     <>
       <dl className="my-3 grid gap-x-5 gap-y-2 text-sm @lg/automation:grid-cols-[auto_minmax(0,1fr)] [&>dt]:text-muted-foreground [&>dd]:min-w-0 [&>dd]:break-words">
-        <dt>输入派发</dt>
+        <dt>已发送点击</dt>
         <dd>
           {result.dispatched} 次 · {buttons[result.button]} ·{' '}
           {result.click === 'single' ? '单击' : '双击'}
@@ -314,7 +309,7 @@ function DesktopResult({ result }: { result: DesktopView }) {
           </>
         )}
       </dl>
-      <p className="mb-3 text-xs text-muted-foreground">界面效果尚未确认；已派发次数不等于界面接受次数。</p>
+      <p className="mb-3 text-xs text-muted-foreground">请在服务器电脑上确认点击是否生效。</p>
     </>
   );
 }

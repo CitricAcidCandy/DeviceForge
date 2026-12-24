@@ -90,7 +90,9 @@ test('本地导入配置声明补生效策略，允许保留待用户填写的�
   assert.ok('inspection' in result);
   const entries = unzipSync(new Uint8Array(await result.file.arrayBuffer()));
   const release = JSON.parse(text.decode(entries['release.json']));
-  const members = await readTgz(entries[release.components[0].variants[0].path], true);
+  const archive = entries[release.components[0].variants[0].path];
+  assert.ok(archive);
+  const members = await readTgz(archive, true);
   const plugin = JSON.parse(text.decode(members.find(item => item.path === 'package/plugin.json')?.bytes));
   assert.equal(plugin.configuration.apply_policy, 'next_invocation');
   assert.deepEqual(plugin.configuration.defaults, {});
@@ -101,7 +103,9 @@ test('本地导入配置声明补生效策略，允许保留待用户填写的�
   assert.ok('inspection' in draft);
   const draftEntries = unzipSync(new Uint8Array(await draft.file.arrayBuffer()));
   const draftRelease = JSON.parse(text.decode(draftEntries['release.json']));
-  const draftMembers = await readTgz(draftEntries[draftRelease.components[0].variants[0].path], true);
+  const draftArchive = draftEntries[draftRelease.components[0].variants[0].path];
+  assert.ok(draftArchive);
+  const draftMembers = await readTgz(draftArchive, true);
   const draftPlugin = JSON.parse(text.decode(draftMembers.find(item => item.path === 'package/plugin.json')?.bytes));
   assert.deepEqual(draftPlugin.configuration.schema.required, ['configUrl']);
   assert.deepEqual(draftPlugin.configuration.defaults, {});

@@ -51,7 +51,7 @@ export function StudioStripes() {
 function StudioGlyph({ entry, compact, usage, selected }: StudioPreviewProps) {
   const { Icon, tint } = previewIdentity(entry);
   const detail = usage === 'inspector';
-  if (selected !== undefined) return <span data-marketplace-default-icon className={`relative grid size-full place-items-center [clip-path:polygon(0_0,calc(100%_-_7px)_0,100%_7px,100%_100%,0_100%)] ${selected ? 'bg-studio-black text-studio-lime' : tint}`}>
+  if (selected !== undefined) return <span data-marketplace-default-icon className={`relative grid size-full place-items-center [clip-path:polygon(0_0,calc(100%_-_7px)_0,100%_7px,100%_100%,0_100%)] ${selected ? 'bg-studio-black text-studio-selected' : tint}`}>
     <span aria-hidden className="absolute top-0 right-0 size-[7px] bg-current opacity-15" />
     <Icon aria-hidden strokeWidth={1.8} className="size-5" />
   </span>;

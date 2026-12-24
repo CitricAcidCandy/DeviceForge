@@ -163,6 +163,6 @@ export function associateLiveFrames(
   }
   return new Map([...selected].map(([sequence, { frame, delta }]) => [sequence, {
     url: frame.url,
-    note: `设备画面，按产物时间近邻关联；偏差 ${delta} ms，截图请求耗时 ${Math.round(frame.durationMs)} ms，非精确单帧`,
+    note: `按时间匹配最近的样本，偏差 ${delta} 毫秒 · 截图耗时 ${Math.round(frame.durationMs)} 毫秒`,
   }]));
 }

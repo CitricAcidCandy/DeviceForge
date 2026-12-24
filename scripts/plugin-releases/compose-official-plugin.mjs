@@ -1,5 +1,6 @@
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { marketDetails } from '../../cli/src/plugin-authoring/core/market.mjs';
 import { writeZip } from './archive.mjs';
 import { releaseResources, validateRelease } from './contract.mjs';
 import { dependencyDelivery } from './dependencies.mjs';
@@ -58,8 +59,10 @@ export function composeOfficialMarket(manifest, metadata) {
   const capabilities = new Set(metadata.map((market) => market.supports_mcp ?? 'none'));
   const client = capabilities.has('client') || capabilities.has('both');
   const server = capabilities.has('server') || capabilities.has('both');
+  const primary = { ...anchor };
+  delete primary.classification;
   return {
-    ...anchor,
+    ...primary,
     id: manifest.id,
     version: manifest.version,
     name: manifest.name,
@@ -71,7 +74,10 @@ export function composeOfficialMarket(manifest, metadata) {
     visibility: 'market',
     platforms: manifest.components.some((component) => component.kind === 'server') ? ['win32'] : ['any'],
     architectures: manifest.components.some((component) => component.kind === 'server') ? ['x64'] : ['any'],
-    details: { ...(anchor.details ?? {}), plugin_kind: pluginComposition(manifest.components) },
+    details: {
+      ...marketDetails(anchor, metadata.filter((item) => item !== anchor)),
+      plugin_kind: pluginComposition(manifest.components),
+    },
   };
 }
 

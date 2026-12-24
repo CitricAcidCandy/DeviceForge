@@ -32,8 +32,9 @@ async function fixture(unit: TestContext, reduced = false) {
   }
   const { createRoot } = await import('react-dom/client');
   const { StudioEntrance } = await import('../plugins/marketplace/src/workbench/studio/opening.tsx');
-  const target = browser.window.document.querySelector('main');
-  assert.ok(target);
+  const main = browser.window.document.querySelector('main');
+  assert.ok(main);
+  const target = main;
   const root = createRoot(target);
   unit.after(async () => {
     try { await act(async () => { root.unmount(); }); }

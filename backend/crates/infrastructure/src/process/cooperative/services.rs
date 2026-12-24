@@ -250,18 +250,7 @@ pub(crate) async fn run(
         crate::plugin_resources::acquire(call.resources, &call.cancel, deadline, &unresolved)
             .await?;
     let mut cmd = command(lease.executable(call.executable), call.args, true);
-    if let Some(path) = call.configuration {
-        cmd.env("DEVICEFORGE_PLUGIN_CONFIG", path);
-    }
-    if let Some(path) = call.resources {
-        cmd.env("DEVICEFORGE_PLUGIN_RESOURCES", path);
-    }
-    if let Some(path) = call.directory {
-        cmd.current_dir(path);
-        for key in ["TEMP", "TMP", "TMPDIR"] {
-            cmd.env(key, path);
-        }
-    }
+    call.configure(&mut cmd).await;
     crate::execution_deadline::check(&call.cancel, Some(deadline))?;
     let process = cmd
         .spawn()

@@ -19,18 +19,46 @@ use tower_http::cors::{Any, CorsLayer};
 
 use crate::{
     CatalogResult, MarketEntry, ResourceRecord, Store, capabilities::RESOURCE_MAX_BYTES,
-    model::CatalogQuery, store::StoreError,
+    classification::Classification, model::CatalogQuery, store::StoreError,
 };
 
 #[derive(Clone)]
 pub struct AppState {
+    pub(crate) publishers: crate::shared_configs::Publishers,
     pub store: Store,
     uploads: Arc<tokio::sync::Semaphore>,
     pub(crate) npm_queries: Arc<tokio::sync::Semaphore>,
 }
 
 pub fn router(store: Store) -> Router {
+    router_with_grants(
+        store,
+        std::env::var("DEVICEFORGE_SHARED_CONFIG_PUBLISH_TOKEN").ok(),
+        std::env::var("DEVICEFORGE_SHARED_CONFIG_ADMIN_TOKEN").ok(),
+        std::env::var("DEVICEFORGE_SHARED_CONFIG_GRANT_TOKEN").ok(),
+    )
+}
+
+/// Explicit credentials for embedded servers; no fallback to process-wide secrets.
+pub fn router_with_publishers(
+    store: Store,
+    publisher: Option<String>,
+    admin: Option<String>,
+) -> Router {
+    router_with_grants(store, publisher, admin, None)
+}
+
+pub fn router_with_grants(
+    store: Store,
+    publisher: Option<String>,
+    admin: Option<String>,
+    manager: Option<String>,
+) -> Router {
+    let publishers = crate::shared_configs::Publishers::new(publisher, admin, manager);
     Router::new()
+        .route("/api/v1/shared-config-grants", post(crate::shared_configs::manage))
+        .route("/shared-configs/{id}", post(crate::shared_configs::publish))
+        .route("/api/v1/shared-configs/{id}", post(crate::shared_configs::publish))
         .route("/api/v1/health", get(health))
         .route("/api/v1/capabilities", get(capabilities))
         .route("/api/v1/resources", post(upload_resource))
@@ -40,6 +68,8 @@ pub fn router(store: Store) -> Router {
         )
         .route("/api/v1/resources/{sha256}/meta", get(resource_metadata))
         .route("/api/v1/catalog", get(catalog).post(publish_catalog_entry))
+        .route("/api/v1/catalog/classifications", get(classifications))
+        .route("/api/v1/catalog/{id}/{version}/classification", post(edit_classification))
         .route(
             "/api/v1/catalog/{id}/{version}",
             delete(delete_catalog_entry),
@@ -47,6 +77,7 @@ pub fn router(store: Store) -> Router {
         .merge(crate::npm_http::router())
         .layer(CorsLayer::permissive().expose_headers(Any))
         .with_state(AppState {
+            publishers,
             store,
             uploads: Arc::new(tokio::sync::Semaphore::new(4)),
             npm_queries: Arc::new(tokio::sync::Semaphore::new(2)),
@@ -243,6 +274,18 @@ async fn catalog(
     Ok(Json(result))
 }
 
+async fn classifications(State(state): State<AppState>) -> Result<Json<Classification>, ApiError> {
+    Ok(Json(tokio::task::spawn_blocking(move || state.store.classifications()).await??))
+}
+
+async fn edit_classification(
+    State(state): State<AppState>,
+    Path((id, version)): Path<(String, String)>,
+    Json(value): Json<Classification>,
+) -> Result<Json<MarketEntry>, ApiError> {
+    Ok(Json(tokio::task::spawn_blocking(move || state.store.edit_classification(&id, &version, value)).await??))
+}
+
 async fn publish_catalog_entry(
     State(state): State<AppState>,
     uri: axum::http::Uri,
@@ -323,7 +366,9 @@ fn parse_range(value: Option<&HeaderValue>, size: u64) -> Result<(u64, u64), Api
 }
 
 #[derive(Debug)]
-enum ApiError {
+pub(crate) enum ApiError {
+    Unauthorized,
+    Forbidden,
     BadRequest(String),
     NotFound,
     Conflict,
@@ -335,6 +380,7 @@ enum ApiError {
 impl From<StoreError> for ApiError {
     fn from(error: StoreError) -> Self {
         match error {
+            StoreError::Protected => Self::Forbidden,
             StoreError::Missing => Self::NotFound,
             StoreError::InvalidId => Self::BadRequest("资源标识无效".into()),
             StoreError::Conflict => Self::Conflict,
@@ -359,6 +405,8 @@ impl From<tokio::task::JoinError> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, code, message) = match self {
+            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized", "需要有效发布令牌".into()),
+            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden", "不允许此配置写入操作".into()),
             Self::BadRequest(message) => (StatusCode::BAD_REQUEST, "invalid_request", message),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found", "资源不存在".into()),
             Self::Conflict => (

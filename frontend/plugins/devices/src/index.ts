@@ -1,4 +1,5 @@
 import type { HostContext, WebPlugin, WorkspaceMount } from '@deviceforge/plugin-sdk';
+import { DEVICE_PROFILES } from './profiles.ts';
 import {
   DEFAULT_DEVICE_LAYOUT, DEVICE_DIRECTORY_VIEW_ID, DEVICE_ENTRY_ACTIONS, DEVICE_TARGET_EVENT, DEVICE_TARGET_SERVICE,
   DEVICE_TOOLS_POINT, DEVICE_WORKBENCH_VIEW_ID, DEVICES_PLUGIN_ID, DEVICES_WORKSPACE_ID,
@@ -63,6 +64,8 @@ export default function createDevicesPlugin(
       });
       if (actions) context.onDispose(actions.dispose);
       const controls = createWorkbenchControls(context);
+      const releasePresenter = controls.registerPresenter();
+      if (releasePresenter) context.onDispose(releasePresenter);
       migrateDeviceAppProvider(ui);
       ui.register({
         workspaces: [{ id: DEVICES_WORKSPACE_ID, title: '设备工作区', defaultLayout: DEFAULT_DEVICE_LAYOUT }],
@@ -86,6 +89,9 @@ export default function createDevicesPlugin(
         ],
       });
       context.onDispose(registerDevicePage(context));
+      context.extensions?.points?.define({ ...DEVICE_PROFILES, title: '设备别名与硬件资料', modes: ['append'],
+        inputSchema: { type: 'object', required: ['revision'], additionalProperties: false,
+          properties: { revision: { type: 'integer', minimum: 0 } } } });
       context.extensions?.points?.define({ ...DEVICE_SCREEN_ACTIONS, title: '设备画面操作位置', modes: ['append'] });
       context.extensions?.points?.define({ ...DEVICE_SCREEN_SOURCES, title: '设备画面来源', modes: ['append'] });
       context.extensions?.points?.define({

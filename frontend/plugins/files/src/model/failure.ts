@@ -35,7 +35,7 @@ export function queryFailure(error: unknown, Failure: FileFailureConstructor): F
       'retryAfter' in error && typeof error.retryAfter === 'string' ? error.retryAfter : null,
     );
   }
-  return new Failure('network', 'artifact_query_failed', '无法取得产物查询响应');
+  return new Failure('network', 'artifact_query_failed', '未收到服务器响应，请检查网络连接。');
 }
 
 export function waitFor<T>(

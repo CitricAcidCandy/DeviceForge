@@ -12,7 +12,21 @@ fn discover(bytes: &[u8]) -> Value {
 }
 
 #[test]
-fn discovery_trimmed_ids_keep_order_and_eight_existing_plus_qualified_input_capabilities() {
+fn debug_query_targets_selected_device_and_returns_text() {
+    let fixture = Fixture::new("debug-query");
+    let reply = fixture.run(
+        "debug.query",
+        json!({"device_id":"HDC001","input":{"command":"cat /proc/meminfo"}}),
+        b"MemTotal: 8192 kB\n",
+        b"",
+        0,
+    );
+    assert_eq!(fixture.argv(), ["-t", "HDC001", "shell", "cat", "/proc/meminfo"]);
+    assert_eq!(success(&reply)["output"], "MemTotal: 8192 kB\n");
+}
+
+#[test]
+fn discovery_trimmed_ids_keep_order_and_qualified_input_capabilities() {
     assert_eq!(
         success(&qualified_discovery(
             b" HDC001 \r\n\n[Empty]\n127.0.0.1:5555\n",

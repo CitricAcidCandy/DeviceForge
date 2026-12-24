@@ -1,5 +1,6 @@
 // HTTP 与独立 MCP 端口共享任务；报告仅记录关联标识、状态和内容摘要。
 import assert from 'node:assert/strict';
+import { fullMcpUrl } from '../mcp-endpoint.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { digest } from './fixtures.mjs';
 
@@ -45,7 +46,7 @@ export function client(base, mcp, report) {
   }
   async function tool(name, input = {}) {
     const id = ++rpcId;
-    const response = await fetch(mcp, {
+    const response = await fetch(fullMcpUrl(mcp), {
       method: 'POST',
       headers: {
         'content-type': 'application/json',

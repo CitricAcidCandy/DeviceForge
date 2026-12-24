@@ -135,7 +135,7 @@ export function ToolSettings({ services, visible = true }: { services: SettingsS
     onRead: readSection, onSave: saveSection, onCancel: action.stopWaiting,
   };
 
-  return <SettingsWindow title="工具配置" compact>
+  return <SettingsWindow title="工具配置">
     <div className="min-w-0">
     <OperationNotice services={services} operation="plugin.settings.get" />
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-xl bg-studio-scope px-studio-compact py-4">
@@ -171,14 +171,14 @@ export function ToolSettings({ services, visible = true }: { services: SettingsS
           <Input id={`${formId}-section`} className={cn(settingsInputClass, 'h-11 w-full px-4 font-mono')} value={section} onChange={(event) => changeTarget(() => setSection(event.target.value))} />
         </div>
       </div>
-      <p className="mt-4 text-studio-note text-muted-foreground">切换后保留原草稿，读取新位置后才能保存。</p>
+      <p className="mt-3 text-studio-note leading-5 text-muted-foreground">切换位置会保留原草稿。保存前请先读取新位置的配置。</p>
       </div>
     </SettingsReveal>
-    <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-[var(--settings-divider)]">
-    <nav aria-label="工具配置操作" className="flex flex-wrap items-center gap-x-5 text-[14px]">
+    <div className="my-5 flex min-w-0 flex-wrap items-center justify-between gap-x-5 gap-y-3">
+    <nav aria-label="工具配置操作" className="flex flex-wrap items-center gap-1 rounded-xl bg-studio-scope p-1">
       {([{ id: 'editor', label: '编辑内容' }, { id: 'import', label: '导入配置' }, { id: 'remote', label: '远端与备份' }] satisfies readonly { id: Mode; label: string }[]).map((entry) =>
-        <button key={entry.id} type="button" aria-pressed={mode === entry.id} onClick={() => { if (mode !== entry.id) changeTarget(() => setMode(entry.id)); }}
-          className={`min-h-10 border-b-2 py-2 text-left leading-5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none ${mode === entry.id ? 'border-primary font-medium text-primary' : 'border-transparent text-[var(--settings-muted)] hover:text-foreground'}`}>{entry.label}</button>)}
+        <Button variant="ghost" key={entry.id} type="button" aria-pressed={mode === entry.id} onClick={() => { if (mode !== entry.id) changeTarget(() => setMode(entry.id)); }}
+          className={`min-h-10 rounded-lg px-3 py-2 text-left leading-5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none ${mode === entry.id ? 'bg-card font-semibold text-studio-black shadow-sm hover:bg-card' : 'text-[var(--settings-muted)] hover:text-foreground'}`}>{entry.label}</Button>)}
     </nav>
     {mode === 'editor' && <ToolSectionControls {...editor} />}
     </div>
@@ -188,14 +188,14 @@ export function ToolSettings({ services, visible = true }: { services: SettingsS
       visible={visible} mode={mode} canDeleteSection={writable && !unresolved && !busy}
       blocked={busy || unresolved} editorReady={editor.initialized} editorActions={<ToolSaveActions {...editor} />} editorContent={(management) => <ToolEditor {...editor} management={management} />}
       toolbar={<SettingsReveal id={`${formId}-directory`} open={directoryOpen} active={visible} contentIdentity={`${ownerKey}/${busy && pendingOperation === 'list'}/${owner.sections.join('/')}`} label="配置列表" className="pt-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h3 className="text-[14px] font-semibold">{ownerId} 的配置区</h3><p className="text-[12px] text-[var(--settings-muted)]">仅选择位置，内容需另行读取</p></div>
+        <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1"><h3 className="min-w-0 break-all text-[14px] font-semibold">{ownerId} 的配置区</h3><p className="text-[12px] text-[var(--settings-muted)]">选择后需手动读取</p></div>
         {busy && pendingOperation === 'list' ? <p role="status" className="py-5 text-[13px] text-[var(--settings-muted)]">正在读取配置列表…</p>
           : owner.sections.length > 0 ? <ul className="divide-y divide-[var(--settings-divider)]">{owner.sections.map((name) => <li key={name} className={`flex min-h-12 min-w-0 flex-wrap items-center justify-between gap-3 rounded-[3px] px-5 py-1.5 ${name === section ? 'bg-[var(--settings-reference)]' : ''}`}>
             <span className="min-w-0 break-all font-mono text-[14px]">{name}</span>
-            {name === section ? <span className="text-[12px] text-[var(--settings-muted)]">当前位置</span> : <Button type="button" variant="outline" aria-label={`选择配置区 ${name}`} className={`${settingsButtonClass} min-w-[176px] bg-transparent`} onClick={() => {
+            {name === section ? <span className="text-[12px] text-[var(--settings-muted)]">当前位置</span> : <Button type="button" variant="outline" aria-label={`选择配置区 ${name}`} className={`${settingsButtonClass} min-w-20 bg-transparent`} onClick={() => {
               changeTarget(() => setSection(name)); setMode('editor'); readButton.current?.focus({ preventScroll: true }); setDirectoryOpen(false);
-            }}>选择此配置区</Button>}
-          </li>)}</ul> : <p className="py-5 text-[13px] text-[var(--settings-muted)]">当前列表没有配置区。可在更换配置位置中填写配置区名称。</p>}
+            }}>选择</Button>}
+          </li>)}</ul> : <p className="py-5 text-[13px] text-[var(--settings-muted)]">暂无配置区，可在「更换配置位置」中填写名称。</p>}
       </SettingsReveal>} />
     <ActionMessageFallback action={action} />
     <UnknownSettingsTask error={notice?.error} services={services} onSettled={() => {

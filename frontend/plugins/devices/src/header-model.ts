@@ -60,7 +60,14 @@ export function createDeviceHeader(context: HostContext, options: { readonly wai
         const feedback = await discoverDevices(devices, signal, (progress) => {
           if (current()) publish({ progress });
         });
-        if (current() && !signal.aborted) publish({ pending: false, progress: '', devices: devices.snapshot(), feedback });
+        if (current() && !signal.aborted) {
+          const snapshot = devices.snapshot();
+          const failed = feedback.details.length;
+          const message = feedback.outcome === 'partial'
+            ? `已刷新 ${snapshot.providers.length - failed} 个提供者，${failed} 个发现失败。${feedback.message}`
+            : feedback.message;
+          publish({ pending: false, progress: '', devices: snapshot, feedback: { ...feedback, message } });
+        }
       } catch (error) {
         if (current()) publish({ pending: false, progress: '', feedback: {
           outcome: 'failed', message: error instanceof Error ? error.message : '设备发现结果未确认',

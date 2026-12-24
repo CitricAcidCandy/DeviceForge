@@ -2,10 +2,13 @@ import type { SurfaceSize } from '../../plugin-sdk/index.ts';
 
 export interface Rect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+export type WindowLayoutMode = 'avoid' | 'free';
 
 const GAP = 8;
 const EDGE = 12;
 const MIN_FALLBACK: SurfaceSize = { width: 220, height: 140 };
+export const TITLEBAR_HEIGHT = 44;
+export const TITLEBAR_VISIBLE_X = 120;
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), Math.max(min, max));
@@ -88,11 +91,51 @@ export function chooseCell(cells: readonly Rect[], preferred: SurfaceSize, minim
 export type WindowAnchor = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 export interface LayoutPreference {
   readonly version: 1;
+  readonly mode?: WindowLayoutMode;
   readonly anchor: WindowAnchor;
   readonly dx: number;
   readonly dy: number;
   readonly width: number;
   readonly height: number;
+}
+
+export function clampFreeRect(rect: Rect, bounds: Rect): Rect {
+  const width = Math.max(120, Math.round(rect.width));
+  const height = Math.max(80, Math.round(rect.height));
+  const visibleX = Math.min(width, Math.min(TITLEBAR_VISIBLE_X, Math.max(1, Math.floor(bounds.width))));
+  const minX = bounds.x - width + visibleX;
+  const maxX = bounds.x + bounds.width - visibleX;
+  const minY = bounds.y;
+  const maxY = Math.max(bounds.y, bounds.y + bounds.height - Math.min(height, TITLEBAR_HEIGHT));
+  return {
+    x: clamp(Math.round(rect.x), minX, maxX),
+    y: clamp(Math.round(rect.y), minY, maxY),
+    width,
+    height,
+  };
+}
+
+export function placeInFreeBounds(bounds: Rect, size: SurfaceSize, anchor: WindowAnchor, dx: number, dy: number): Rect {
+  const width = Math.max(120, Math.round(size.width));
+  const height = Math.max(80, Math.round(size.height));
+  const x = anchor.endsWith('right') ? bounds.x + bounds.width - dx - width : bounds.x + dx;
+  const y = anchor.startsWith('bottom') ? bounds.y + bounds.height - dy - height : bounds.y + dy;
+  return clampFreeRect({ x, y, width, height }, bounds);
+}
+
+export function preferenceForFree(bounds: Rect, rect: Rect): LayoutPreference {
+  const right = rect.x + rect.width / 2 >= bounds.x + bounds.width / 2;
+  const bottom = rect.y + rect.height / 2 >= bounds.y + bounds.height / 2;
+  const anchor: WindowAnchor = `${bottom ? 'bottom' : 'top'}-${right ? 'right' : 'left'}`;
+  return {
+    version: 1,
+    mode: 'free',
+    anchor,
+    dx: Math.round(right ? bounds.x + bounds.width - rect.x - rect.width : rect.x - bounds.x),
+    dy: Math.round(bottom ? bounds.y + bounds.height - rect.y - rect.height : rect.y - bounds.y),
+    width: Math.max(120, Math.round(rect.width)),
+    height: Math.max(80, Math.round(rect.height)),
+  };
 }
 
 export function placeInCell(cell: Rect, size: SurfaceSize, anchor: WindowAnchor, dx: number, dy: number): Rect {
@@ -124,12 +167,15 @@ export function preferenceFor(cell: Rect, rect: Rect): LayoutPreference {
 export function validPreference(value: unknown): LayoutPreference | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const entry = value as Record<string, unknown>;
+  if (entry.mode !== undefined && entry.mode !== 'avoid' && entry.mode !== 'free') return null;
   if (entry.version !== 1 || !['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(entry.anchor as string) ||
       !['dx', 'dy', 'width', 'height'].every((key) => typeof entry[key] === 'number' && Number.isFinite(entry[key]) &&
         Math.abs(entry[key] as number) <= 100_000) ||
       (entry.width as number) < 120 || (entry.height as number) < 80) return null;
   return {
-    version: 1, anchor: entry.anchor as WindowAnchor, dx: entry.dx as number, dy: entry.dy as number,
+    version: 1,
+    ...(entry.mode ? { mode: entry.mode as WindowLayoutMode } : {}),
+    anchor: entry.anchor as WindowAnchor, dx: entry.dx as number, dy: entry.dy as number,
     width: entry.width as number, height: entry.height as number,
   };
 }
@@ -153,6 +199,42 @@ export function moveWithin(rect: Rect, cell: Rect, dx: number, dy: number): Rect
     ...rect,
     x: clamp(Math.round(rect.x + dx), cell.x, cell.x + cell.width - rect.width),
     y: clamp(Math.round(rect.y + dy), cell.y, cell.y + cell.height - rect.height),
+  };
+}
+
+/** 自由布局移动：允许覆盖受保护区域并部分越出左右/下边，仅保证标题栏始终可找回。 */
+export function moveFree(rect: Rect, bounds: Rect, dx: number, dy: number): Rect {
+  return clampFreeRect({ ...rect, x: rect.x + dx, y: rect.y + dy }, bounds);
+}
+
+/** 自由布局缩放：忽略受保护区域，保持对边不动且标题栏始终可找回。 */
+export function resizeFree(rect: Rect, bounds: Rect, direction: ResizeDirection, dx: number, dy: number,
+  minimum: SurfaceSize, maximum: SurfaceSize): Rect {
+  const minW = Math.min(minimum.width, Math.max(120, Math.floor(bounds.width)));
+  const minH = Math.min(minimum.height, Math.max(80, Math.floor(bounds.height)));
+  const maxW = Math.max(minW, maximum.width);
+  const maxH = Math.max(minH, maximum.height);
+  const visibleX = Math.min(minW, Math.min(TITLEBAR_VISIBLE_X, Math.max(1, Math.floor(bounds.width))));
+  const left = rect.x, top = rect.y, right = rect.x + rect.width, bottom = rect.y + rect.height;
+  let nextLeft = left, nextTop = top, nextRight = right, nextBottom = bottom;
+  if (direction.includes('w')) {
+    nextLeft = clamp(left + dx, right - maxW, Math.min(right - minW, bounds.x + bounds.width - visibleX));
+  }
+  if (direction.includes('e')) {
+    nextRight = clamp(right + dx, Math.max(left + minW, bounds.x + visibleX), left + maxW);
+  }
+  if (direction.includes('n')) {
+    const maxTop = Math.min(bottom - minH, Math.max(bounds.y, bounds.y + bounds.height - TITLEBAR_HEIGHT));
+    nextTop = clamp(top + dy, Math.max(bounds.y, bottom - maxH), maxTop);
+  }
+  if (direction.includes('s')) {
+    nextBottom = clamp(bottom + dy, top + minH, top + maxH);
+  }
+  return {
+    x: Math.round(nextLeft),
+    y: Math.round(nextTop),
+    width: Math.round(nextRight - nextLeft),
+    height: Math.round(nextBottom - nextTop),
   };
 }
 

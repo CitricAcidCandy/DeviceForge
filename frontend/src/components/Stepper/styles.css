@@ -1,4 +1,6 @@
 .ui-stepper { display: flex; gap: 14px; padding: 0; margin: 0; list-style: none; }
+.ui-stepper-step, .ui-stepper-marker, .ui-stepper-step::after { transition: color 150ms, background-color 150ms, border-color 150ms, box-shadow 150ms; }
+.ui-stepper-copy { min-width: 0; overflow-wrap: anywhere; }
 .ui-stepper-step { position: relative; display: flex; align-items: flex-start; gap: 10px; flex: 1 1 0; min-width: 0; color: var(--muted-foreground); }
 .ui-stepper-marker { position: relative; z-index: 1; display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 50%; color: var(--muted-foreground); background: var(--card); font-size: 0.8125rem; font-weight: 650; }
 .ui-stepper-step:not(:last-child)::after { content: ''; position: absolute; top: 14px; left: 30px; right: -14px; height: 1px; background: var(--border); }

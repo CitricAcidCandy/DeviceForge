@@ -1,4 +1,4 @@
-import type { Dispose } from '../../plugin-sdk/index.ts';
+import { ApiError, type ApiErrorKind, type Dispose } from '../../plugin-sdk/index.ts';
 import type { PlatformRuntime } from '../platform-runtime.ts';
 import type { OfficialPluginSource } from './manifest-sources.ts';
 import { createInstallationCatalog } from './installation-catalog.ts';
@@ -10,6 +10,7 @@ export interface OfficialPluginState {
   readonly summary?: string;
   readonly phase: 'idle' | 'loading' | 'loaded' | 'disabled' | 'external' | 'failed';
   readonly error: string | null;
+  readonly errorKind?: ApiErrorKind;
 }
 export interface OfficialPluginsOptions {
   readonly runtime: PlatformRuntime;
@@ -34,11 +35,13 @@ export function createOfficialPlugins(options: OfficialPluginsOptions) {
   let snapshot: readonly OfficialPluginState[] = Object.freeze([...states.values()]);
   let started: Promise<readonly OfficialPluginState[]> | null = null;
   let closed = false;
-  function publish(id: string, phase: OfficialPluginState['phase'], error: string | null = null) {
+  function publish(id: string, phase: OfficialPluginState['phase'], error: string | null = null, cause?: unknown) {
     if (closed) return;
     const previous = states.get(id);
-    if (!previous || previous.phase === phase && previous.error === error) return;
-    states.set(id, Object.freeze({ ...previous, phase, error }));
+    const errorKind = cause instanceof ApiError ? cause.kind : undefined;
+    if (!previous || previous.phase === phase && previous.error === error && previous.errorKind === errorKind) return;
+    const { errorKind: _oldKind, ...rest } = previous;
+    states.set(id, Object.freeze({ ...rest, phase, error, ...(errorKind ? { errorKind } : {}) }));
     snapshot = Object.freeze([...states.values()]);
     for (const listener of [...listeners]) {
       try { listener(); } catch { /* 单个管理界面不阻断其他插件启停。 */ }
@@ -133,7 +136,7 @@ export function createOfficialPlugins(options: OfficialPluginsOptions) {
       publish(id, 'loaded');
     } catch (error) {
       if (latest() && !external)
-        publish(id, 'failed', error instanceof Error ? error.message : '插件启停结果未确认');
+        publish(id, 'failed', error instanceof Error ? error.message : '插件启停结果未确认', error);
       throw error;
     } finally {
       combined.removeEventListener('abort', cancel);
@@ -156,7 +159,7 @@ export function createOfficialPlugins(options: OfficialPluginsOptions) {
     }
     catch (error) {
       if (!intents.has(id))
-        publish(id, 'failed', error instanceof Error ? error.message : '安装目录未能确认');
+        publish(id, 'failed', error instanceof Error ? error.message : '安装目录未能确认', error);
       /* 显式启停自行记录结果，单项失败不能阻断其他页面。 */
     }
   }

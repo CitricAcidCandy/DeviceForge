@@ -189,3 +189,7 @@ schema.required 含 configUrl 而 defaults:{} 时仍可安装，缺失输入由�
 可选 services={provided,required}：provided 的 service={id,version} 使用非空字符串精确版本，contract 包含 input_schema/output_schema，operation 仅映射已有普通操作；required 用 operations/sessions 短名限定相关入口，不因依赖缺失停止整个插件。普通任务显式选择 protocol_version=6 才启用反向服务帧，便携安装原样保留声明。公共运行入口及取消、期限和清理约束分别查询本指南的 `sdk` 与 `lifecycle` 主题。
 
 旧 JSON 清单可省略 `services`，普通任务协议 1–4 和独立会话协议 5 不强制迁移。使用新版 Rust SDK 重新编译、且以结构体字面量手写 `Manifest { ... }` 时，需补 `services: None` 或实际服务声明；这是源码构造的适配点，不要求重写已安装清单或升级旧二进制。
+
+## 市场共享配置
+
+在每个消费组件的 `components[].plugin.config_subscriptions` 声明订阅数组，例如 `[{"id":"demo_package_mapping","version":"^1.0.0","auto_update":true}]`。完整字段、默认值与合并规则见 sdk 主题的市场共享配置开发指南。

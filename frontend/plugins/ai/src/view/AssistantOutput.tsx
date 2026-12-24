@@ -1,8 +1,9 @@
+import { memo, useState } from 'react';
 import type { AiObservedItem } from '../model/cli-stream/types/index.ts';
 
 const itemNames = {
   agent_message: '回答',
-  reasoning: '推理摘要',
+  reasoning: '思路摘要',
   command_execution: '命令执行',
   file_change: '文件改动',
   mcp_tool_call: 'MCP 调用',
@@ -23,7 +24,7 @@ function CodeBlock({ text, language }: { text: string; language?: string }) {
   );
 }
 
-function Answer({ text }: { text: string }) {
+const Answer = memo(function Answer({ text }: { text: string }) {
   const blocks = [];
   const lines = text.split(/\r?\n/);
   let start = 0;
@@ -47,7 +48,7 @@ function Answer({ text }: { text: string }) {
     ? <Prose key={start} text={rest} />
     : <CodeBlock key={start} language={language} text={rest} />);
   return blocks;
-}
+});
 
 function Prose({ text }: { text: string }) {
   if (!text.trim()) return null;
@@ -60,36 +61,55 @@ function Prose({ text }: { text: string }) {
   );
 }
 
-export function AssistantOutput({ items, text }: { items: readonly AiObservedItem[]; text: string }) {
+function Steps({ items }: { items: readonly AiObservedItem[] }) {
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-2">
       {items.map(({ item, completed }) => {
-        if (item.type === 'agent_message' && completed && text) return null;
         const failed = item.status === 'failed';
         const done = completed || item.status === 'completed';
         const label = (
           <span className="flex min-w-0 flex-1 items-center gap-3 text-studio-note">
             <span className="shrink-0 font-medium">{itemNames[item.type]}</span>
-            <span className="truncate font-mono text-studio-legend">{item.text || item.id}</span>
+            <span className="truncate text-studio-legend">{item.text}</span>
             <span className={`ml-auto shrink-0 ${failed ? 'text-destructive' : done ? 'text-success' : 'text-warning'}`}>
               {failed ? '失败' : done ? '完成' : '进行中'}
             </span>
           </span>
         );
-        if (!item.text) return <div key={item.id} className="bg-studio-scope px-3 py-2">{label}</div>;
+        if (!item.text) return <div key={item.id} data-feedback="panel" className="rounded-lg bg-studio-scope px-3 py-2">{label}</div>;
         return (
-          <details key={item.id} className="group min-w-0 bg-studio-scope">
-            <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 hover:bg-studio-action-soft">
-              <span aria-hidden="true" className="group-open:rotate-90">›</span>
+          <details key={item.id} className="group min-w-0 rounded-lg bg-studio-scope">
+            <summary data-feedback="press" className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 hover:bg-studio-action-soft">
+              <span aria-hidden="true" className="motion-safe:transition-transform group-open:rotate-90">›</span>
               {label}
             </summary>
-            {item.type === 'command_execution' || item.type === 'mcp_tool_call'
-              ? <CodeBlock text={item.text} />
-              : <div className="flex flex-col gap-2 px-3 pb-3"><Answer text={item.text} /></div>}
+            <div data-feedback="popup">
+              {item.type === 'command_execution' || item.type === 'mcp_tool_call'
+                ? <CodeBlock text={item.text} />
+                : <div className="flex flex-col gap-2 px-3 pb-3"><Answer text={item.text} /></div>}
+            </div>
           </details>
         );
       })}
-      {text && <Answer text={text} />}
     </div>
   );
 }
+
+export const AssistantOutput = memo(function AssistantOutput({ items, text }: { items: readonly AiObservedItem[]; text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const steps = items.filter(({ item, completed }) => !(item.type === 'agent_message' && completed && text));
+  const done = ({ item, completed }: AiObservedItem) => item.status !== 'failed' && (completed || item.status === 'completed');
+  const finished = steps.filter(done);
+  const fold = finished.length > 3;
+  const visible = fold ? steps.filter((step) => !done(step)) : steps;
+  return (
+    <div className="flex min-w-0 flex-col gap-3" data-feedback="panel">
+      {fold && <details className="text-studio-note text-studio-legend" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+        <summary data-feedback="press" className="cursor-pointer py-1.5">已完成 {finished.length} 步</summary>
+        {expanded && <div data-feedback="popup"><Steps items={finished} /></div>}
+      </details>}
+      {visible.length > 0 && <Steps items={visible} />}
+      {text && <Answer text={text} />}
+    </div>
+  );
+});

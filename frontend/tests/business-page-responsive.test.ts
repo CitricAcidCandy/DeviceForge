@@ -270,8 +270,8 @@ test('分析原上传与DEX工具由独立插件接回，来源分栏和字段�
     requireClasses(source.parentElement, ['min-w-0', '@min-[800px]/analysis:grid-cols-[17.5rem_minmax(0,1fr)]']);
     requireClasses(source, ['@min-[800px]/analysis:border-r', '@min-[800px]/analysis:border-b-0']);
     assert.equal(source.querySelector('input[type="file"]')?.getAttribute('accept'), '.dex');
-    assert.match(source.textContent ?? '', /Android DEX 文件/);
-    for (const text of ['产物 ID', 'DEX', 'MessagePack', '读取 DEX 统计', '检查此 SDK 规则']) assert.match(root?.textContent ?? '', new RegExp(text));
+    assert.match(source.textContent ?? '', /DEX 文件/);
+    for (const text of ['文件 ID', 'DEX', 'MessagePack', '读取文件统计', '检查 SDK 线索']) assert.match(root?.textContent ?? '', new RegExp(text));
     const fields = [...root?.querySelectorAll('div') ?? []].find((element) => element.classList.contains('@md/analysis-tool:grid-cols-2'));
     assert.ok(fields); assert.equal(fields.classList.contains('sm:grid-cols-2'), false);
     assert.ok(fields.closest('[class~="@container/analysis-tool"]'), '字段应响应右侧工具区，而不是整页总宽度');
@@ -293,7 +293,7 @@ test('分析窄栏标签与输入纵向排列，完整标识输入不再被固�
     const inputs = [...document.querySelectorAll('input')];
     assert.equal(new Set(inputs.map((input) => input.id)).size, inputs.length, '多实例输入标识必须各自归属');
     for (const section of document.querySelectorAll('[data-product-page="analysis"]')) {
-      for (const text of ['产物 ID', 'DEX 规则名称', 'DEX 包路径', 'DEX 类名（可选）']) {
+      for (const text of ['文件 ID', 'SDK 名称', 'SDK 包路径', '类名（可选）']) {
         const label = [...section.querySelectorAll('label')].find((element) => element.textContent === text);
         assert.ok(label);
         const input = document.getElementById(label.htmlFor);
@@ -362,7 +362,8 @@ test('AI原会话和输入区由业务插件保留，侧栏按本容器隐藏且
       requireClasses(log.firstElementChild, ['mx-auto', 'max-w-3xl']);
     }
     for (const input of root?.querySelectorAll('textarea') ?? []) assert.ok(input.id.startsWith('responsive.ai-'));
-    for (const text of ['还没有对话', '检查配置', '新建会话', '原始结果']) assert.match(root?.textContent ?? '', new RegExp(text));
+    assert.equal(root?.querySelector('.result-details'), null, '无结果时不占用输入区空间');
+    for (const text of ['还没有对话', '检查配置', '新建会话', '刷新功能和会话']) assert.match(root?.textContent ?? '', new RegExp(text));
     const compiler = await compile('@theme { --spacing: 0.25rem; } @tailwind utilities;');
     const css = compiler.build([...sidebars[0]?.classList ?? [], ...pickers[0]?.parentElement?.classList ?? []]);
     assert.match(css, /@container ai \(width < 800px\)/);
@@ -381,18 +382,18 @@ test('设置页按挂载容器排列草稿和已确认地址，六项分类保�
     requireClasses(root, ['h-full', 'min-h-0', 'min-w-0', 'px-studio-compact', '@min-[1000px]/settings-page:px-studio-gutter']);
     assert.equal(root?.querySelector('h1')?.textContent, '设置');
     const navigation = root?.querySelector('nav[aria-label="设置任务"]');
-    requireClasses(navigation ?? null, ['flex', 'h-[54px]', 'overflow-x-auto']);
+    requireClasses(navigation ?? null, ['flex', 'overflow-auto', '@min-[1000px]/settings-page:flex-col']);
     assert.equal(navigation?.querySelectorAll('button[aria-controls]').length, 6);
     const select = root?.querySelector('button[aria-label="设置分类"]'); assert.ok(select);
     for (const label of ['连接服务器', '插件市场地址']) {
       const source: Element | null | undefined = root?.querySelector(`section[aria-label="${label}"]`); assert.ok(source);
       requireClasses(source.parentElement, ['@container/settings-content', 'min-w-0']);
-      requireClasses(source, ['grid', '@min-[1000px]/settings-page:grid-cols-[minmax(0,660fr)_minmax(0,430fr)]']);
-      assert.equal(source.firstElementChild?.tagName, 'ASIDE');
+      requireClasses(source, ['grid', '@min-[740px]/settings-content:grid-cols-[minmax(0,1fr)_minmax(240px,32%)]']);
+      assert.equal(source.lastElementChild?.tagName, 'ASIDE');
       assert.ok(source.querySelector('form input[autocomplete="url"]'));
       const compiler = await compile('@theme { --spacing: 0.25rem; } @tailwind utilities;');
       const css = compiler.build([...source.classList]);
-      assert.match(css, /@container settings-page \(width >= 1000px\)/); assert.doesNotMatch(css, /@media/);
+      assert.match(css, /@container settings-content \(width >= 740px\)/); assert.doesNotMatch(css, /@media/);
     }
     for (const text of ['要连接的服务器', '外观主题', '工具配置', '插件扩展', 'MCP 接入']) assert.match(root?.textContent ?? '', new RegExp(text));
     assert.equal(f.calls(), 0);

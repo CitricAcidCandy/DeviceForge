@@ -117,11 +117,11 @@ export function createDeviceAction(context: HostContext, operations: OperationSo
   async function query(): Promise<DeviceActionState> {
     if (closed || context.signal.aborted) throw new Error('设备动作所属界面已关闭');
     const ticket = state.ticket;
-    if (!ticket) { publish({ message: '尚未取得任务ID，请在任务记录中核对，勿直接重放写入' }); return state; }
+    if (!ticket) { publish({ message: '尚未收到任务 ID，请到任务记录中确认结果。' }); return state; }
     const activity = begin(), { call, signal } = activity;
     call.started = true; call.ticket = ticket;
     const runner = gateway(call);
-    publish({ pending: true, message: '只查询已接纳任务，不重新提交设备动作' });
+    publish({ pending: true, message: '正在查询原任务…' });
     try {
       const response = await runner.query(ticket, signal);
       signal.throwIfAborted();
@@ -142,7 +142,7 @@ export function createDeviceAction(context: HostContext, operations: OperationSo
     if (!call) return;
     call.controller.abort(); active = null;
     publish({ pending: false, phase: call.started ? 'unknown' : 'idle',
-      message: '仅停止页面等待，不代表后台任务取消；请查询实际结果' });
+      message: '已停止等待，后台任务可能仍在运行。' });
   }
   function dispose() {
     if (closed) return;

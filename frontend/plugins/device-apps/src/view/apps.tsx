@@ -1,5 +1,6 @@
+import { WorkbenchSearch } from '@deviceforge/business-kit/react';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, MoreHorizontal, PackagePlus, RefreshCw, Search, X } from 'lucide-react';
+import { ChevronDown, MoreHorizontal, PackagePlus, RefreshCw } from 'lucide-react';
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, EmptyState, Field, JsonResult } from './ui.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './dropdown-menu.tsx';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@deviceforge/business-kit/dialog';
@@ -95,7 +96,6 @@ export function AppsPage({
   const upload = useAction();
   const uploadId = useId();
   const installPanelId = useId();
-  const searchInput = useRef<HTMLInputElement>(null);
   const busy = reading.pending || action.pending || upload.pending;
   const gate = (id: AppCapability) => capabilityGate(snapshot, operations, id);
   const listing = gate('packages');
@@ -242,59 +242,37 @@ export function AppsPage({
   const tools = (
     <>
       <div className="flex min-w-0 items-center gap-2">
-        <div className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-studio-action-soft pl-2.5 text-studio-legend focus-within:ring-2 focus-within:ring-ring [&>svg]:size-4 [&>svg]:shrink-0">
-          <Search aria-hidden="true" />
-          <input
-            ref={searchInput}
-            className="h-full min-w-0 flex-1 border-0 bg-transparent text-[13px] text-studio-black outline-none placeholder:text-studio-legend"
-            value={filter}
-            onChange={(event) => {
-              setFilter(event.target.value);
-              setVisible(FIRST_PAGE);
-            }}
-            placeholder={names.size || summary?.label ? '搜索应用名或包名' : '搜索包名'}
-            aria-label="筛选应用标识"
-            type="text"
-            spellCheck={false}
-          />
-          {filter && (
-            <button
-              type="button"
-              className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-studio-selected hover:text-studio-black [&>svg]:size-4"
-              aria-label="清除筛选"
-              onClick={() => {
-                setFilter('');
-                setVisible(FIRST_PAGE);
-                searchInput.current?.focus();
-              }}
-            >
-              <X aria-hidden="true" />
-            </button>
-          )}
-        </div>
-        <button
-          type="button"
-          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-studio-black px-2.5 text-[13px] font-medium text-studio-white enabled:hover:bg-studio-black/90 disabled:opacity-50 [&>svg]:size-4 [&>[data-spin=true]]:motion-safe:animate-spin [&>[data-spin=true]]:text-studio-lime"
+        <WorkbenchSearch className="flex-1" clearLabel="清除筛选"
+          onClear={() => { setFilter(''); setVisible(FIRST_PAGE); }}
+          value={filter}
+          onChange={(event) => {
+            setFilter(event.target.value);
+            setVisible(FIRST_PAGE);
+          }}
+          placeholder={names.size || summary?.label ? '搜索应用名或包名' : '搜索包名'}
+          aria-label="筛选应用标识"
+          spellCheck={false} />
+        <Button type="button" className="h-9 shrink-0 gap-1.5" aria-busy={reading.pending}
           disabled={!reference || (catalog.result !== null && !listing.capability) || busy}
           title={catalog.result && listing.reason ? listing.reason : currentList ? '重新读取应用列表' : '读取应用列表'}
           aria-label={currentList ? '重新读取应用列表' : '读取应用列表'}
           onClick={refresh}
         >
-          <RefreshCw aria-hidden="true" data-spin={reading.pending ? 'true' : undefined} />
+          <RefreshCw aria-hidden="true" className={reading.pending ? 'motion-safe:animate-spin' : ''} />
           {currentList ? '刷新' : '读取'}
-        </button>
+        </Button>
       </div>
       {catalog.result && listing.reason && <p className="text-xs text-muted-foreground">{listing.reason}</p>}
       <ActionFeedback {...reading} />
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <button type="button" aria-expanded={installOpen} aria-controls={installPanelId}
+        <Button size="sm" variant="ghost" type="button" data-feedback="press" aria-expanded={installOpen} aria-controls={installPanelId}
           className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-studio-black hover:bg-studio-action-soft aria-expanded:bg-studio-selected"
           onClick={() => setInstallOpen(!installOpen)}>
           <PackagePlus aria-hidden="true" className="size-4 shrink-0" />
           <span className="shrink-0">安装应用</span>
           {filename && <span className="truncate font-mono text-xs" title={filename}>{filename}</span>}
-          <ChevronDown aria-hidden="true" className={`size-4 shrink-0 ${installOpen ? 'rotate-180' : ''}`} />
-        </button>
+          <ChevronDown aria-hidden="true" className={`size-4 shrink-0 motion-safe:transition-transform ${installOpen ? 'rotate-180' : ''}`} />
+        </Button>
         {analysisTrigger}
       </div>
     </>
@@ -332,7 +310,7 @@ export function AppsPage({
                 const icon = metadata?.icon || icons.get(identifier);
                 const split = identifier.lastIndexOf('.') + 1;
                 return <li key={identifier} data-selected={selected}
-                  className="flex min-w-0 flex-wrap items-center gap-x-1 py-1.5 pl-1 hover:bg-studio-action-soft data-[selected=true]:bg-studio-selected @min-[480px]/apps:gap-x-3">
+                  className="flex min-w-0 flex-wrap items-center gap-x-1 py-1.5 pl-1 transition-colors duration-150 hover:bg-studio-action-soft data-[selected=true]:bg-studio-selected @min-[480px]/apps:gap-x-3">
                   {icon && <img className="mr-1 size-8 shrink-0 rounded-lg object-contain" alt="" src={icon} />}
                   <div className="min-w-0 flex-1 [overflow-wrap:anywhere] @min-[480px]/apps:flex @min-[480px]/apps:items-baseline @min-[480px]/apps:gap-3">
                     {label && label !== identifier && <strong className="text-sm font-semibold text-studio-black">{label}</strong>}

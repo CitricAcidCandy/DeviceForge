@@ -9,6 +9,7 @@ import type {
 } from '../types/index.ts';
 import { readVerifiedResource } from './download.ts';
 import { decodeCatalog } from './catalog.ts';
+import { emptyClassification, parseClassification, type PluginClassification } from '../classification.ts';
 import { readReleaseCapabilities, probePublicationResource } from './publication.ts';
 import { marketplaceJson, marketplaceRequest, requireMarketplaceOk } from './transport.ts';
 
@@ -105,6 +106,28 @@ export function createMarketplace(fetcher: typeof fetch = fetch, options: { stor
     },
     probeResource(digest: string, size: number, signal: AbortSignal, source: string = url()) {
       return probePublicationResource(fetcher, normalizeUrl(source), digest, size, signal);
+    },
+    async classifications(signal: AbortSignal): Promise<PluginClassification> {
+      const response = await marketplaceRequest(fetcher, url() + '/api/v1/catalog/classifications', {
+        signal, credentials: 'omit', cache: 'no-store', redirect: 'error', headers: { accept: 'application/json' },
+      }, signal);
+      await requireMarketplaceOk(response, signal, '读取市场分类');
+      return { ...emptyClassification, ...parseClassification(await marketplaceJson(response, signal), true) };
+    },
+    async editClassification(entry: MarketplacePublishEntry & { source: string }, value: PluginClassification, signal: AbortSignal) {
+      const source = url();
+      if (entry.kind !== 'plugin' || entry.source !== source) throw new Error('市场来源已变化，请刷新后重试');
+      const path = [entry.id, entry.version].map(encodeURIComponent).join('/');
+      const response = await marketplaceRequest(fetcher, source + '/api/v1/catalog/' + path + '/classification', {
+        method: 'POST', signal, credentials: 'omit', redirect: 'error',
+        headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(parseClassification(value)),
+      }, signal);
+      await requireMarketplaceOk(response, signal, '保存插件分类');
+      const raw = await marketplaceJson(response, signal);
+      const updated = decodeCatalog({ entries: [raw], total: 1 }, source).entries[0];
+      if (!updated || updated.kind !== 'plugin' || updated.id !== entry.id || updated.version !== entry.version ||
+          updated.resource_id !== entry.resource_id || !updated.details['classification']) throw new Error('分类保存响应无效，请刷新市场确认');
+      return updated;
     },
     async search(query: MarketplaceQuery, signal: AbortSignal): Promise<MarketplaceSnapshot> {
       const source = url();

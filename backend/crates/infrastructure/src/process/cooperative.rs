@@ -36,8 +36,35 @@ pub(crate) struct Invocation<'a> {
     pub timeout: Duration,
     pub deadline: Option<std::time::Instant>,
     pub configuration: Option<&'a Path>,
+    pub shared_configs: Option<&'a Path>,
     pub resources: Option<&'a Path>,
 }
+
+impl Invocation<'_> {
+    async fn configure(&self, cmd: &mut tokio::process::Command) {
+        if let Some(path) = self.configuration {
+            cmd.env("DEVICEFORGE_PLUGIN_CONFIG", path);
+        }
+        // 注册、刷新和注销均可能发生在插件加载之后，故在每次启动前判断。
+        if let Some(path) = self.shared_configs
+            && tokio::fs::symlink_metadata(path)
+                .await
+                .is_ok_and(|meta| meta.is_file())
+        {
+            cmd.env("DEVICEFORGE_SHARED_CONFIGS", path);
+        }
+        if let Some(path) = self.resources {
+            cmd.env("DEVICEFORGE_PLUGIN_RESOURCES", path);
+        }
+        if let Some(directory) = self.directory {
+            cmd.current_dir(directory);
+            for key in ["TEMP", "TMP", "TMPDIR"] {
+                cmd.env(key, directory);
+            }
+        }
+    }
+}
+
 struct CleanupGuard {
     unresolved: Arc<AtomicBool>,
     confirmed: bool,
@@ -176,18 +203,7 @@ async fn run_version(
         crate::plugin_resources::acquire(call.resources, &call.cancel, deadline, &unresolved)
             .await?;
     let mut cmd = command(lease.executable(call.executable), call.args, true);
-    if let Some(path) = call.configuration {
-        cmd.env("DEVICEFORGE_PLUGIN_CONFIG", path);
-    }
-    if let Some(path) = call.resources {
-        cmd.env("DEVICEFORGE_PLUGIN_RESOURCES", path);
-    }
-    if let Some(directory) = call.directory {
-        cmd.current_dir(directory);
-        for key in ["TEMP", "TMP", "TMPDIR"] {
-            cmd.env(key, directory);
-        }
-    }
+    call.configure(&mut cmd).await;
     // 配置命令后再次复核；到期先诊断 Timeout，不创建未启动进程的资源守卫。
     crate::execution_deadline::check(&call.cancel, Some(deadline))?;
     let child = cmd
@@ -501,6 +517,7 @@ mod tests {
                     cancel: cancel.clone(),
                     directory: None,
                     configuration: None,
+                    shared_configs: None,
                     resources: None,
                     // 共享截止点不得被这个较短的兼容参数截断。
                     timeout: if outer_cancel {
@@ -586,6 +603,7 @@ setInterval(() => {}, 1000);
                 cancel: CancellationToken::new(),
                 directory: None,
                 configuration: None,
+                shared_configs: None,
                 resources: None,
                 timeout: Duration::from_millis(50),
                 deadline: None,
@@ -645,6 +663,7 @@ setInterval(() => {}, 1000);
                 cancel: CancellationToken::new(),
                 directory: None,
                 configuration: None,
+                shared_configs: None,
                 resources: None,
                 timeout: Duration::from_secs(3600),
                 deadline: Some(std::time::Instant::now() - Duration::from_secs(1)),
@@ -670,6 +689,7 @@ setInterval(() => {}, 1000);
                 cancel,
                 directory: None,
                 configuration: None,
+                shared_configs: None,
                 resources: None,
                 timeout: Duration::from_secs(1),
                 deadline: Some(std::time::Instant::now() + Duration::from_secs(60)),
@@ -695,6 +715,7 @@ setInterval(() => {}, 1000);
                 cancel,
                 directory: None,
                 configuration: None,
+                shared_configs: None,
                 resources: None,
                 timeout: Duration::from_secs(3600),
                 deadline: Some(std::time::Instant::now() - Duration::from_secs(1)),

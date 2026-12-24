@@ -16,14 +16,18 @@ use rmcp::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use deviceforge_mcp_adapters::index;
 
 mod compact;
+mod builtin_index;
+pub(crate) mod config_diagnostics;
 pub(crate) mod ingress;
 pub(crate) mod result_store;
 
 pub use rmcp::transport::streamable_http_server::StreamableHttpServerConfig;
 #[derive(Clone)]
 pub(crate) struct McpAdapter {
+    catalog: Arc<builtin_index::Catalog>,
     app: Arc<Application>,
     debugger: Arc<apk_application::debugger::DebuggerService>,
     plugins: Option<Arc<PluginService>>,
@@ -68,6 +72,7 @@ impl McpAdapter {
         let guides = crate::plugin_guide::service(guide_store, shutdown.child_token());
         let short_id = uuid::Uuid::new_v4().simple().to_string();
         Self {
+            catalog: Arc::default(),
             debugger: Arc::new(apk_application::debugger::DebuggerService::default()),
             app,
             plugins,
@@ -134,6 +139,10 @@ impl McpAdapter {
                         .plan(source)
                         .await?,
                 )
+            }
+            config_diagnostics::NAME => config_diagnostics::read(input).await,
+            crate::shared_configs::publisher::PUBLISH | crate::shared_configs::publisher::LATEST => {
+                crate::shared_configs::publisher::invoke(name, input).await
             }
             crate::plugin_guide::TOOL_NAME => {
                 crate::plugin_guide::current(input, &self.guides).await
@@ -254,7 +263,22 @@ impl ServerHandler for McpAdapter {
             "deviceforge",
             env!("CARGO_PKG_VERSION"),
         ))
-        .with_instructions(crate::plugin_guide::INSTRUCTIONS)
+        .with_instructions(index::INSTRUCTIONS)
+    }
+    async fn initialize(
+        &self,
+        request: rmcp::model::InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> std::result::Result<rmcp::model::InitializeResult, ErrorData> {
+        context.peer.set_peer_info(request.clone());
+        let info = self.negotiate_initialize(&request)?;
+        if builtin_index::requested(&context) {
+            Ok(info)
+        } else if compact::requested(&context) {
+            Ok(info.with_instructions("用 deviceforge.search_tools 搜索，deviceforge.describe_tool 查参数，deviceforge.call_tool 传 name 和 arguments 执行。写操作先确认，任务用 deviceforge.get_job 查终态。"))
+        } else {
+            Ok(info.with_instructions(crate::plugin_guide::INSTRUCTIONS))
+        }
     }
     fn accepted_subscription_filter(
         &self,
@@ -271,7 +295,13 @@ impl ServerHandler for McpAdapter {
         context: RequestContext<RoleServer>,
     ) -> std::result::Result<ListToolsResult, ErrorData> {
         let cursor = request.and_then(|request| request.cursor);
-        let (revision, tools) = if compact::requested(&context) {
+        let is_index = builtin_index::requested(&context);
+        let (revision, tools) = if is_index {
+            if cursor.is_some() {
+                return Err(ErrorData::invalid_params("Index 仅提供 search 和 execute，翻页请使用 search 的 cursor", None));
+            }
+            (0, index::tools())
+        } else if compact::requested(&context) {
             if cursor.is_some() {
                 return Err(ErrorData::invalid_params("精简工具目录没有下一页", None));
             }
@@ -285,7 +315,7 @@ impl ServerHandler for McpAdapter {
         let result = ListToolsResult {
             tools: tools[start..end].to_vec(),
             next_cursor: (end < tools.len()).then(|| format!("{revision}:{end}")),
-            ttl_ms: Some(0),
+            ttl_ms: Some(if is_index { 60_000 } else { 0 }),
             cache_scope: Some(rmcp::model::CacheScope::Private),
             ..Default::default()
         };
@@ -330,13 +360,22 @@ impl ServerHandler for McpAdapter {
         context: RequestContext<RoleServer>,
     ) -> std::result::Result<CallToolResponse, ErrorData> {
         let input = Value::Object(request.arguments.unwrap_or_default());
-        let called = if compact::requested(&context) {
+        let is_index = builtin_index::requested(&context);
+        let full_text = is_index && index::wants_full_text(&request.name, &input);
+        let called = if is_index {
+            self.invoke_index(&request.name, input, &context).await
+        } else if compact::requested(&context) {
             self.invoke_compact(&request.name, input, &context).await
         } else {
             self.dispatch(&request.name, input, &context).await
         };
         let result = match called {
+            Ok(value) if is_index && !full_text => index::response(&request.name, value),
             Ok(value) => CallToolResult::structured(value),
+            Err(error) if is_index => index::error_response(
+                &request.name,
+                json!({"code":error.1.code,"message":error.1.message}),
+            ),
             Err(error) => CallToolResult::structured_error(
                 json!({"code":error.1.code,"message":error.1.message}),
             ),

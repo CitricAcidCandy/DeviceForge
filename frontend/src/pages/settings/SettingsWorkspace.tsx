@@ -6,12 +6,14 @@ import { cn } from '../../utils/classnames.ts';
 import { ConnectionSettings } from './ConnectionSettings.tsx';
 import { AppearanceSettings } from './AppearanceSettings.tsx';
 import { ToolSettings } from './ToolSettings.tsx';
+import { SyncSettings } from '../marketplace/shared-configs/sync-settings.tsx';
 import { settingsInputClass } from './primitives.tsx';
 
 const categories = [
   { id: 'connection', title: '服务连接' },
   { id: 'appearance', title: '外观与主题' },
   { id: 'tools', title: '工具配置' },
+  { id: 'sync', title: '配置同步' },
   { id: 'plugins', title: '插件扩展' },
 ] as const;
 type Category = (typeof categories)[number]['id'];
@@ -74,6 +76,7 @@ export function SettingsWorkspace({ services }: { services: ProductServices }) {
                 <h2 id={`settings-title-${entry.id}`} className="text-[18px]! leading-[30px]! font-medium! text-ink">{entry.title}</h2>
                 {entry.id === 'connection' ? <ConnectionSettings services={services} />
                   : entry.id === 'appearance' ? <AppearanceSettings services={services} />
+                    : entry.id === 'sync' ? category === 'sync' && <SyncSettings services={services} />
                     : entry.id === 'tools' ? <ToolSettings services={services} />
                       : <div className="mt-7">
                         {!hasPluginSettings && <p className="text-[13px] leading-6 text-muted-foreground">当前没有插件提供设置项。</p>}

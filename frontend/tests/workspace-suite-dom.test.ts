@@ -124,7 +124,7 @@ function button(root: ParentNode, name: string): HTMLButtonElement {
 }
 
 function fileInput(root: ParentNode): HTMLInputElement {
-  const input = root.querySelector<HTMLInputElement>('input[placeholder="任务结果中的 UUID"]');
+  const input = root.querySelector<HTMLInputElement>('input[placeholder="粘贴任务结果中的文件 ID"]');
   assert.ok(input, '实际文件视图应呈现产物 ID 草稿输入');
   return input;
 }
@@ -440,7 +440,7 @@ test('本批最终ZIP经真实默认外壳自动扩展设备文件页，跨页�
       }));
       const fileOwnerBeforeNavigation = inputOwner(suiteFileInput);
       await f.type(suiteFileInput, '组合文件页独立草稿');
-      assert.equal(f.frame(originalFileId)?.querySelector('input[placeholder="任务结果中的 UUID"]'), originalInput);
+      assert.equal(f.frame(originalFileId)?.querySelector('input[placeholder="粘贴任务结果中的文件 ID"]'), originalInput);
       assert.equal(originalInput.value, '原文件页尚未提交的草稿',
         '自动追加布局不得重置既有业务视图');
       assert.equal(f.target.querySelectorAll('[data-workspace-canvas] [aria-label="文件与产物"]').length, 2);
@@ -469,7 +469,7 @@ test('本批最终ZIP经真实默认外壳自动扩展设备文件页，跨页�
         '真实设备页没有自动显示同一 suite 提供的内容');
       const workbench = f.target.querySelector('[aria-label="设备工作台"]');
       assert.ok(workbench);
-      assert.match(workbench.textContent ?? '', /还没有可用的设备提供者/);
+      assert.match(workbench.textContent ?? '', /暂无可用的设备插件/);
       const deviceFrame = f.frame(deviceTool.instanceId);
       assert.ok(deviceFrame);
       const suiteDeviceInput = fileInput(deviceFrame);
@@ -507,7 +507,7 @@ test('本批最终ZIP经真实默认外壳自动扩展设备文件页，跨页�
       }
       await f.unload(contributorId);
       assert.equal(f.points.list(toolPoint).some((entry) => entry.provider.pluginId === contributorId), false);
-      assert.equal(f.frame(deviceTool.instanceId)?.querySelector('input[placeholder="任务结果中的 UUID"]'),
+      assert.equal(f.frame(deviceTool.instanceId)?.querySelector('input[placeholder="粘贴任务结果中的文件 ID"]'),
         suiteDeviceInput, '撤销命令贡献不得拆除另一插件的已挂载视图');
       assert.equal(suiteDeviceInput.value, '组合设备页独立草稿');
       await f.unload(suiteId);

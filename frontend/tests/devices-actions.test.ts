@@ -179,7 +179,7 @@ test('提交忽略取消仍有界结束且不伪造任务ID，未知旧提交不
     assert.ok(performance.now() - started < 2000);
     assert.equal(action.snapshot().phase, 'unknown'); assert.equal(action.snapshot().ticket, null);
     await action.query(); assert.equal(f.calls.get, 0);
-    assert.match(action.snapshot().message ?? '', /尚未取得任务ID/);
+    assert.match(action.snapshot().message ?? '', /尚未收到任务 ID/);
     f.implementation.invoke = async () => ({ data: { ...job(), id: 'explicit-new' }, logId: 'explicit-log' });
     await action.run(request);
     late.resolve({ data: job(), logId: 'late-log' }); await Promise.resolve();
@@ -231,7 +231,7 @@ test('连接后重新发现单独保留错误日志，提供者代次已撤销�
     assert.match(result.message, /目录独立失败/); assert.equal(f.calls.invoke.length, 0);
     const current = f.devices.snapshot(); f.replaceDevices({ ...current, providers: [] });
     const absent = await discoverAfterConnection(f.context, provider);
-    assert.match(absent.message, /代次已变化/); assert.equal(f.calls.discover, 1); assert.equal(f.listeners(), 0);
+    assert.match(absent.message, /设备插件已重启或停用/); assert.equal(f.calls.discover, 1); assert.equal(f.listeners(), 0);
   } finally { f.close(); }
 });
 
@@ -244,7 +244,7 @@ test('重新发现忽略取消仍可退出，释放订阅并拒绝晚到目录�
     assert.equal(f.calls.discover, 1);
     caller.abort();
     const result = await waiting;
-    assert.equal(result.outcome, 'failed'); assert.match(result.message, /观测尚未确认/);
+    assert.equal(result.outcome, 'failed'); assert.match(result.message, /尚未获取最新设备列表/);
     assert.equal(signals[0]?.aborted, true); assert.equal(f.listeners(), 0);
     late.resolve({ data: { provider, observedAt: 2, discoveryJobId: 'late', devices: [] }, logId: 'late-directory' });
     await Promise.resolve();

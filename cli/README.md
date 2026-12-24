@@ -26,7 +26,25 @@ deviceforge plugin finalize .deviceforge-pack-实际编号.json
 
 plan 只读本地闭包，不访问远端。publish 显式写入指定资源服务，先核对能力，再按资源、在线清单、catalog 顺序提交，读取生成 market.json 而无需再传另一份声明。资源摘要只在最终字节确定后计算，不要求手填。旧安装格式及旧发布脚本继续可用；本功能不把现有已安装插件自动迁移或覆盖。
 
-market 可声明 summary、keywords、categories、applies_to、supports_mcp、supports_agent、restart_policy、author、license、homepage、visibility、details；id/version/name/description 从顶层派生。完整字段和示例由 MCP `get_plugin_development_guide` 的 manifest 主题直接提供，打包流程在 packaging 主题提供，不需要开发者获取项目源码。
+market 可声明 summary、keywords、categories、applies_to、classification、supports_mcp、supports_agent、restart_policy、author、license、homepage、visibility、details。id/version/name/description 从顶层派生。MCP `get_plugin_development_guide` 的 manifest 和 packaging 主题提供清单示例及打包流程。
+
+可在 `manifest.json` 的 `market.classification` 中按需填写项目、范围和分类。例如以下片段同时保留原有插件类型 `categories` 和适用对象 `applies_to`。
+
+```json
+{
+  "market": {
+    "categories": ["integration"],
+    "applies_to": ["deviceforge"],
+    "classification": {
+      "projects": ["Demo"],
+      "scopes": ["移动端"],
+      "categories": ["性能分析"]
+    }
+  }
+}
+```
+
+每个维度最多 16 项。每项须为不含控制字符的字符串，去除首尾空白后非空且最多 100 个 UTF-8 字节。同一维度忽略大小写去重，保留首次拼写。打包写入 `market.json` 的 `details.classification`。需要继承时请省略对应维度，三维都省略时不写 `classification`。显式填写的空数组会保留。
 
 本地使用同一份清单：在市场的“从本地导入”选择包含 manifest.json 和已构建产物的文件夹，或将该工程压成 ZIP/TGZ 导入。浏览器自动生成完整格式 2 离线包，预览后由统一安装用例提交；不在浏览器执行构建或插件。也可直接选择 plugin pack 生成的完整离线 ZIP；原有 package.json/plugin.json 便携包继续兼容。目录与工程归档沿用 256 MiB、4096 项限制，最终浏览器打包归档上限 64 MiB；更大完整包请使用 CLI 打包后导入。
 
@@ -84,6 +102,8 @@ npx --yes --package .\artifacts\deviceforge-cli-0.1.0.tgz deviceforge plugin ins
 ```
 
 直接运行 `npx @deviceforge/cli` 等同于执行 `start`，沿用已有根配置。仅允许本机访问可用 `start --ip 127.0.0.1`。局域网开放设备控制能力，请在可信网络使用，或设置 APK_API_TOKEN。
+
+MCP 默认地址 `http://127.0.0.1:7032/mcp` 使用 Index，仅列出 `deviceforge.search` 和 `deviceforge.execute`。未知工具用 search 传 `{"query":"关键词"}`。查看当前工作台直接用 execute 传 `{"id":"deviceforge.ui_snapshot","arguments":{}}`。原工具名直调改用 `/mcp?mode=full`，五工具模式保留 `/mcp?mode=compact`。启动时会显示 Index 探测结果，显式配置外部接入时按绑定处理。
 
 默认绑定 0.0.0.0；--ip 接受 IPv4/IPv6 字面量。前端/API 默认 7030，独立 MCP 默认 7032，端口不能相同。MCP 端口仅提供 /mcp，前端端口也可代理 /mcp；两者共用 Rust 任务。本地和局域网默认免鉴权，未配置或显式空字符串 APK_API_TOKEN 都按空令牌启动，不自动生成随机令牌。可选配置非空令牌时不得包含空白，客户端以 Bearer 使用 API；CLI 不打印令牌、不把它放入 HTML 或代客户端注入。具体业务界面和令牌输入交互等待前端设计。
 

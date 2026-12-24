@@ -54,6 +54,7 @@ pub(crate) fn parse(output: &str) -> Result<Vec<PluginDevice>> {
                 "app.stop",
                 "app.reset",
                 "screenshot",
+                "debug.query",
             ]
             .into_iter()
             .map(|id| CapabilityAvailability {
@@ -79,7 +80,7 @@ mod tests {
         assert_eq!(devices.len(), 2);
         assert_eq!(devices[0].id, "HDC001");
         assert_eq!(devices[0].raw_state.as_deref(), Some("device"));
-        assert_eq!(devices[0].capabilities.len(), 8);
+        assert_eq!(devices[0].capabilities.len(), 9);
     }
 
     #[test]
@@ -93,7 +94,7 @@ mod tests {
         assert_eq!(devices.len(), 2);
         assert_eq!(devices[0].id, "HDC001");
         assert_eq!(devices[1].id, "127.0.0.1:5555");
-        assert!(devices.iter().all(|device| device.capabilities.len() == 8));
+        assert!(devices.iter().all(|device| device.capabilities.len() == 9));
     }
 
     #[test]

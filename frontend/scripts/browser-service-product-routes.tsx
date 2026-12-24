@@ -53,8 +53,13 @@ async function createRouteHost(options: RuntimeOptions) {
       return slots.define(definition);
     },
   } satisfies SlotAdapter & SlotHost;
+  const { connection, ...runtimeOptions } = options;
   const services = createProductServices({
-    ...options,
+    ...runtimeOptions,
+    ...(connection?.reconnect ? { connection: {
+      baseUrl: connection.baseUrl,
+      async reconnect(baseUrl, token, signal) { await connection.reconnect?.(baseUrl, token, signal); },
+    } } : {}),
     slotAdapter,
     transport: async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input), location.origin);

@@ -320,7 +320,7 @@ function statusFixture(t) {
     return { data: { id: 'job', operation: capability.operation, status: 'succeeded',
       result: { result: state.result, artifacts: [] } }, logId: null };
   };
-  return { f, state, calls, query: (ref = f.reference, signal = f.context.signal) => state.service.invoke(ref, {}, signal) };
+  return { f, state, info, calls, query: (ref = f.reference, signal = f.context.signal) => state.service.invoke(ref, {}, signal) };
 }
 
 test('宿主服务目录允许其他插件按版本查询，鸿蒙卸载后撤销服务', async t => {
@@ -506,6 +506,69 @@ test('同一主画布实时解码，按键不产生截图，停止和隐藏各�
     assert.equal(f.slot.textContent, '');
   } finally { await act(async () => root.unmount()); await f.dispose(); }
   assert.equal(f.subscriptions.size, 0);
+});
+
+test('画布获得焦点后直传实体键，按回执排序，离焦丢弃排队键，拒收不重发', async t => {
+  const { f, state, info } = statusFixture(t);
+  Object.assign(state.result, { touch_protocol: 1, keyboard_protocol: 1 });
+  const original = f.context.transport.request;
+  const sent = [], pending = [];
+  let sequence = 2;
+  f.context.transport.request = async spec => {
+    if (spec.path.endsWith('/input')) {
+      sent.push(spec.body.bytes);
+      return { data: { id: info.id, accepted: true } };
+    }
+    if (spec.path.includes('/output?') && !spec.path.includes('after=0&')) {
+      const chunks = pending.splice(0).map(bytes => ({ bytes, sequence: ++sequence, stream: 'stderr' }));
+      return { data: { session: { ...info, status: 'running', output_sequence: sequence }, next_sequence: sequence, chunks } };
+    }
+    return original(spec);
+  };
+  const waitFor = async check => {
+    for (let n = 0; n < 30 && !check(); n++) await act(async () => new Promise(resolve => setTimeout(resolve, 15)));
+    assert.ok(check(), [target.textContent, !!f.sources()[0]?.payload.keyboard, f.calls.map(x => x.capability)].join(' | '));
+  };
+  const target = document.getElementById('app'), root = createRoot(target);
+  await activate(f);
+  try {
+    await act(async () => root.render(f.canvas()));
+    const start = [...f.slot.querySelectorAll('button'), ...target.querySelectorAll('button')]
+      .find(button => button.textContent === '开始投屏' || button.getAttribute('aria-label') === '开始投屏');
+    await act(async () => start.click());
+    const canvas = target.querySelector('canvas');
+    await waitFor(() => canvas.tabIndex === 0 && !canvas.hidden);
+    const key = async (code, key, options = {}) => {
+      const event = new browser.window.KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true, ...options });
+      await act(async () => { canvas.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    assert.equal(await key('KeyA', 'a'), false);
+    await act(async () => canvas.focus());
+    assert.equal(await key('KeyR', 'r', { ctrlKey: true }), false);
+    assert.equal(await key('KeyA', 'a', { isComposing: true }), false);
+    assert.equal(await key('Tab', 'Tab'), false);
+    assert.equal(await key('KeyA', 'a'), true);
+    await key('ArrowUp', 'ArrowUp');
+    await key('Enter', 'Enter');
+    assert.deepEqual(sent, [[255, 1, 7, 225]]);
+    pending.push([255, 1, 1]);
+    await waitFor(() => sent.length === 2);
+    assert.deepEqual(sent[1], [255, 2, 7, 220, 8, 6]);
+    await key('Space', ' ');
+    await key('Escape', 'Escape');
+    assert.notEqual(document.activeElement, canvas);
+    pending.push([255, 2, 1]);
+    await waitFor(() => !pending.length);
+    await act(async () => canvas.focus());
+    await key('KeyZ', 'Z', { shiftKey: true });
+    assert.deepEqual(sent[2], [255, 3, 135, 250]);
+    pending.push([255, 3, 0]);
+    await waitFor(() => target.querySelector('[role="alert"]')?.textContent.includes('未确认按键'));
+    assert.equal(sent.length, 3);
+    assert.equal(f.calls.filter(item => item.capability === 'input').length, 0);
+    assert.equal(canvas.hidden, false);
+  } finally { await act(async () => root.unmount()); await f.dispose(); }
 });
 
 test('实时键盘在中文选词后一次推送，不提交设备回车或截图，停止时清空', async t => {
@@ -783,6 +846,44 @@ test('点按绑定完整设备引用，未确认的动作不重新下发或继�
   assert.equal(f.subscriptions.size, 0);
 });
 
+test('鸿蒙底栏按需执行 HDC 只读查询，不触发截图或按键', async () => {
+  const f = fixture();
+  const capability = { id: 'debug.query', scope: 'device', version: 1, access: 'read', operation: 'plugin.harmony-device.debug.query' };
+  f.directory.providers[0].definition.capabilities.push(capability);
+  f.directory.selected.capabilities.push({ ...capability, available: true });
+  const invoke = f.context.devices.invoke;
+  f.context.devices.invoke = async request => {
+    const response = await invoke(request);
+    response.data.result = { result: { device_id: request.deviceId, command: request.input.command, output: 'MemTotal: 8192 kB' }, artifacts: [] };
+    return response;
+  };
+  const target = document.getElementById('app');
+  const root = createRoot(target);
+  const click = async label => act(async () => [...target.querySelectorAll('button')].find(b => b.textContent === label || b.getAttribute('aria-label') === label).click());
+  try {
+    await activate(f);
+    await act(async () => root.render(f.canvas()));
+    await click('HDC');
+    assert.equal(f.calls.length, 0);
+    const panel = target.querySelector('[aria-label="HDC 调试"]');
+    const manifest = JSON.parse(readFileSync(new URL('../../../../backend/plugins/harmony-device/manifest.json', import.meta.url), 'utf8'));
+    const query = manifest.operations.find(op => op.name === 'debug.query');
+    assert.deepEqual([...panel.querySelectorAll('button[title]')].map(button => button.title),
+      query.input_schema.properties.input.properties.command.enum.map(command => 'hdc shell ' + command));
+    await click('内存详情');
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.calls[0].capability, 'debug.query');
+    assert.equal(f.calls[0].deviceId, f.reference.localId);
+    assert.deepEqual(f.calls[0].input, { command: 'cat /proc/meminfo' });
+    assert.match(target.textContent, /MemTotal: 8192 kB/);
+    await click('关闭调试');
+    assert.doesNotMatch(target.textContent, /MemTotal/);
+  } finally {
+    await act(async () => root.unmount());
+    await f.dispose();
+  }
+});
+
 test('预览仅按需取图，原生按键后刷新，关闭后释放画面', async () => {
   const f = fixture();
   const target = document.getElementById('app');
@@ -803,6 +904,7 @@ test('预览仅按需取图，原生按键后刷新，关闭后释放画面', as
     await activate(f);
     await act(async () => root.render(f.canvas()));
     assert.equal(target.querySelector('[aria-label="返回"]').getAttribute('aria-disabled'), 'true');
+    assert.ok(!target.textContent.includes('HDC'));
     assert.equal(f.calls.length, 0);
     await click('截图');
     assert.ok(target.querySelector('img[alt="设备截图"]'), target.textContent);

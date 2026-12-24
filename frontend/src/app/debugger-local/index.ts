@@ -54,6 +54,7 @@ export function createLocalDebugger(options: LocalDebuggerOptions): LocalDebugge
       debug: snapshot ? { ...snapshot, events: snapshot.events.filter((event) => event.sequence > (entry?.eventFloor ?? 0)) } : null,
       lifecycle: entry?.lifecycle ?? [], registration_failures: entry?.registrationFailures ?? 0,
       capabilities: { inspect: true, ui_tree: true, ui_query: true, ui_assert: true, ui_diff: true,
+        application: options.manager().applicationDiagnostics?.(current.plugin_id) ?? null,
         ui_action: true, invoke: true, reload: true, report: true, navigate: !!options.navigate && !!options.readHostRoutes,
         data_catalog: true, data_read: sources.length > 0,
         data_write: sources.some(source => source.writable),

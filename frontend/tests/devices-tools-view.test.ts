@@ -113,16 +113,16 @@ test('连接表单恢复真实连接与断开确认，打开只读能力目录�
     assert.ok(f.calls.operations > 0); assert.equal(f.calls.invoke.length, 0); assert.equal(f.calls.discover, 0);
     const address = f.target.querySelector<HTMLInputElement>('input[aria-label="设备连接地址"]');
     assert.ok(address); await fill(address, 'my-host:1234');
-    await act(async () => button(f.target, '连接地址').click());
+    await act(async () => button(f.target, '连接设备').click());
     assert.equal(f.calls.invoke.length, 1);
     assert.deepEqual(f.calls.invoke[0], { providerId: 'custom', generation: 'one', deviceId: null, capability: 'connect', version: 1, input: { address: 'my-host:1234' } });
     assert.equal(f.calls.discover, 1); assert.match(f.target.textContent ?? '', /任务已完成/);
-    await act(async () => button(f.target, '断开地址').click());
+    await act(async () => button(f.target, '断开连接').click());
     assert.equal(f.calls.invoke.length, 1, '断开确认前不得执行设备写入');
     assert.equal(f.target.querySelector('dialog')?.open, true);
     await act(async () => button(f.target, '保持连接').click());
     assert.equal(f.calls.invoke.length, 1); assert.equal(f.target.querySelector('dialog')?.open, false);
-    await act(async () => button(f.target, '断开地址').click());
+    await act(async () => button(f.target, '断开连接').click());
     await act(async () => button(f.target, '确认断开').click());
     assert.equal(f.calls.invoke[1]?.capability, 'disconnect'); assert.equal(f.calls.discover, 2);
     assert.equal(f.calls.cancel, 0);
@@ -136,13 +136,13 @@ test('连接任务成功但目录失败单独提示，不重放连接也不抹�
     await f.render('connection');
     const input = f.target.querySelector<HTMLInputElement>('input'); assert.ok(input);
     await fill(input, 'host:1234');
-    await act(async () => button(f.target, '连接地址').click());
+    await act(async () => button(f.target, '连接设备').click());
     assert.match(f.target.textContent ?? '', /任务已完成/);
     assert.match(f.target.textContent ?? '', /发现失败/);
     assert.match(f.target.textContent ?? '', /discovery-failed-log/);
     assert.match(f.target.textContent ?? '', /log-connect/);
     assert.equal(f.calls.invoke.length, 1);
-    await act(async () => button(f.target, '重新发现并更新目录').click());
+    await act(async () => button(f.target, '重新发现设备').click());
     assert.equal(f.calls.discover, 2); assert.equal(f.calls.invoke.length, 1);
   } finally { await f.close(); }
 });
@@ -152,11 +152,17 @@ test('能力抽屉恢复完整事实与原始输入输出，不支持或输入�
   try {
     await f.render('capabilities', true);
     assert.ok(f.target.querySelector('[data-product-section="device-capabilities"]'));
-    assert.match(f.target.textContent ?? '', /Vendor.Normal/); assert.match(f.target.textContent ?? '', /高级能力操作/);
+    assert.match(f.target.textContent ?? '', /Vendor.Normal/); assert.match(f.target.textContent ?? '', /高级操作/);
     assert.equal(f.calls.invoke.length, 0);
-    const input = f.target.querySelector<HTMLTextAreaElement>('textarea[aria-label="probe@2 业务输入"]');
+    assert.equal(f.target.querySelector('textarea'), null, '未展开时不创建高级操作表单');
+    const panel = [...f.target.querySelectorAll('details')].find((item) => item.querySelector(':scope > summary')?.textContent?.includes('读取原始探针'));
+    assert.ok(panel);
+    await act(async () => { panel.open = true; panel.dispatchEvent(new browser.window.Event('toggle')); });
+    const input = f.target.querySelector<HTMLTextAreaElement>('textarea[aria-label="probe@2 参数"]');
     assert.ok(input);
     await fill(input, '[]');
+    await act(async () => { panel.open = false; panel.open = true; });
+    assert.ok(panel.querySelector('textarea') === input && input.value === '[]', '收起后保留已输入的参数');
     await act(async () => button(f.target, '执行读取任务').click());
     assert.equal(f.calls.invoke.length, 0); assert.match(f.target.textContent ?? '', /JSON 对象/);
     await fill(input, '{"argument":"原始业务"}');
@@ -179,8 +185,8 @@ test('停止等待后的查询只读原任务，不重提连接且不自动发�
   try {
     await f.render('connection');
     const input = f.target.querySelector<HTMLInputElement>('input'); assert.ok(input); await fill(input, 'host:1234');
-    await act(async () => button(f.target, '连接地址').click());
-    await act(async () => button(f.target, '停止页面等待').click());
+    await act(async () => button(f.target, '连接设备').click());
+    await act(async () => button(f.target, '停止等待').click());
     assert.match(f.target.textContent ?? '', /结果尚未确认/);
     assert.equal(f.calls.invoke.length, 1); assert.equal(f.calls.discover, 0);
     f.implementation.getJob = async () => success({ providerId: 'custom', generation: 'one', deviceId: null, capability: 'connect', version: 1, input: {} });
@@ -229,7 +235,7 @@ test('无设备工作台直接提供刷新与连接入口，不挂载额外目�
     const stage = f.target.querySelector('[data-product-page="devices"]'); assert.ok(stage);
     assert.doesNotMatch(stage.textContent ?? '', /设备目录/);
     const status = stage.querySelector('[role="status"] h3');
-    assert.equal(status?.textContent, '设备列表尚未确认');
+    assert.equal(status?.textContent, '尚未获取设备列表');
     assert.ok(status);
     const wrapper = stage.querySelector(':scope > div'); assert.ok(wrapper);
     assert.ok(stage.querySelector('[aria-label="可选设备"] input[aria-label="筛选设备"]'));
@@ -240,7 +246,7 @@ test('无设备工作台直接提供刷新与连接入口，不挂载额外目�
     assert.ok(wrapper.classList.contains('flex-1'));
     assert.ok(wrapper.classList.contains('min-h-0'));
     assert.ok(button(stage, '刷新设备列表'));
-    assert.doesNotMatch(stage.textContent ?? '', /还没有可用的设备提供者/,
+    assert.doesNotMatch(stage.textContent ?? '', /暂无可用的设备插件/,
       '旧宿主未提供读取事实时不能凭空数组报没有提供者；真空目录的市场入口由真实读取单元覆盖');
     assert.ok(button(stage, '＋ 连接设备'));
     assert.equal(f.calls.invoke.length, 0); assert.equal(f.calls.discover, 0); assert.equal(mounted, 0);

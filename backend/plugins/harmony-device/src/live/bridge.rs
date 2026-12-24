@@ -257,7 +257,7 @@ pub(crate) async fn status(context: &InvocationContext) -> deviceforge_plugin_ru
             .check()
             .map_err(|e| e.to_string())
             .map(|_| match reason {
-                None => json!({"ready":true,"reason":null,"touch_protocol":1}).into(),
+                None => json!({"ready":true,"reason":null,"touch_protocol":1,"keyboard_protocol":1}).into(),
                 Some(reason) => json!({"ready":false,"reason":reason}).into(),
             }),
     )

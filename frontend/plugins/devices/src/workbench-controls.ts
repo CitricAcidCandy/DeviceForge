@@ -1,5 +1,5 @@
 import type { DeviceRef, HostContext } from '@deviceforge/plugin-sdk';
-import { sameDevice } from './contracts.ts';
+import { DEVICES_PLUGIN_ID, sameDevice } from './contracts.ts';
 import { createDeviceHeader } from './header-model.ts';
 
 interface WorkbenchActions {
@@ -16,6 +16,8 @@ interface WorkbenchHeader {
 export function createWorkbenchControls(context: HostContext) {
   const listeners = new Set<() => void>();
   let current: WorkbenchHeader | null = null;
+  let presentation: (() => void) | undefined;
+  let visiblePresentation: (() => void) | undefined;
   // 归属插件生命周期，顶栏视图重挂载不撤销正在进行的扫描。
   let headerModel: ReturnType<typeof createDeviceHeader> | null = null;
   let discoveryState = { pending: false, progress: '', error: '', logId: null as string | null, notice: '' };
@@ -49,6 +51,29 @@ export function createWorkbenchControls(context: HostContext) {
     } catch { return false; }
   }
   return {
+    // 外壳切页前记下导航；已显示但仍等首读的工作台则立即接收。
+    registerPresenter() {
+      return context.navigation?.registerPresenter((request, signal) => {
+        if (request.pluginId !== DEVICES_PLUGIN_ID || request.route !== '/devices' || signal.aborted) return;
+        if (visiblePresentation) return visiblePresentation();
+        // The header can commit before the lazy workbench. Do not acknowledge a wrapper mount.
+        return new Promise<void>(resolve => {
+          const finish = () => {
+            if (presentation === finish) presentation = undefined;
+            signal.removeEventListener('abort', finish);
+            resolve();
+          };
+          presentation?.();
+          presentation = finish;
+          signal.addEventListener('abort', finish, { once: true });
+        });
+      });
+    },
+    onPresentation(skip: () => void) {
+      visiblePresentation = skip;
+      if (presentation) { skip(); presentation(); }
+      return () => { if (visiblePresentation === skip) visiblePresentation = undefined; };
+    },
     get headerModel() { return ensureHeader(); },
     releaseHeader() { headerModel?.dispose(); headerModel = null; },
     discoverySnapshot: () => discoveryState,

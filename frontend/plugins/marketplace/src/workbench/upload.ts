@@ -6,10 +6,12 @@ import type {
 } from '../model/index.ts';
 import { marketplaceCategories, metadataIssues } from '../model/index.ts';
 import { isRecord } from '@deviceforge/business-kit/api';
+import { parseClassification, type PluginClassification } from './classification.ts';
 
 export type MarketplaceVisibility = 'market' | 'internal';
 
 export interface MarketplaceUploadDraft {
+  readonly classification?: Partial<PluginClassification>;
   readonly id: string;
   readonly kind: MarketplaceKind;
   readonly name: string;
@@ -87,6 +89,7 @@ export function createMarketplacePublishEntry(
   const details: unknown = JSON.parse(draft.details);
   if (!isRecord(details))
     throw new Error('专属描述必须是 JSON 对象');
+  if (draft.kind === 'plugin' && draft.classification) details['classification'] = parseClassification(draft.classification);
   const categories = splitMetadataList(requireText(draft.categories, '分类'));
   const appliesTo = splitMetadataList(requireText(draft.appliesTo, '适用项目'));
   const keywords = splitMetadataList(draft.keywords);
@@ -133,6 +136,8 @@ export function draftFromMetadata(entry: MarketplacePublishEntry): MarketplaceUp
     supportsMcp: entry.supports_mcp, supportsAgent: entry.supports_agent, restartPolicy: entry.restart_policy,
     platforms: entry.platforms.join(','), architectures: entry.architectures.join(','),
     author: entry.author ?? '', license: entry.license ?? '', homepage: entry.homepage ?? '', visibility: entry.visibility ?? 'market',
-    details: JSON.stringify(entry.details, null, 2),
+    ...(entry.kind === 'plugin' && entry.details['classification'] !== undefined
+      ? { classification: parseClassification(entry.details['classification']) } : {}),
+    details: JSON.stringify(entry.kind === 'plugin' ? { ...entry.details, classification: undefined } : entry.details, null, 2),
   };
 }

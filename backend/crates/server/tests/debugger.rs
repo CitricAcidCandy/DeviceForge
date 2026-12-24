@@ -204,7 +204,7 @@ async fn selected_session_bridge_and_tool_share_one_state_without_replay() {
 async fn mcp(router: &Router, name: &str, arguments: Value, peer: Option<&str>) -> Value {
     let mut request = Request::builder()
         .method("POST")
-        .uri("/mcp")
+        .uri("/mcp?mode=full")
         .header("host", "127.0.0.1:7031")
         .header("content-type", "application/json")
         .header("accept", "application/json, text/event-stream")
@@ -226,6 +226,161 @@ async fn mcp(router: &Router, name: &str, arguments: Value, peer: Option<&str>) 
             .unwrap(),
     )
     .unwrap()
+}
+
+async fn snapshot_roundtrip(
+    router: &Router,
+    instance: &Value,
+    input: Value,
+    replies: Vec<(&str, Value, Value)>,
+) -> Value {
+    let peer = Some("127.0.0.1:1000");
+    let r = router.clone();
+    let waiting =
+        tokio::spawn(async move { mcp(&r, "deviceforge.ui_snapshot", input, peer).await });
+    for (plugin, parameters, reply) in replies {
+        let command = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let (_, page) = http(
+                    router,
+                    "/api/v2/debugger/bridge/poll",
+                    Some(json!({"instance_id":instance})),
+                    peer,
+                    None,
+                )
+                .await;
+                if let Some(cmd) = page["data"]["commands"].get(0) {
+                    assert_eq!(page["data"]["commands"].as_array().unwrap().len(), 1);
+                    break cmd.clone();
+                }
+                assert!(!waiting.is_finished(), "未发出预期的 UI 采集命令");
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(command["target"]["plugin_id"], plugin);
+        assert_eq!(command["parameters"], parameters);
+        let (status, _) = http(
+            router,
+            "/api/v2/debugger/bridge/ack",
+            Some(json!({
+                "instance_id":instance,"command_id":command["command_id"],"plugin_id":plugin,
+                "generation":"1","success":reply.get("error").is_none(),"response":reply
+            })),
+            peer,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let response = tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(response["result"]["isError"], true, "{response}");
+    response["result"]["structuredContent"].clone()
+}
+
+#[tokio::test]
+async fn snapshot_current_routes_only_visible_registered_generation_and_supports_old_bridge() {
+    let router = router();
+    let (_, registered) = http(
+        &router,
+        "/api/v2/debugger/bridge/register",
+        Some(json!({"plugins":[
+            {"plugin_id":"deviceforge_shell","generation":"1"},
+            {"plugin_id":"example","generation":"1"},
+            {"plugin_id":"background","generation":"1"}
+        ]})),
+        Some("127.0.0.1:1000"),
+        None,
+    )
+    .await;
+    let instance = &registered["data"]["instance_id"];
+    let shell = "deviceforge_shell";
+    let probe = json!({"view":"current"});
+    let workbench = json!({"root_id":"s","candidates":[
+        {"plugin_id":"example","generation":"1","root_id":"a","rank":3},
+        {"plugin_id":"background","generation":"1","root_id":"b","rank":1},
+        {"plugin_id":"background","generation":"2","root_id":"stale","rank":4},
+        {"plugin_id":"unregistered","generation":"1","root_id":"unknown","rank":4}
+    ],"tree":{"nodes":[{"id":"1","role":"tab","name":"设备"}]}});
+    let replies = vec![
+        (shell, probe.clone(), workbench.clone()),
+        (
+            "example",
+            json!({"view":"current","root_id":"a"}),
+            json!({"root_id":"a","tree":{"nodes":[
+                {"id":"1","role":"dialog","name":"确认"},
+                {"id":"2","role":"button","name":"继续"},
+                {"id":"2","role":"button","name":"重复"},
+                {"id":"3","role":"button","name":""},
+                {"id":"4","role":"status","name":"还没有发现设备"},
+                {"id":"5","role":"status","name":"隐藏空态","visible":"no"}
+            ]}}),
+        ),
+    ];
+    let first = snapshot_roundtrip(&router, instance, json!({}), replies.clone()).await;
+    assert_eq!(first["scope"], "current");
+    assert_eq!(first["workbench"]["navigation"], json!(["设备"]));
+    assert_eq!(first["active_plugin"]["plugin_id"], "example");
+    assert_eq!(
+        first["active_plugin"]["elements"],
+        json!([["2", "button", "继续"]])
+    );
+    assert_eq!(
+        first["active_plugin"]["messages"],
+        json!(["还没有发现设备"])
+    );
+    assert_eq!(first["dialogs"], json!(["确认"]));
+    assert!(first["revision"].is_string());
+    let again = snapshot_roundtrip(
+        &router,
+        instance,
+        json!({"scope":"current","since_revision":first["revision"]}),
+        replies,
+    )
+    .await;
+    assert_eq!(
+        again,
+        json!({"status":"unchanged","revision":first["revision"]})
+    );
+    let mut tied = workbench;
+    tied["candidates"][1]["rank"] = json!(3);
+    let ambiguous = snapshot_roundtrip(
+        &router,
+        instance,
+        json!({}),
+        vec![(shell, probe.clone(), tied)],
+    )
+    .await;
+    assert_eq!(ambiguous["status"], "ambiguous_target");
+    assert_eq!(ambiguous["candidates"].as_array().unwrap().len(), 2);
+    let legacy = snapshot_roundtrip(
+        &router,
+        instance,
+        json!({}),
+        vec![
+            (
+                shell,
+                probe,
+                json!({"error":{"code":"debugger_invalid_parameters"}}),
+            ),
+            (
+                shell,
+                json!({"limit":500}),
+                json!({"root_id":"old","nodes":[{"id":"ui-77:4","role":"link","name":"首页"}]}),
+            ),
+        ],
+    )
+    .await;
+    assert_eq!(legacy["fallback"], "legacy_workbench_only");
+    assert_eq!(
+        legacy["workbench"]["elements"],
+        json!([["4", "link", "首页"]])
+    );
+    assert!(legacy["active_plugin"].is_null());
 }
 
 #[tokio::test]
@@ -275,50 +430,36 @@ async fn snapshot_selects_shell_and_decodes_browser_tree_and_root_diagnostics() 
             "tree_unavailable",
         ),
     ] {
-        let r = router.clone();
-        let waiting = tokio::spawn(async move {
-            mcp(&r, "deviceforge.ui_snapshot", json!({"scope":scope}), peer).await
-        });
-        let command = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            loop {
-                let (_, page) = http(
-                    &router,
-                    "/api/v2/debugger/bridge/poll",
-                    Some(json!({"instance_id":instance})),
-                    peer,
-                    None,
-                )
-                .await;
-                if let Some(cmd) = page["data"]["commands"].get(0) {
-                    break cmd.clone();
-                }
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .unwrap();
-        assert_eq!(command["target"]["plugin_id"], plugin);
-        let (status, _) = http(
+        let sc = snapshot_roundtrip(
             &router,
-            "/api/v2/debugger/bridge/ack",
-            Some(json!({
-                "instance_id":instance,"command_id":command["command_id"],"plugin_id":plugin,
-                "generation":"1","success":true,"response":reply
-            })),
-            peer,
-            None,
+            instance,
+            json!({"scope":scope}),
+            vec![(plugin, json!({"limit":500}), reply)],
         )
         .await;
-        assert_eq!(status, StatusCode::OK);
-        let response = waiting.await.unwrap();
-        let sc = &response["result"]["structuredContent"];
-        assert_eq!(sc["status"], expected, "{response}");
+        assert_eq!(sc["status"], expected, "{sc}");
         if expected == "ok" {
             assert_eq!(sc["elements"], json!([["n1", "button", "选择设备"]]));
             assert_eq!(sc["revision"], 9);
+            assert!(sc["snapshot_revision"].is_string());
             assert_eq!(sc["truncated"], true);
         }
     }
+    let reply = json!({"root_id":"r","tree":{"revision":17,"nodes":[
+        {"id":"ui-9:22","role":"button","name":"继续","disabled":"yes"}
+    ]}});
+    let args = json!({"scope":"browser_plugin","plugin_id":"example","root_id":"r"});
+    let commands = vec![("example", json!({"root_id":"r","limit":500}), reply)];
+    let first = snapshot_roundtrip(&router, instance, args.clone(), commands.clone()).await;
+    assert_eq!(first["revision"], 17);
+    assert_eq!(first["elements"], json!([["ui-9:22", "button", "继续"]]));
+    let mut next = args;
+    next["since_revision"] = first["snapshot_revision"].clone();
+    let second = snapshot_roundtrip(&router, instance, next, commands).await;
+    assert_eq!(
+        second,
+        json!({"status":"unchanged","snapshot_revision":first["snapshot_revision"]})
+    );
 }
 
 #[tokio::test]

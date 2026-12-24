@@ -25,13 +25,13 @@ function ContentBody({ className, sideOffset = 4, ...props }: ContentProps) {
 }
 export function DropdownMenuItem({ className, ...props }: ComponentProps<typeof Primitive.Item>) {
   return <Primitive.Item className={hostUi().cn(
-    'relative flex cursor-default select-none items-center rounded-md outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+    'relative transition-colors duration-100 ease-out flex cursor-default select-none items-center rounded-md outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
     className,
   )} {...props} />;
 }
 export function DropdownMenuRadioItem({ className, ...props }: ComponentProps<typeof Primitive.RadioItem>) {
   return <Primitive.RadioItem className={hostUi().cn(
-    'relative block cursor-default select-none rounded-lg outline-none focus:bg-surface-hover',
+    'relative transition-colors duration-100 ease-out block cursor-default select-none rounded-lg outline-none focus:bg-surface-hover',
     className,
   )} {...props} />;
 }

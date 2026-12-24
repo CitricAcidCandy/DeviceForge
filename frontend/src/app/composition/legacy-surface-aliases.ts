@@ -5,4 +5,8 @@ export const legacySurfaceAliases = [{
   from: HOST_DEVICE_CANVAS_SURFACE,
   to: { id: 'deviceforge_device_views.canvas-tools', version: '1' },
   owner: 'deviceforge_device_views', title: '设备画布工具',
+}, {
+  from: { id: 'deviceforge_devices.canvas-tools', version: '1' },
+  to: { id: 'deviceforge_device_views.canvas-tools', version: '1' },
+  owner: 'deviceforge_device_views', title: '设备画布工具',
 }] as const;

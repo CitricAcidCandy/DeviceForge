@@ -1,5 +1,6 @@
 import type { MarketplaceEntry, MarketplaceSnapshot } from '../types/index.ts';
 import { metadataIssues } from '../utils/metadata.ts';
+import { parseClassification } from '../classification.ts';
 
 function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -82,7 +83,12 @@ export function decodeCatalog(value: unknown, source: string, includeInternal = 
     };
     entries.push({ ...entry, metadataIssues: [...issues, ...metadataIssues(entry)] });
   }
+  const classifications = (() => {
+      try { return parseClassification(value['classifications'], true) as import('../classification.ts').PluginClassification; }
+      catch { return undefined; }
+    })();
   return {
+    ...(classifications ? { classifications } : {}),
     entries: includeInternal ? entries : entries.filter((entry) => entry.visibility !== 'internal'),
     total: value['total'],
     offset: typeof value['offset'] === 'number' ? value['offset'] : 0,

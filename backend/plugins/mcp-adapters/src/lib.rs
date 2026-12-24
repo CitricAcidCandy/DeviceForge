@@ -1,7 +1,7 @@
 //! Standalone JSONL v1 adapters. The host owns registration, authorization and invocation.
 mod compact;
 mod http_bridge;
-mod index;
+pub mod index;
 #[cfg(test)]
 mod scale_tests;
 mod schema_slice;
@@ -113,47 +113,18 @@ impl Handler {
                 let catalog = self.catalog().await?;
                 let index = catalog.index.as_ref().ok_or_else(Failure::transport)?;
                 if name == "deviceforge.search" {
-                    let (mut requested_view, requested_action) = index::parse_view_options(&input);
-                    if input["includeSchema"] == true || input["include_schema"] == true {
-                        requested_view.get_or_insert(schema_slice::SchemaView::Schema);
-                    }
-                    let mut result = index.search(input).map_err(Failure::invalid)?;
-                    let is_detail = result.get("id").is_some();
-                    let entry = if is_detail {
-                        &mut result
-                    } else if result["total"] == 1 && result.get("tools").is_some() {
-                        &mut result["tools"][0]
-                    } else {
-                        return Ok(result);
-                    };
-                    if entry.get("inputSchema").is_some() {
-                        let detail = self
-                            .channel
-                            .rpc(
-                                "describe",
-                                json!({"name":entry["id"],"revision":catalog.revision}),
-                            )
-                            .await?;
-                        for key in [
-                            "title",
-                            "description",
-                            "inputSchema",
-                            "outputSchema",
-                            "annotations",
-                        ] {
-                            if let Some(value) = detail.get(key) {
-                                entry[key] = value.clone();
-                            }
-                        }
-                        if is_detail || requested_view.is_some() || requested_action.is_some() {
-                            schema_slice::apply_view_to_entry(
-                                entry,
-                                requested_view,
-                                requested_action.as_deref(),
-                            );
-                        }
-                    }
-                    return Ok(result);
+                    return index
+                        .search_with_errors(
+                            input,
+                            |name| {
+                                self.channel.rpc(
+                                    "describe",
+                                    json!({"name":name,"revision":catalog.revision}),
+                                )
+                            },
+                            Failure::invalid,
+                        )
+                        .await;
                 }
                 let (target, arguments, result_control) =
                     index.target(input).map_err(Failure::invalid)?;
@@ -270,7 +241,11 @@ impl ServerHandler for Handler {
         let cursor = request.and_then(|p| p.cursor);
         let mut result = ListToolsResult {
             meta: Some(self.log_meta()),
-            ttl_ms: Some(0),
+            // Index exposes two static tools, not the underlying dynamic catalog.
+            ttl_ms: Some(match self.state.profile {
+                Profile::Index => 60_000,
+                Profile::Compat => 0,
+            }),
             cache_scope: Some(CacheScope::Private),
             ..Default::default()
         };
@@ -304,9 +279,16 @@ impl ServerHandler for Handler {
         _: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let input = Value::Object(request.arguments.unwrap_or_default());
-        let mut result = match self.dispatch(&request.name, input).await {
-            Ok(value) => CallToolResult::structured(value),
-            Err(error) => CallToolResult::structured_error(json!(error)),
+        let full_text = index::wants_full_text(&request.name, &input);
+        let mut result = match (
+            self.state.profile,
+            self.dispatch(&request.name, input).await,
+        ) {
+            (Profile::Index, Ok(value)) if full_text => CallToolResult::structured(value),
+            (Profile::Index, Ok(value)) => index::response(&request.name, value),
+            (Profile::Index, Err(error)) => index::error_response(&request.name, json!(error)),
+            (Profile::Compat, Ok(value)) => CallToolResult::structured(value),
+            (Profile::Compat, Err(error)) => CallToolResult::structured_error(json!(error)),
         };
         result.meta = Some(self.log_meta());
         Ok(result.into())

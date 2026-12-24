@@ -28,7 +28,7 @@ function SheetOverlay({
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
       className={cn(
-        'fixed inset-0 z-50 bg-[var(--overlay)] backdrop-blur-[3px] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0',
+        'fixed inset-0 z-50 bg-[var(--overlay)] backdrop-blur-[3px]',
         className,
       )}
       {...props}
@@ -70,7 +70,7 @@ function SheetContentBody({
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(
-          '@container fixed z-50 flex flex-col gap-4 bg-background shadow-lg transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500',
+          '@container fixed z-50 flex flex-col gap-4 bg-background shadow-lg',
           '@max-[768px]:[:where(&_button)]:min-h-[44px]',
           '@max-[768px]:[:where(&_[data-slot=sheet-close])]:min-w-[44px] @max-[768px]:[:where(&_[data-slot=sheet-close])]:min-h-[44px] @max-[768px]:[:where(&_[data-slot=sheet-close])]:inline-flex @max-[768px]:[:where(&_[data-slot=sheet-close])]:items-center @max-[768px]:[:where(&_[data-slot=sheet-close])]:justify-center',
           '@max-[768px]:[:where(&_[data-slot=sheet-header])]:[--sheet-header-padding-right:36px]',

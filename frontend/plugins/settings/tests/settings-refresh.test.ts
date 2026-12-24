@@ -319,7 +319,7 @@ test('设置返工：窄幅分类竖向选择保草稿，隐藏及转宽幅撤�
     await select('服务器');
     assert.equal(field(root, '要连接的服务器').value, 'http://kept-draft.local:7031');
     const list = await open();
-    assert.equal(list.querySelectorAll('[role="option"]').length, 6);
+    assert.equal(list.querySelectorAll('[role="option"]').length, 7);
     await act(async () => { mock.visible(false); });
     assert.equal(document.querySelector('[role="listbox"]'), null);
     other.focus();
@@ -368,11 +368,11 @@ test('设置分类入口：宽窄共用实际宽度判断，后加载hidden工�
       assert.equal(compactEntry.hidden, size >= 760);
       assert.notEqual(navigation.hidden, compactEntry.hidden, '设置可见时始终保留一种分类入口');
       assert.equal(navigation.classList.contains('hidden'), false, '宽幅入口不再依赖hidden与容器显示类互相覆盖');
-      assert.equal(navigation.querySelectorAll('button').length, 6);
+      assert.equal(navigation.querySelectorAll('button').length, 7);
       if (size >= 760) {
         assert.equal(getComputedStyle(navigation).display, 'flex');
         if (size === 1280) {
-          for (const label of ['插件市场', 'MCP 接入', '工具配置', '外观主题', '插件扩展', '服务器']) {
+          for (const label of ['插件市场', '配置同步', 'MCP 接入', '工具配置', '外观主题', '插件扩展', '服务器']) {
             await choose(root, label);
             const selected: HTMLButtonElement | null = navigation.querySelector<HTMLButtonElement>('[aria-current="page"]'); assert.ok(selected);
             assert.equal(selected.textContent, label);

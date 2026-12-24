@@ -67,9 +67,21 @@ export default function createPlugin({ id, version, apiVersion }: Identity): Web
 
 ## Agent发现与调用的最小流程
 
-先通过部署者提供的公开 `/api/v2/debugger/capabilities` 核对当前调试能力，并以 MCP `tools/list` 核对工具名称、输入 Schema 和分页后的完整目录。工具存在不代表所选目标支持它；指南或 SDK 包更新也不代表当前运行宿主已升级。
+先通过部署者提供的公开 `/api/v2/debugger/capabilities` 核对当前调试能力，并核对工具名称和输入 Schema。工具存在不代表所选目标支持它；指南或 SDK 包更新也不代表当前运行宿主已升级。
 
-以下 JSON 是逐条调用 MCP `tools/call` 时使用的 `params`，不是一次批量执行。占位符必须替换为前一步真实返回值，不猜会话 ID、浏览器实例或代次；目录中的 `generation` 按字符串原样使用。先发现目标：
+默认 Index 模式（/mcp）：tools/list 仅列 deviceforge.search 和 deviceforge.execute。用 search 查工具，已知 ID 直接调用 deviceforge.execute。需要完整回执时在外层设置 result.detail=full，例如：
+
+```json
+{"id":"deviceforge.debug_targets","arguments":{"scope":"browser","detail":"full"},"result":{"detail":"full"}}
+```
+
+```json
+{"id":"deviceforge.debug_inspect","arguments":{"session_id":"<实际会话ID>","parameters":{}},"result":{"detail":"full"}}
+```
+
+以上两个示例分别调用，先选目标并用 deviceforge.debug_session 打开会话再 inspect。内层 detail 控制目标目录明细，不替代外层结果预算。读取 structuredContent，有 next 时按原值续读。仅 /mcp?mode=full 直接调用原工具名。
+
+以下 JSON 为 Full 模式示例；Index 模式把 name 改为 id，保留 arguments，按需添加 result 后交给 deviceforge.execute。下列内容是逐条调用 MCP `tools/call` 时使用的 `params`，不是一次批量执行。占位符必须替换为前一步真实返回值，不猜会话 ID、浏览器实例或代次；目录中的 `generation` 按字符串原样使用。先发现目标：
 
 ```json
 {"name":"deviceforge.debug_targets","arguments":{}}
@@ -265,6 +277,12 @@ export default function createPlugin({ id, version, apiVersion }: Identity): Web
 
 先通过真实 `context.extensions.surfaces.catalog()` 和 `features` 判断版本，不用 SDK 版本或指南版本代替运行时能力。目录/列表应回答支持的类型、数据与上下文 Schema、能力/权限要求、可用状态和原因；调用贡献要核对 `input.context`、`input.data` 和取消信号，更新或撤销后旧回调不得再被提交。只有带相同 `key` 的贡献互相替代；让高优先级项因条件/代次不可用再恢复，观察旧候选出现、重复项撤下，而不同键的同名工具不相合并。缺少某项功能时提交只能得到明确拒绝，不能静默丢掉条件或窗口声明。
 
-浮窗验收要同时看几何和行为：打开、移动、缩放、收起和关闭不得改变手机/受保护区域矩形；真实指针拖动标题栏、四边四角连续缩放后，在松手时只写一条该工具记录。模拟或触发指针取消、失焦后仍捕获或仍写盘都算失败；拖动、输入法组合与未聚焦到真实输入目标的按键不得造成设备输入计数增加。宿主窗口必须是非模态（无遮罩、无全屏焦点陷阱），关闭/收起/恢复默认及键盘入口可达，关闭后释放视图并返焦点。刷新和重启同源宿主恢复选定尺寸；视口缩小/横竖屏只临时限幅，连最小尺寸不可用时收至工具组并出现如何展开的提示，空间恢复回到原偏好。恢复默认只清本工具布局，命令、筛选、配置和其他插件记录保持；未知、损坏或写入失败不阻塞业务。
+浮窗验收要同时看几何和行为：避让与自由两种模式下，打开、切换模式、移动、缩放、收起和关闭均不得改变手机/受保护区域矩形；真实指针拖动标题栏、四边四角连续缩放后，在松手时只写一条该工具记录。模拟或触发指针取消、失焦后仍捕获或仍写盘都算失败；拖动、输入法组合与未聚焦到真实输入目标的按键不得造成设备输入计数增加。宿主窗口必须是非模态（无遮罩、无全屏焦点陷阱），关闭/收起/布局模式切换/恢复默认及键盘入口可达，关闭后释放视图并返焦点。刷新和重启同源宿主恢复选定模式与尺寸；避让模式下视口缩小/横竖屏先临时限幅，连最小尺寸不可用时收至工具组并出现如何展开及“自由布局打开”提示，空间恢复回到原偏好；自由模式下留白不足仍可打开、移动、缩放并停靠在受保护区域上方，且任意拖动或视口收缩后标题栏始终可找回。恢复默认只清本工具布局并回到避让模式，命令、筛选、配置和其他插件记录保持；未知、损坏或写入失败不阻塞业务。
 
 递归示例按逆序安装和热拔插验收：A 定义扩展面，B 向 A 贡献视图并在其中定义 B 的扩展面，C 向 B 贡献。缺少所有者时其他贡献保持等待；停用/更新 A 或 B 后旧代视图和异步挂载关闭，新代出现后自动重新解析，不能复活旧回调；A 自身页面不依赖 B 存活。只用公开 SDK 构建的界面、设备提供者和自动化示例也应在隔离用户根安装成功后再验证调用、取消、终态与卸载；模拟设备不计入真机验收，静态截图不计入实时取帧能力。
+
+## 应用交互验证
+
+在 deviceforge.debug_inspect 的 capabilities.application 检查四项能力版本、shortcut_status 和 last_reveal。切页验证 Mod+K、输入框及输入法让行；打开模态后确认投屏无转发。验证多入口、缺设备、禁用、等待中卸载、旧代失效，确认定位不执行目标命令。
+
+检查 capabilities.application.last_reveal：核对 ok、code、locationId，用 targetType 和 path 确认目标，用 mounted 确认是否挂载。highlightState 为 pending（等待）、playing（播放中）、finished（完成）、cancelled（已取消）、lost（目标丢失）或 disabled（未启用）。定位成功不等于动画已完成；等待或播放中可再次 inspect，不能仅凭 code=revealed 判定高亮完成。分别验证折叠区展开、跨子作用域挂载、取消、移除节点及关闭高亮，确认不触发业务操作。

@@ -30,7 +30,8 @@ test('文件插件激活定义两个独立扩展面，旧宿主仍可注册文�
     [actions, '1', [{ kind: 'action', dataSchema: true }]], [preview, '1', [{ kind: 'view', dataSchema: true }]],
   ]);
   for (const definition of definitions) {
-    assert.deepEqual(definition.features, features);
+    assert.deepEqual(definition.features, definition.id === actions ? features
+      : [...features, 'surface.presentation.floating@1', 'surface.presentation.content-fit@1']);
     assert.deepEqual(definition.contextSchema, {
       type: 'object', additionalProperties: false, required: ['artifactId', 'filename', 'mediaType'],
       properties: { artifactId: { type: 'string' }, filename: { type: 'string' }, mediaType: { type: 'string' } },

@@ -215,3 +215,7 @@ schema.required:["configUrl"]与defaults:{}可以作为待填写草稿安装；�
 
 
 新版统一依赖使用 dependencies.json（独立组件）或 v2 清单的 dependencies，先自动发现本机与用户根共享工具，一次安装只下载缺失必需项；启动与重新检测不下载。v1 保留兼容。完整字段、来源约束与管理接口通过本指南工具查询 `dependencies` 主题。
+
+## 市场共享配置
+
+在每个消费组件的 `components[].plugin.config_subscriptions` 声明订阅数组，例如 `[{"id":"demo_package_mapping","version":"^1.0.0","auto_update":true}]`。完整字段、默认值与合并规则见 sdk 主题的市场共享配置开发指南。

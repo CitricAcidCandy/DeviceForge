@@ -1,4 +1,5 @@
 import type { HostContext, WebPlugin, WorkspaceLayoutNode, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
+import { autoSync } from './controls.ts';
 
 export interface SettingsPluginIdentity { readonly id: string; readonly version: string; readonly apiVersion?: 2 }
 function includes(node: WorkspaceLayoutNode | null, id: string): boolean {
@@ -33,6 +34,8 @@ export function createSettingsPlugin(identity: SettingsPluginIdentity): WebPlugi
           operations: ['list', 'get', 'set', 'delete', 'import', 'remote.load', 'remote.save'].map((action) => `plugin.settings.${action}`),
         }],
       });
+      const control = context.navigation?.registerControl?.({ ...autoSync, pageId: `${identity.id}.page` });
+      if (control) context.onDispose(control.dispose);
       context.extensions?.points?.define({
         id: sectionsId, version: '1', title: '设置扩展', modes: ['append'],
         inputSchema: {

@@ -7,6 +7,7 @@ import { action, assertion, expectation, query } from './ui-parameters.ts';
 import { verifyAction } from './verification.ts';
 import { fail, integer, json, keys, object, text } from './validation.ts';
 import { publicOverview } from './overview.ts';
+import { currentView } from './current-view.ts';
 import { navigate } from './navigation.ts';
 import { hostPick } from './host-pick.ts';
 import { isManagedPortalRoot, resolveOwnedPortalRoot } from '../portal-ownership.ts';
@@ -24,6 +25,11 @@ export function createLocalUi(options: LocalDebuggerOptions, entries: () => Iter
   const ids = new WeakMap<Element, string>();
   let sequence = 0;
   let picking = false;
+  function idFor(element: Element) {
+    let id = ids.get(element);
+    if (!id) { id = `root-${++sequence}`; ids.set(element, id); }
+    return id;
+  }
   function roots(target: ResolvedTarget) {
     const found = options.document.querySelectorAll(
       `[data-deviceforge-plugin="${target.plugin_id}"][data-deviceforge-generation="${target.generation}"]`,
@@ -43,9 +49,7 @@ export function createLocalUi(options: LocalDebuggerOptions, entries: () => Iter
       const extension = element.getAttribute('data-deviceforge-extension');
       if (panel === null && extension === null) continue;
       if (result.length === 64) return fail('limit_exceeded', '选定插件挂载根超过64项，不能任意截取');
-      let id = ids.get(element);
-      if (!id) { id = `root-${++sequence}`; ids.set(element, id); }
-      result.push({ id, element, kind: !managedPortal && panel !== null ? 'panel' : 'surface',
+      result.push({ id: idFor(element), element, kind: !managedPortal && panel !== null ? 'panel' : 'surface',
         contribution: managedPortal ? extension ?? '' : panel ?? extension ?? '' });
     }
     return result;
@@ -139,6 +143,12 @@ export function createLocalUi(options: LocalDebuggerOptions, entries: () => Iter
   }
   async function execute(tool: string, target: ResolvedTarget, entry: AttachedDebug | undefined, input: Record<string, unknown>, signal: AbortSignal) {
     if (tool === 'ui_tree' && input.view === 'overview') return json(publicOverview(options, target, slots(target), mountCatalog(target), input));
+    if (tool === 'ui_tree' && input.view === 'current') {
+      keys(input, ['view', 'root_id']);
+      if (!entry) return fail('capability_unavailable', '当前代次没有 UI 观测权限');
+      const rootId = input.root_id === undefined ? undefined : text(input.root_id, '挂载根标识');
+      return json(currentView(options, target, prune(target, entry), idFor, rootId));
+    }
     const allowed = tool === 'ui_query' ? ['root_id', 'query'] : tool === 'ui_assert' ? ['root_id', 'assertion']
       : tool === 'ui_diff' ? ['root_id', 'before_id', 'after_id'] : tool === 'ui_action' ? ['root_id', 'action', 'expect'] : ['root_id', 'snapshot_id', 'offset', 'limit'];
     keys(input, allowed);

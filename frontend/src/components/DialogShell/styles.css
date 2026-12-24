@@ -17,9 +17,9 @@
 [data-slot='dialog-content'].ui-dialog-shell[data-size='xl'] { width: min(100% - 32px, 1000px); max-width: min(100% - 32px, 1000px); }
 .ui-dialog-shell-header { flex-shrink: 0; gap: 9px; padding: 24px 52px 20px 26px; border-bottom: 1px solid var(--border); text-align: left; }
 .ui-dialog-shell-header [data-slot='dialog-title'] { line-height: 1.5; }
-.ui-dialog-shell-header [data-slot='dialog-description'] { line-height: 1.6; }
+.ui-dialog-shell-header [data-slot='dialog-description'] { max-width: 64ch; line-height: 1.6; overflow-wrap: anywhere; text-wrap: pretty; }
 .ui-dialog-shell-body { min-height: 0; min-width: 0; padding: 24px 26px; overflow: auto; overscroll-behavior: contain; }
-.ui-dialog-shell-footer { flex-shrink: 0; padding: 16px 26px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--muted) 50%, var(--surface-elevated, var(--popover))); }
+.ui-dialog-shell-footer { flex-shrink: 0; flex-flow: row wrap; justify-content: flex-end; max-height: 38dvh; overflow: auto; padding: 16px 26px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--muted) 50%, var(--surface-elevated, var(--popover))); }
 @media (max-width: 540px) {
   .ui-dialog-shell-header { padding: 20px 48px 18px 20px; }
   .ui-dialog-shell-body { padding: 20px; }

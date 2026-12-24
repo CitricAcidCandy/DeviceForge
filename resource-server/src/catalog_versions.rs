@@ -2,7 +2,7 @@ use std::{cmp::Ordering, collections::HashMap};
 
 use semver::Version;
 
-use crate::MarketEntry;
+use crate::{MarketEntry, shared_configs::is_shared};
 
 /// 正式语义版本优先于预发布，预发布优先于旧格式；平局按原字符串确定顺序。
 pub(crate) fn compare_catalog_versions(left: &str, right: &str) -> Ordering {
@@ -28,7 +28,20 @@ pub(crate) fn select_latest_versions(entries: Vec<MarketEntry>) -> Vec<MarketEnt
     let mut selected = Vec::<MarketEntry>::new();
     for entry in entries {
         if let Some(&position) = positions.get(&entry.id) {
-            if compare_catalog_versions(&entry.version, &selected[position].version).is_gt() {
+            let current = &selected[position];
+            // Shared configs use the same SemVer head for reads and optimistic writes.
+            // Other catalog resources still prefer stable releases over prereleases.
+            let newer = if is_shared(&entry)
+                && is_shared(current)
+                && let (Ok(left), Ok(right)) = (
+                    Version::parse(&entry.version),
+                    Version::parse(&current.version),
+                ) {
+                left.cmp_precedence(&right)
+            } else {
+                compare_catalog_versions(&entry.version, &current.version)
+            };
+            if newer.is_gt() {
                 selected[position] = entry;
             }
         } else {

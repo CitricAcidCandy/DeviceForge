@@ -3,6 +3,7 @@ import type { PackageInfo } from '../api/index.ts';
 import type { InstallationBrowserStatus } from '../browser-state.ts';
 import { installationRequiresRecovery, isLegacyCleanupWarning, isReleaseEntry, type InstallationClientState, type PluginInstallation } from '../installations.ts';
 import { categoryLabels, kindLabels, newerVersion, pluginKind } from '../presentation.ts';
+import { readClassification } from '../classification.ts';
 
 export interface StudioRowState {
   readonly enabled: boolean | undefined;
@@ -72,6 +73,8 @@ export function componentLabel(entry: MarketplaceEntry) {
 }
 
 export function catalogueCategories(entry: MarketplaceEntry) {
+  const custom = entry.kind === 'plugin' && readClassification(entry.details).categories;
+  if (custom && custom.length) return [...custom];
   return entry.categories.length ? entry.categories.map(value => categoryLabels[value] ?? value) : ['未分类'];
 }
 
@@ -85,7 +88,8 @@ export function matchesInstalled({ entry, installed }: InstalledCatalogueEntry, 
   const component = componentLabel(entry);
   if (category && !categories.includes(category) && category !== component) return false;
   if (!search.trim()) return true;
-  const fields = [entry.name, entry.id, entry.summary, entry.description, entry.author, entry.sourceName, installed.version, entry.version,
+  const { projects, scopes } = readClassification(entry.details);
+  const fields = [...projects, ...scopes, entry.name, entry.id, entry.summary, entry.description, entry.author, entry.sourceName, installed.version, entry.version,
     component, ...categories, ...entry.categories, ...entry.keywords].map(value => value?.toLocaleLowerCase() ?? '');
   const query = search.trim().toLocaleLowerCase();
   // 名称中的数字属于名称，避免“资源 48”误命中另一个插件的 ID 或描述。

@@ -126,7 +126,7 @@ test('真实设备页父级在空态保留全插件恢复入口（无服务、�
       const context = page();
       try {
         await context.render();
-        assert.match(target.textContent ?? '', /还没有可用的设备提供者/);
+        assert.match(target.textContent ?? '', /暂无可用的设备插件/);
         assert.ok(target.querySelector('section[aria-label="投屏恢复"]'));
         await settled(() => !button('重试').disabled, '空态没有读取真实恢复视图');
         assert.deepEqual(context.requests.map((item) => item.path), ['/api/v2/plugins/mirroring/recovery']);
@@ -138,7 +138,7 @@ test('真实设备页父级在空态保留全插件恢复入口（无服务、�
         assert.deepEqual(context.requests.filter((item) => item.path !== '/api/v2/plugins/mirroring/recovery').map((item) => item.path), [
           '/api/v2/device-providers', '/api/v2/devices',
         ]);
-        assert.match(target.textContent ?? '', /还没有可用的设备提供者/);
+        assert.match(target.textContent ?? '', /暂无可用的设备插件/);
         assert.equal(context.services.runtime.devices.snapshot().selection, null);
       } finally { await context.close(); }
     });
@@ -169,7 +169,7 @@ test('真实设备页父级在空态保留全插件恢复入口（无服务、�
         assert.equal(target.querySelectorAll('section[aria-label="投屏恢复"]').length, 1);
         await act(async () => { context.services.runtime.devices.select(null); });
         await settled(() => !button('重试').disabled, '主动取消选择后缺少全插件入口');
-        assert.match(target.textContent ?? '', /目录里已有 1 台设备，选一台开始投屏/);
+        assert.match(target.textContent ?? '', /已找到 1 台设备，选一台开始投屏/);
         assert.equal(context.services.runtime.devices.snapshot().selection, null);
         await act(async () => { button('重试').click(); });
         await settled(() => target.textContent?.includes('连接排查') ?? false, '全插件恢复没有完成');

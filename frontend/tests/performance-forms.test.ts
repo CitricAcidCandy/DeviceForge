@@ -106,7 +106,7 @@ async function fixture(id: string, submit?: HostContext['submit'], invoke?: Devi
   const context: HostContext = {
     apiVersion: 2, signal: owner.signal, submit: submit ?? unavailable, getJob: unavailable, cancelJob: unavailable,
     listOperations: async () => ({ data: [
-      ...(submit ? ['start', 'pause', 'resume', 'stop', 'samples', 'inspect', 'capabilities'] : ['start'])
+      ...(submit ? ['start', 'pause', 'resume', 'stop', 'samples', 'inspect', 'capabilities', 'list'] : ['start'])
         .map((action) => ({ id: `performance.${action}`, title: action, input_schema: {} })),
       ...capabilities.map(({ operation, id }) => ({ id: operation, title: id, input_schema: { properties: {
         input: id === 'packages' ? { type: 'object', properties: { launcher: { type: 'boolean' } }, required: [] }
@@ -177,7 +177,8 @@ test('iOS 手动采集按流来源展示动态指标、缺测和明细，切换�
   const calls: unknown[] = [];
   const instance = await fixture(device.local_id, async (operation, input) => {
     calls.push([operation, input]);
-    const result = operation === 'performance.samples' ? { session, readings, next_after: 3 } : session;
+    const result = operation === 'performance.list' ? { sessions: [] }
+      : operation === 'performance.samples' ? { session, readings, next_after: 3 } : session;
     return { data: { id: 'job', operation, status: 'succeeded', result, error: null }, logId: null };
   }, undefined, device.provider_id);
   const { root, services } = instance;
@@ -206,10 +207,117 @@ test('iOS 手动采集按流来源展示动态指标、缺测和明细，切换�
     await act(async () => button(root, '会话与明细').click());
     const details = ownedDialog(root).textContent ?? '';
     assert.match(details, /PID 42/);
+    assert.equal(ownedDialog(root).querySelector('ol'), null);
+    await act(async () => button(ownedDialog(root), '采样点明细 · 3').click());
+    assert.equal(ownedDialog(root).querySelectorAll('ol > li').length, 3);
     assert.match(details, /ios-device/);
     assert.doesNotMatch(details, /CPU 总占比|净电池功率|设备观测/);
     assert.equal(instance.calls(), 0);
   } finally { await instance.dispose(); }
+});
+
+test('两个历史入口自动读取，等待、失败、重试和切换会话均在当前抽屉反馈', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const readings = Array.from({ length: 26 }, (_, index) => ({
+    sequence: index + 1, captured_at: 1000 + index * 1000, pid: 42, logical_cpus: 8,
+    cpu_share_percent: 10, cpu_core_percent: 80, pss_kib: 1024, rss_kib: 2048,
+  }));
+  const session = { id, state: 'completed', samples: readings.length, revision: 1, started_at: 1000, updated_at: 26000,
+    request: { target: { device_id: 'phone', package: 'org.test.app' }, interval_ms: 1000, duration_secs: 60 } };
+  const requests: string[] = [];
+  let retry = false;
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const instance = await fixture('phone', async (operation) => {
+    requests.push(operation);
+    if (operation === 'performance.list' && !retry) {
+      await gate;
+      throw new Error('历史读取失败');
+    }
+    const result = operation === 'performance.list' ? { sessions: [session], next_after_id: id }
+      : operation === 'performance.samples' ? { session, readings, next_after: readings.length } : session;
+    return { data: { id: 'job', operation, status: 'succeeded', result, error: null }, logId: null };
+  });
+  const { root } = instance;
+  try {
+    assert.equal(requests.length, 0);
+    await act(async () => button(root, '会话与明细').click());
+    const sheet = ownedDialog(root);
+    assert.match(sheet.textContent ?? '', /正在读取历史会话/);
+    assert.doesNotMatch(sheet.textContent ?? '', /还没有历史会话/);
+    assert.equal(button(sheet, '刷新历史').disabled, true);
+    await act(async () => release());
+    assert.match(sheet.textContent ?? '', /读取历史会话失败/);
+    assert.doesNotMatch(sheet.textContent ?? '', /还没有历史会话/);
+    retry = true;
+    await act(async () => button(sheet, '重试').click());
+    const row = sheet.querySelector<HTMLButtonElement>('li button');
+    assert.ok(row);
+    assert.equal(row.dataset.feedback, 'press');
+    assert.doesNotMatch(sheet.textContent ?? '', /加载更多/);
+    await pressEscape();
+    await act(async () => button(root, '查看已有会话').click());
+    assert.deepEqual(requests, Array(3).fill('performance.list'));
+    const item = ownedDialog(root).querySelector<HTMLButtonElement>('li button');
+    assert.ok(item);
+    await act(async () => item.click());
+    assert.equal(instance.services.performance.snapshot().selection, id);
+    assert.equal(item.isConnected, false);
+    await act(async () => button(root, '会话与明细').click());
+    const detail = ownedDialog(root);
+    assert.equal(detail.querySelector('table'), null);
+    await act(async () => button(detail, '采样点明细 · 26').click());
+    assert.equal(detail.querySelectorAll('tbody tr').length, 25);
+    await act(async () => button(detail, '下一页').click());
+    assert.equal(detail.querySelectorAll('tbody tr').length, 1);
+    assert.match(detail.querySelector('tbody')?.textContent ?? '', /^26/);
+    await act(async () => button(detail, '收起明细 · 26').click());
+    assert.equal(detail.querySelector('table'), null);
+    assert.ok(!requests.includes('performance.start'));
+  } finally { release(); await instance.dispose(); }
+});
+
+test('创建会话等待期间标明操作并阻止重复提交', async () => {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const calls: string[] = [];
+  const instance = await fixture('phone', async (operation) => {
+    calls.push(operation);
+    await gate;
+    throw new Error('未连接测试设备');
+  });
+  try {
+    await act(async () => button(instance.root, '开始采集').click());
+    const dialog = ownedDialog(instance.root);
+    await edit(input(dialog, '应用包名'), 'org.test.app');
+    await act(async () => control(dialog, '先启动应用').label.click());
+    await act(async () => button(dialog, '开始采集').click());
+    assert.match(dialog.textContent ?? '', /正在创建会话/);
+    const submit = button(dialog, '启动中…');
+    assert.equal(submit.disabled, true);
+    await act(async () => submit.click());
+    await act(async () => button(dialog, '停止等待').click());
+    assert.deepEqual(calls, ['performance.start']);
+    assert.equal(input(dialog, '应用包名').value, 'org.test.app');
+  } finally { release(); await instance.dispose(); }
+});
+
+test('截图预览保持打开时的画面，后续样本缺图时不清空原图', async () => {
+  const { LiveFramePreview } = await import('../plugins/performance/src/components/LiveFramePreview/index.tsx');
+  const { createRoot } = await import('react-dom/client');
+  const container = document.createElement('main');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(LiveFramePreview, { url: 'blob:one', note: '截图 1' })));
+    await act(async () => button(container, '查看当前画面').click());
+    const image = document.querySelector('[role="dialog"] img');
+    assert.equal(image?.getAttribute('src'), 'blob:one');
+    await act(async () => root.render(createElement(LiveFramePreview, { url: null, note: null })));
+    assert.equal(document.querySelector('[role="dialog"] img')?.getAttribute('src'), 'blob:one');
+    await pressEscape();
+    assert.equal(button(container, '查看当前画面').disabled, true);
+  } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
 test('性能刻度台按真实时间同步选点，追加不解锁，暂停跳到末尾不恢复采集', async () => {
@@ -350,6 +458,30 @@ test('性能刻度台完整绘制 72000 点双内存轨，画面轨末端只内�
   }
 });
 
+test('应用网格分批显示，搜索可直接命中首批以外的包名', async () => {
+  const names = Array.from({ length: 65 }, (_, index) => 'org.test.app' + String(index).padStart(2, '0'));
+  const instance = await fixture('phone', undefined, async () => ({
+    data: { id: 'apps', operation: 'test.packages', status: 'succeeded', error: null,
+      result: { result: { output: names.map((name) => 'package:' + name).join('\n') }, artifacts: [] } },
+    logId: null,
+  }));
+  try {
+    await act(async () => button(instance.root, '开始采集').click());
+    const dialog = ownedDialog(instance.root);
+    const count = () => dialog.querySelectorAll('[data-feedback="card"]').length;
+    assert.equal(count(), 60);
+    const search = dialog.querySelector<HTMLInputElement>('input[type=search]');
+    assert.ok(search);
+    await edit(search, 'app64');
+    assert.equal(count(), 1);
+    await act(async () => button(dialog, 'org.test.app64').click());
+    assert.equal(input(dialog, '应用包名').value, 'org.test.app64');
+    await edit(search, '');
+    await act(async () => button(dialog, '显示更多应用（剩余 5）').click());
+    assert.equal(count(), 65);
+  } finally { await instance.dispose(); }
+});
+
 test('性能归档多实例标签只切换所属采样画面，时长和归档输入草稿互不覆盖', async () => {
   const first = await fixture('first'), second = await fixture('second');
   try {
@@ -359,7 +491,10 @@ test('性能归档多实例标签只切换所属采样画面，时长和归档�
     assert.equal(firstSwitch.element.getAttribute('aria-checked'), 'true');
     assert.equal(secondSwitch.element.getAttribute('aria-checked'), 'false');
     const duration = input(second.root, '时长（秒）'), interval = input(second.root, '间隔（毫秒）');
-    await edit(duration, '9'); await edit(interval, '2000');
+    await edit(duration, '1'); await edit(interval, '2000');
+    assert.match(second.root.textContent ?? '', /不能超过录制时长/);
+    await edit(duration, '9');
+    assert.doesNotMatch(second.root.textContent ?? '', /不能超过录制时长/);
     assert.equal(input(first.root, '时长（秒）').value, '5');
     assert.equal(input(first.root, '间隔（毫秒）').value, '1000');
     await act(async () => { button(second.root, '归档与导出').click(); });
@@ -510,8 +645,12 @@ test('采集目标按设备缓存应用，支持名称和包名搜索，切换�
     const dialog = ownedDialog(instance.root);
     const search = dialog.querySelector<HTMLInputElement>('input[type=search]');
     assert.ok(search);
+    await edit(input(dialog, '间隔（毫秒）'), '49');
+    assert.match(dialog.textContent ?? '', /50–60000/);
+    await edit(input(dialog, '间隔（毫秒）'), '1000');
     await edit(search, '地图');
     assert.doesNotMatch(dialog.textContent ?? '', /邮箱/);
+    assert.equal(button(dialog, '地图com.example.maps').dataset.feedback, 'card');
     assert.equal(dialog.querySelector('img')?.src, 'data:image/webp;base64,YWJj');
     await edit(search, 'EXAMPLE');
     await act(async () => button(dialog, '地图com.example.maps').click());

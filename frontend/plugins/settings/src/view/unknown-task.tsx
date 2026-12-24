@@ -15,7 +15,7 @@ export function UnknownSettingsTask({ error, services, onSettled }: {
   if (!(error instanceof SettingsWaitFailure)) return null;
   const ticket = { id: error.job.id, operation: error.job.operation, submitLogId: error.submitLogId };
   return <section className="space-y-2 border-t border-[var(--settings-line)] pt-4 text-[13px] text-[var(--settings-muted)]" aria-label="原配置任务查询">
-    <p>当前只结束了等待，后台结果未确认。可查询原任务，不会自动重提配置写入。</p>
+    <p>已停止等待，后台结果待确认。不会自动重新提交配置。</p>
     <p className="break-all font-mono">{ticket.id}</p>
     <div className="flex flex-wrap items-center gap-3">
       <Button type="button" variant="outline" className={settingsButtonClass} disabled={query.pending} onClick={() => {

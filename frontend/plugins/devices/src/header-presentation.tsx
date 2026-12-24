@@ -50,7 +50,7 @@ export function DeviceHeaderRow({ row, checked, preview, clear }: {
     onPointerEnter={(event) => preview(row, event.currentTarget)} onPointerLeave={clear}
     onFocus={(event) => preview(row, event.currentTarget)} onBlur={clear}>
     <span className="flex h-16 items-center gap-3 px-3">
-      <span className={`grid size-10 shrink-0 place-items-center rounded-[10px] ${checked ? 'bg-studio-black text-studio-lime' : 'bg-card text-ink'}`}>
+      <span className={`grid size-10 shrink-0 place-items-center rounded-[10px] ${checked ? 'bg-studio-black text-studio-selected' : 'bg-card text-ink'}`}>
         <HeaderIcon name="phone" className="size-5" />
       </span>
       <span className="min-w-0 flex-1">

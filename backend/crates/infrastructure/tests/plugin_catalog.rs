@@ -1,4 +1,4 @@
-use apk_domain::{Error, Executor, plugins::PluginCatalog};
+use apk_domain::{Error, Executor, plugin_packages::PLUGIN_MANIFEST_LIMIT, plugins::PluginCatalog};
 use apk_infrastructure::{artifacts::FileArtifacts, plugin_catalog::FilePluginCatalog};
 use serde_json::json;
 use std::{path::Path, sync::Arc};
@@ -61,8 +61,18 @@ async fn unsafe_ids_missing_mismatched_and_oversized_manifests_are_rejected() {
         Err(Error::Invalid(_))
     ));
     deploy(root.path(), "large", "large");
-    std::fs::write(root.path().join("large/manifest.json"), vec![b' '; 65537]).unwrap();
-    assert!(matches!(catalog.load("large").await, Err(Error::TooLarge)));
+    let path = root.path().join("large/manifest.json");
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes.resize(PLUGIN_MANIFEST_LIMIT, b' ');
+    std::fs::write(&path, &bytes).unwrap();
+    assert!(catalog.load("large").await.is_ok());
+    bytes.push(b' ');
+    std::fs::write(&path, &bytes).unwrap();
+    assert!(matches!(
+        catalog.load("large").await,
+        Err(Error::LimitExceeded { actual, limit, .. })
+            if actual == bytes.len() as u64 && limit == PLUGIN_MANIFEST_LIMIT as u64
+    ));
     deploy(root.path(), "broken", "broken");
     std::fs::write(root.path().join("broken/manifest.json"), "{").unwrap();
     assert!(matches!(

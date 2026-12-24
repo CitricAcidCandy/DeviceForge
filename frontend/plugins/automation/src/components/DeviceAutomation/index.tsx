@@ -118,13 +118,13 @@ export function DeviceAutomation({ services, snapshot, ready, visible }: { servi
             entry.operation.startsWith('plugin.android-device.'),
           )
         )
-          throw new Error('此设备自动化只支持声明 Android 设备操作的提供者');
+          throw new Error('请切换到支持自动化的 Android 设备');
         await services.automation.refreshOperations(active);
         return { reference, outcome: await operation(reference.localId, active) };
       });
       if (!signal.aborted) setOutput({ ...result, operation: name });
       return result.outcome;
-    });
+    }, { key: name, pending: name === 'sequence.run' ? '正在运行流程…' : '正在重复点击…' });
   function addStep() {
     try {
       const integer = (value: string, minimum: number, maximum: number) => {
@@ -261,7 +261,7 @@ export function DeviceAutomation({ services, snapshot, ready, visible }: { servi
   );
   return (
     <section className="min-w-0 grow shrink-0 basis-auto pb-5 text-studio-action-ink [&_input]:h-11 [&_input]:rounded-lg [&_input]:border-transparent [&_input]:bg-studio-action-soft [&_input]:px-3.5 [&_input]:font-mono [&_input]:text-base [&_input]:shadow-none [&_label]:text-[13px] [&_label]:leading-5">
-      <div className="min-w-0 pb-10 pt-7 @min-[650px]/automation:min-h-[530px]">
+      <div className="min-w-0 pb-8 pt-7">
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-7">
               <h2 className="text-[30px] font-bold leading-[42px] @max-[480px]/automation:text-2xl">设备流程</h2>
@@ -277,9 +277,8 @@ export function DeviceAutomation({ services, snapshot, ready, visible }: { servi
                   )
                 }
               >
-                运行流程
+                {action.isPending('sequence.run') ? '正在运行…' : '运行流程'}
               </Button>
-              {action.pending && <Button size="sm" variant="outline" onClick={action.cancel}>取消等待</Button>}
             </div>
           </header>
             {steps.length > 0 && (
@@ -338,34 +337,31 @@ export function DeviceAutomation({ services, snapshot, ready, visible }: { servi
       </div>
       <details className="group border-t border-studio-tag">
         <summary className="flex min-h-[67px] cursor-pointer list-none flex-wrap items-center gap-x-6 gap-y-2 py-3 font-bold focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-          <span className="flex items-center gap-2">重复点击<ChevronDown className="size-3 group-open:rotate-180" aria-hidden="true" /></span>
-          <span>独立运行</span>
-          <span className="ml-auto font-normal text-muted-foreground @min-[650px]/automation:pr-8" role="status">
-            {action.pending ? '正在执行' : output ? '已有执行回执' : '尚无本次执行回执'}
-          </span>
+          <span className="flex items-center gap-2">重复点击<ChevronDown className="size-3 motion-safe:transition-transform group-open:rotate-180" aria-hidden="true" /></span>
+          <span className="text-sm font-normal text-muted-foreground">单独执行</span>
         </summary>
-            <div className="grid grid-cols-2 items-end gap-4 pb-4 @min-[760px]/automation:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
+            <div data-feedback="popup" className="grid grid-cols-2 items-end gap-4 pb-4 @min-[760px]/automation:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
               <Field label="重复点击 X" value={repeatX} onChange={setRepeatX} type="number" min={0} max={65535} />
               <Field label="重复点击 Y" value={repeatY} onChange={setRepeatY} type="number" min={0} max={65535} />
               <Field label="点击次数" value={count} onChange={setCount} type="number" min={1} max={10000} />
               <Field label="间隔（ms）" value={interval} onChange={setInterval} type="number" min={10} max={60000} />
               <Button className="col-span-2 h-11 justify-self-start @min-[760px]/automation:col-span-1" variant="outline" disabled={!!editing || !ready || !repeatAvailable || action.pending || !repeatX || !repeatY}
                 onClick={() => void run('click.repeat', (device, signal) => services.automation.repeatClick({ device_id: device, x: Number(repeatX), y: Number(repeatY), count: Number(count), interval_ms: Number(interval) }, signal))}>
-                重复点击
+                {action.isPending('click.repeat') ? '正在点击…' : '重复点击'}
               </Button>
             </div>
       </details>
       <ActionFeedback {...action} />
       {output && (
-        <section className="min-w-0 rounded-lg border border-border bg-card p-5">
+        <section data-feedback="panel" className="min-w-0 rounded-lg border border-border bg-card p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">设备执行回执</h3>
+            <h3 className="text-sm font-semibold">{action.completed ? '执行结果' : '上次执行结果'}</h3>
             {visible && extensions && <AutomationSurface host={services.context} surface={extensions.result} layout="menu"
               value={{ jobId: output.outcome.job.id, operation: output.operation, dispatched: output.outcome.data.dispatched, historical }} />}
           </div>
-          {historical && <p className="mb-2 text-xs text-warning">以下属于先前设备的历史结果。</p>}
-          <p className="text-sm">设备 {output.outcome.data.device_id} · 已派发 {output.outcome.data.dispatched} 次输入 · 派发流程已结束</p>
-          <p className="mt-2 break-all text-xs text-muted-foreground">界面效果尚未确认。任务 ID：{output.outcome.job.id}</p>
+          {historical && <p className="mb-2 text-xs text-warning">这是上一台设备的结果。</p>}
+          <p className="text-sm">设备 {output.outcome.data.device_id} · 已发送 {output.outcome.data.dispatched} 次输入</p>
+          <p className="mt-2 break-all text-xs text-muted-foreground">请在设备上确认操作效果。</p>
           <JsonResult value={output.outcome} />
         </section>
       )}

@@ -343,18 +343,36 @@ export function useCanvasTools(props: CanvasToolsProps) {
   const visibleCount = useMemo(() => {
     if (!items.length) return 0;
     if (slots <= 0) return 0;
-    if (items.length <= slots) return items.length;
-    return Math.max(0, slots - 1);
+    // 旧宿主没有扩展面，文字按钮按三格预留，更多仍为一格。
+    if (items.length === 1 || items.length * 3 <= slots) return items.length;
+    return Math.floor((slots - 1) / 3);
   }, [items.length, slots]);
 
   const directItems = items.slice(0, visibleCount);
   const overflowItems = items.slice(visibleCount);
   const hasOverflow = overflowItems.length > 0 && slots >= 1;
+  const navigation = !hostedSurface.available && active ? context.navigation : undefined;
+  useLayoutEffect(() => {
+    if (!navigation || !hasOverflow || signal.aborted) return;
+    const release = navigation.registerPresenter((request, cancelled) => {
+      if (signal.aborted || cancelled.aborted || !moreButtonRef.current?.isConnected) return;
+      if (items.slice(visibleCount).some(item =>
+        request.pluginId === item.provider.pluginId && request.locationId === 'point:' + item.id)) setMenuOpen(true);
+    });
+    return () => { void release(); };
+  }, [navigation, hasOverflow, items, visibleCount, signal]);
+  const bindTool = (item: CanvasToolItem) => (node: HTMLButtonElement | null) => {
+    if (!node || !navigation || signal.aborted) return;
+    const release = navigation.bind(node, 'point:' + item.id, item.provider.pluginId);
+    return () => { void release(); };
+  };
 
   const buttons = items.length === 0 ? null : (
     <>
       {directItems.map((item) => {
         const Icon = ICON_MAP[item.data.icon];
+        const title = item.data.title.trim();
+        const prefix = title.split(/\s+/, 1)[0] ?? '';
         const isOpen = openView?.contributionId === item.id;
         return (
           <button
@@ -362,6 +380,7 @@ export function useCanvasTools(props: CanvasToolsProps) {
             type="button"
             data-canvas-button=""
             data-canvas-tool-id={item.id}
+            ref={bindTool(item)}
             title={item.data.title}
             aria-label={item.data.title}
             aria-pressed={item.data.kind === 'view' ? isOpen : undefined}
@@ -369,11 +388,12 @@ export function useCanvasTools(props: CanvasToolsProps) {
             disabled={!item.snapshot.enabled}
             onClick={(event: MouseEvent<HTMLButtonElement>) => activateItem(item, event.currentTarget)}
             className={cn(
-              'grid size-9 shrink-0 place-items-center rounded-full text-studio-black hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45',
+              'inline-flex h-9 max-w-32 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs font-medium text-studio-black hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45',
               isOpen && 'bg-studio-selected',
             )}
           >
-            <Icon aria-hidden="true" className="size-4" />
+            <Icon aria-hidden="true" className="size-4 shrink-0" />
+            <span className="truncate">{prefix}<span className="@max-[520px]/device-screen:hidden">{title.slice(prefix.length)}</span></span>
           </button>
         );
       })}
@@ -413,6 +433,7 @@ export function useCanvasTools(props: CanvasToolsProps) {
                     type="button"
                     role="menuitem"
                     data-canvas-tool-id={item.id}
+                    ref={bindTool(item)}
                     disabled={!item.snapshot.enabled}
                     onClick={() => activateItem(item, moreButtonRef.current)}
                     className={cn(

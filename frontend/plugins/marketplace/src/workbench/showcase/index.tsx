@@ -1,11 +1,12 @@
+import { WorkbenchSearch } from '@deviceforge/business-kit/react';
 import type { ReactNode, RefObject } from 'react';
-import { ChevronLeft, ChevronRight, CloudUpload, FolderInput, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CloudUpload, FolderInput, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import type { MarketplaceEntry, MarketplaceKind, MarketplaceQuery } from '../../model/index.ts';
 import { marketplaceCategories } from '../../model/index.ts';
 import type { PackageInfo } from '../api/index.ts';
 import type { useMarketplace } from '../use-marketplace.ts';
 import { categoryLabels, installedEntry } from '../presentation.ts';
-import { Button, Input } from '../ui.tsx';
+import { Button } from '../ui.tsx';
 import { MarketplaceHero } from './hero.tsx';
 import { MarketplaceOpening } from './opening.tsx';
 
@@ -61,12 +62,9 @@ export function MarketplaceShowcase({
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" data-marketplace-showcase>
     <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-5 gap-y-3">
       <h1 className="shrink-0 text-[25px]! leading-9! font-semibold! tracking-tight text-[color:var(--text-strong)]">资源市场</h1>
-      <div className="flex h-9 min-w-0 max-w-[390px] flex-[1_1_15rem] items-center gap-2.5 rounded-lg border border-[color:var(--hairline)] bg-[color:var(--card)] px-3">
-        <Search className="size-4 shrink-0 text-[color:var(--text-ghost)]" aria-hidden="true" />
-        <Input aria-label="搜索市场" placeholder="搜索插件、工具或用途…" value={market.query.q ?? ''}
-          onChange={(event) => onPatch({ q: event.target.value })}
-          className="h-full w-full min-w-0 border-0 bg-transparent text-[12px] shadow-none" />
-      </div>
+      <WorkbenchSearch className="max-w-[390px] flex-[1_1_15rem]" aria-label="搜索市场"
+        placeholder="搜索插件、工具或用途…" value={market.query.q ?? ''}
+        onChange={(event) => onPatch({ q: event.target.value })} />
       <div className="flex min-w-0 flex-[1_1_20rem] flex-wrap items-center justify-end gap-2 @max-[640px]/marketplace:justify-start">
         <Button variant="ghost" size="sm" disabled={market.loading} onClick={market.refresh} aria-label="刷新资源市场" title="刷新">
           <RefreshCw className={`size-4 ${market.loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />

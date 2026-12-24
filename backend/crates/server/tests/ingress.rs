@@ -17,7 +17,8 @@ use std::{
 use tempfile::{Builder, TempPath};
 use tokio::time::{sleep, timeout};
 
-const FULL: &str = "/mcp";
+const DEFAULT: &str = "/mcp";
+const FULL: &str = "/mcp?mode=full";
 const COMPACT: &str = "/mcp?mode=compact";
 const INDEX: &str = "/mcp?mode=index";
 const TOKEN: &str = "ingress-test";
@@ -55,12 +56,15 @@ async fn unavailable(router: &Router, uri: &str) {
     let bytes = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
     let body: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(body["error"]["code"], "ingress_unavailable");
+    assert!(body["error"]["reason"].is_string());
+    assert!(body["error"]["mode"].is_string());
     assert!(body.get("result").is_none() && body.get("tools").is_none());
 }
 
 async fn check_failed_start() {
     let (app, _, router, shutdown) = setup(TOKEN);
     unavailable(&router, FULL).await;
+    unavailable(&router, DEFAULT).await;
     unavailable(&router, INDEX).await;
     shutdown.cancel();
     app.shutdown().await.unwrap();
@@ -100,6 +104,82 @@ async fn call(router: &Router, uri: &str, name: &str, args: Value) -> Value {
 }
 
 #[tokio::test]
+async fn builtin_default_is_index_without_setup_and_tracks_plugin_changes() {
+    let (app, plugins, router, shutdown) = setup(TOKEN);
+    let denied = request_at(&router, DEFAULT, "tools/list", json!({}), "").await;
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+    for uri in ["/mcp?mode=invalid", "/mcp?mode=index&mode=full"] {
+        let invalid = request_at(&router, uri, "tools/list", json!({}), TOKEN).await;
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    }
+    let catalog = list(&router, DEFAULT).await;
+    assert_eq!(catalog["tools"].as_array().unwrap().len(), 2);
+    assert_eq!(catalog["tools"][0]["name"], SEARCH);
+    assert_eq!(catalog["tools"][1]["name"], EXECUTE);
+    assert_eq!(list(&router, INDEX).await["tools"], catalog["tools"]);
+    assert_eq!(
+        list(&router, COMPACT).await["tools"]
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
+    assert!(list(&router, FULL).await["tools"].as_array().unwrap().len() > 5);
+    let before = call(&router, DEFAULT, SEARCH, json!({"categories":true})).await;
+    let old = before["structuredContent"]["revision"].as_u64().unwrap();
+    plugins.seed(contribution(101, false)).await.unwrap();
+    assert_eq!(list(&router, DEFAULT).await["tools"], catalog["tools"]);
+    let stale = call(
+        &router,
+        DEFAULT,
+        EXECUTE,
+        json!({"id":ECHO,"arguments":{"value":1},"revision":old}),
+    )
+    .await;
+    assert_eq!(stale["isError"], true);
+    let direct = call(&router, DEFAULT, ECHO, json!({"value":2})).await;
+    assert_eq!(direct["isError"], true);
+    let info = call(&router, DEFAULT, SEARCH, json!({"id":ECHO,"view":"schema"})).await;
+    let detail = &info["structuredContent"];
+    assert_eq!(detail["id"], ECHO);
+    assert_eq!(detail["inputSchema"]["type"], "object");
+    let job = call(
+        &router,
+        DEFAULT,
+        EXECUTE,
+        json!({"id":ECHO,"arguments":{"value":3},"revision":detail["revision"]}),
+    )
+    .await;
+    assert_eq!(
+        app.get(job["structuredContent"]["id"].as_str().unwrap())
+            .unwrap()
+            .input,
+        json!({"value":3})
+    );
+    let saved = call(
+        &router,
+        DEFAULT,
+        EXECUTE,
+        json!({"id":"deviceforge.list_operations","arguments":{},"result":{"limit":2}}),
+    )
+    .await;
+    let next = saved["structuredContent"]["next"].clone();
+    assert_eq!(next["arguments"]["offset"], 2);
+    let page = call(&router, INDEX, EXECUTE, next).await;
+    assert_eq!(page["structuredContent"]["data"]["offset"], 2);
+    let remote = call(
+        &router,
+        DEFAULT,
+        EXECUTE,
+        json!({"id":"deviceforge.ui_snapshot","arguments":{}}),
+    )
+    .await;
+    assert_eq!(remote["structuredContent"]["code"], "debugger_local_only");
+    shutdown.cancel();
+    app.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 #[ignore = "需先构建独立 MCP 适配器并从外部设置 DEVICEFORGE_ADAPTER_DIR 和 DEVICEFORGE_INGRESS_CONFIG"]
 async fn hot_switch_standalone_ingress() {
     let path = PathBuf::from(env::var_os("DEVICEFORGE_INGRESS_CONFIG").unwrap());
@@ -126,10 +206,12 @@ async fn hot_switch_standalone_ingress() {
     let id = job["structuredContent"]["id"].as_str().unwrap();
     assert_eq!(app.get(id).unwrap().input, json!({"value":7}));
     unavailable(&router, INDEX).await;
+    unavailable(&router, DEFAULT).await;
 
     let both = json!({"version":1, "compat":compat, "index":index});
     switch(&router, &path, both.clone(), INDEX, StatusCode::OK).await;
     let catalog = list(&router, INDEX).await;
+    assert_eq!(list(&router, DEFAULT).await["tools"], catalog["tools"]);
     let tools = catalog["tools"].as_array().unwrap();
     assert_eq!(tools.len(), 2);
     for name in [SEARCH, EXECUTE] {
@@ -143,7 +225,7 @@ async fn hot_switch_standalone_ingress() {
     // 跨进程验证超预算续读。先检查完整入口无法读取或释放索引入口的快照。
     let large =
         json!({"id":"deviceforge.list_operations", "arguments":{}, "result":{"max_chars":128}});
-    let saved = call(&router, INDEX, EXECUTE, large.clone()).await;
+    let saved = call(&router, DEFAULT, EXECUTE, large.clone()).await;
     let reference = &saved["structuredContent"]["result_id"];
     assert!(reference.is_string(), "{saved}");
     let handle = json!({"result_id":reference});

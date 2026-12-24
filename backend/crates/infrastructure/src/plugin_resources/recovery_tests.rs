@@ -364,6 +364,7 @@ lines.on('line', line => {
             cancel: CancellationToken::new(),
             directory: None,
             configuration: None,
+            shared_configs: None,
             resources: Some(&fixture.resources),
             timeout: Duration::from_secs(5),
             deadline: None,

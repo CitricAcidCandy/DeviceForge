@@ -12,6 +12,8 @@ use std::{
 };
 use tokio::sync::Semaphore;
 pub(crate) mod metadata;
+pub(crate) mod subscriptions;
+pub(crate) use subscriptions::ServerManifest;
 
 pub struct FilePluginCatalog {
     roots: Arc<Vec<PathBuf>>,
@@ -203,14 +205,19 @@ fn read_plugin(
             PLUGIN_MANIFEST_LIMIT as u64,
         ));
     }
-    let mut manifest: apk_plugin_sdk::Manifest = serde_json::from_slice(&bytes)
+    let ServerManifest {
+        mut manifest,
+        config_subscriptions,
+    }: ServerManifest = serde_json::from_slice(&bytes)
         .map_err(|_| Error::Invalid("插件清单不符合公开协议".into()))?;
     if manifest.id != id {
         return Err(Error::Invalid("插件 ID 必须与部署目录一致".into()));
     }
     crate::plugin_runtime_dependencies::resolve(&directory, dependency_root, &mut manifest)?;
     let display = metadata::read(&directory, &manifest.id, &manifest.version);
-    let mut plugin = ProcessPlugin::with_artifacts(manifest, artifacts)?.with_metadata(display);
+    let mut plugin = ProcessPlugin::with_artifacts(manifest, artifacts)?
+        .with_metadata(display)
+        .with_config_subscriptions(config_subscriptions, dependency_root);
     if let Some(configurations) = configurations {
         plugin = plugin.with_configurations(configurations);
     }

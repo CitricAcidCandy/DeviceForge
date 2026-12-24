@@ -144,7 +144,7 @@ test('目录恢复全页选择设备与原头部操作，挂载不自动发现�
     assert.equal(page.querySelector('h1')?.textContent, '选择设备');
     for (const name of ['退出设备选择', '读取目录', '发现设备', '连接地址']) f.button(name, page);
     assert.ok(page.querySelector('aside[aria-label="当前选择"]'));
-    assert.match(page.textContent ?? '', /设备提供者/);
+    assert.match(page.textContent ?? '', /设备插件/);
     assert.equal(f.root.querySelector('[role="radiogroup"]'), null, '原设备目录使用完整选择卡片');
   } finally { await f.dispose(); }
 });

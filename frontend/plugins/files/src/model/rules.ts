@@ -9,6 +9,7 @@ const natural = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isFileId = (id: string) => uuid.test(id);
 
 function isArtifactMetadata(value: unknown): value is ArtifactMetadataView {
   return record(value) && text(value.id) && uuid.test(value.id) && text(value.filename) &&
@@ -39,7 +40,7 @@ export function createFileRules(ApiError: FileFailureConstructor) {
       throw new ApiError(
         'protocol',
         'invalid_artifact_filename',
-        '产物名称必须为不含路径的文件名，最多 180 字节',
+        '请检查文件名，去掉路径、开头或末尾的点和末尾空格，并将长度限制在 180 字节以内。',
       );
     }
     return filename;
@@ -49,30 +50,27 @@ export function createFileRules(ApiError: FileFailureConstructor) {
       throw new ApiError(
         'protocol',
         'invalid_artifact_content',
-        '产物响应不是原始字节 Blob',
+        '服务器没有返回可下载的文件，请重新下载。',
         null,
         logId,
       );
     return value;
   }
   function normalizeArtifactId(id: string): string {
-    if (
-      typeof id !== 'string' ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
-    )
-      throw new ApiError('protocol', 'invalid_artifact_id', '产物身份须为规范 UUID');
+    if (typeof id !== 'string' || !isFileId(id))
+      throw new ApiError('protocol', 'invalid_artifact_id', '请从任务结果复制完整的文件 ID。');
     return id.toLowerCase();
   }
   function normalizeEntryQuery(query: EntryQuery): NormalizedEntryQuery {
     if (!record(query) || !Object.keys(query).every((key) => ['offset', 'limit'].includes(key)))
-      throw new ApiError('protocol', 'invalid_artifact_query', '目录参数与公开分页契约不兼容');
+      throw new ApiError('protocol', 'invalid_artifact_query', '请重新设置起始序号和每页数量。');
     const offset = Object.hasOwn(query, 'offset') ? query.offset : 0;
     const limit = Object.hasOwn(query, 'limit') ? query.limit : 50;
     if (!natural(offset) || !natural(limit) || limit < 1 || limit > 200)
       throw new ApiError(
         'protocol',
         'invalid_artifact_query',
-        '目录偏移须为非负安全整数，页长须为 1–200',
+        '请检查起始序号，每页数量应为 1 到 200 之间的整数。',
       );
     return { offset, limit };
   }
@@ -85,7 +83,7 @@ export function createFileRules(ApiError: FileFailureConstructor) {
       throw new ApiError(
         'protocol',
         'invalid_artifact_metadata',
-        '产物元数据与请求身份或公开契约不兼容',
+        '服务器返回的文件信息不完整或 ID 不匹配，请核对文件 ID 后重试。',
         null,
         logId,
       );
@@ -108,7 +106,7 @@ export function createFileRules(ApiError: FileFailureConstructor) {
       throw new ApiError(
         'protocol',
         'invalid_artifact_upload',
-        '上传响应元数据与原始文件不一致',
+        '服务器返回的文件信息与本地文件不一致，请核对文件名和大小。',
         null,
         logId,
       );
@@ -135,7 +133,7 @@ export function createFileRules(ApiError: FileFailureConstructor) {
       throw new ApiError(
         'protocol',
         'invalid_artifact_page',
-        '目录页长度与总数或请求偏移不兼容',
+        '无法显示这一页，请检查起始序号或从第 1 项重新查看。',
         null,
         logId,
       );
@@ -145,7 +143,7 @@ export function createFileRules(ApiError: FileFailureConstructor) {
       throw new ApiError(
         'protocol',
         'invalid_artifact_page',
-        '目录下一偏移与实际页范围不兼容',
+        '服务器返回的页码信息有误，请重新查看 ZIP 内容。',
         null,
         logId,
       );

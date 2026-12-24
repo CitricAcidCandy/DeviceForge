@@ -24,5 +24,5 @@ export function WorkspacePanels({ context, pageId, workspaceId, surface }: {
     });
     return () => { queueMicrotask(() => { void handle.dispose(); }); };
   }, [enabled, surface, surfaces, pageId, workspaceId, context.signal]);
-  return enabled ? <div ref={anchor} className="max-h-[36%] min-w-0 shrink-0 overflow-auto border-t border-hairline p-2 empty:hidden" /> : null;
+  return enabled ? <div ref={anchor} className="max-h-[36%] min-w-0 shrink-0 overflow-auto border-hairline has-[[data-surface-layout]]:border-t has-[[data-surface-layout]]:p-2" /> : null;
 }

@@ -3,7 +3,7 @@ import test, { after } from 'node:test';
 import { act, createElement, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { JSDOM } from 'jsdom';
-import type { Dispose } from '../src/plugin-sdk/index.ts';
+import type { Dispose, HostContext, NavigationAccess } from '../src/plugin-sdk/index.ts';
 import type { ShellState } from '../plugins/default-shell/src/controller.ts';
 import { createWorkspaceRegistry } from '../src/plugins/workspace/index.ts';
 import { registerCompositionStartupImports } from './composition-startup-imports.ts';
@@ -86,6 +86,45 @@ function Header({ navigate, onReduced, reduced = false }: {
     connection: { state: 'connected', text: '服务器已连接', logId: null, error: null },
     onCollapse() {}, onFocus() {}, onRefresh() {}, navigate, onReduced });
 }
+
+test('定位更多设置只展开菜单并绑定实际菜单项，不执行操作，卸载解绑', async () => {
+  const { ShellHost } = await import('../plugins/default-shell/src/navigation.ts');
+  const { registerHeaderControls } = await import('../plugins/default-shell/src/header-controls.ts');
+  const root = anchor(), targets = new Map<string, HTMLElement>();
+  const controls = new Map<string, Parameters<NonNullable<NavigationAccess['registerControl']>>[0]>();
+  const releases: Dispose[] = [];
+  let present!: Parameters<NavigationAccess['registerPresenter']>[0];
+  const navigation: NavigationAccess = {
+    version: 1, reveal: async () => ({ ok: false, code: 'unused' }), bind: () => () => {},
+    registerControl(input) {
+      controls.set(input.id, input);
+      return { locationId: 'test:' + input.id, dispose: () => { controls.delete(input.id); } };
+    },
+    registerPresenter(callback) { present = callback; return () => {}; },
+    bindControl(node, id) { targets.set(id, node); return () => { targets.delete(id); }; },
+  };
+  const signal = new AbortController().signal;
+  const host = { signal, navigation, onDispose(fn: Dispose) { releases.push(fn); return fn; } } as HostContext;
+  registerHeaderControls(host);
+  let actions = 0;
+  const release = await mount(root, createElement(ShellHost.Provider, { value: host },
+    createElement(Header, { navigate() { actions++; }, onReduced() { actions++; } })));
+  try {
+    assert.equal(controls.get('more.motion')?.parentLocationId, 'test:more');
+    assert.equal(targets.get('more'), trigger(root));
+    assert.equal(targets.get('search'), root.querySelector('input'));
+    const request = { surface: 'control', pluginId: 'deviceforge_shell', entryId: 'more.motion', locationId: 'test:more.motion' };
+    await act(async () => { await present(request, AbortSignal.abort()); });
+    assert.equal(document.querySelector('[role="menu"]'), null);
+    await act(async () => { await present(request, signal); });
+    assert.equal(targets.get('more.motion'), menu().querySelector('[role="menuitemcheckbox"]'));
+    for (const [key, control] of controls) if (key.startsWith('more.'))
+      assert.equal(targets.get(key)?.textContent, control.title);
+    assert.equal(actions, 0);
+  } finally { await release(); root.remove(); for (const dispose of releases.reverse()) await dispose(); }
+  assert.equal(targets.size, 0);
+  assert.equal(controls.size, 0);
+});
 
 test('Studio 快捷键搜索只导航可见插件页，不抢占输入中的快捷键', async () => {
   const root = anchor(), routes: string[] = [];
@@ -198,7 +237,9 @@ test('顶栏更多设置支持键盘选择主题和减少动态效果，Escape�
     assert.equal(checkbox?.getAttribute('aria-checked'), 'true');
     await key(document.activeElement ?? menu(), 'Escape');
     assert.equal(document.querySelector('[role="menu"]'), null);
-    assert.equal(document.activeElement, button);
+    // Radix FocusScope 在卸载提交后的下一轮任务归还焦点。
+    await act(async () => { await new Promise<void>((resolve) => setTimeout(resolve, 0)); });
+    assert.ok(document.activeElement === button, 'Escape 关闭后应归还焦点到更多设置');
     assert.equal(root.querySelector('input[aria-label="业务草稿"]'), draft);
     assert.equal(draft.value, '编辑中的业务草稿');
     assert.equal(mounted, 1); assert.equal(unmounted, 0);

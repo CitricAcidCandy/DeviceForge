@@ -41,7 +41,7 @@ export function FrameStrip({ samples, span, selected, onSelect, frameNote }: Sam
           const sample = samples[index];
           if (!sample?.frameUrl) return null;
           return (
-            <button
+            <button data-feedback="press"
               key={sample.id}
               type="button"
               onClick={() => onSelect(index)}

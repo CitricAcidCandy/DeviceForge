@@ -22,7 +22,7 @@ test('文件业务插件恢复原返回入口与内容，按实际容器而非�
       }, logId: null,
     }),
     entries: async () => { throw new Error('文本元数据不读取ZIP目录'); },
-    remove: async () => { throw new Error('响应式单元不删除产物'); },
+    remove: async () => { throw new Error('响应式单元不删除文件'); },
   });
   let page: JSDOM | undefined;
   try {
@@ -48,11 +48,15 @@ test('文件业务插件恢复原返回入口与内容，按实际容器而非�
     const metadata = document.querySelector('dl'); assert.ok(metadata);
     assert.ok([...metadata.classList].some((name) => name.startsWith('@min-[641px]/files:grid-cols-')));
     assert.deepEqual([...metadata.querySelectorAll('dt')].map((element) => element.textContent),
-      ['产物 ID', '类型', '大小', '发布于', 'SHA-256']);
-    assert.equal(metadata.querySelector('dd')?.textContent, '12345678-1234-1234-1234-123456789abc');
+      ['文件 ID', '类型', '大小', '创建时间', 'SHA-256']);
+    assert.equal(metadata.querySelector('dd .select-all')?.textContent, '12345678-1234-1234-1234-123456789abc');
+    assert.ok(metadata.querySelector('button[aria-label="复制文件 ID 12345678-1234-1234-1234-123456789abc"]'));
     assert.ok(metadata.lastElementChild?.classList.contains('col-span-full'), '末项SHA保留完整横向空间');
+    assert.equal(metadata.querySelector('details')?.open, false);
+    assert.equal(metadata.querySelector('details span')?.textContent, 'a'.repeat(64));
+    assert.doesNotMatch(document.body.textContent ?? '', /产物|元数据|目录偏移|宿主/);
     const download = [...content.querySelectorAll('button')].find((element) => element.textContent === '下载原文件');
-    const remove = [...content.querySelectorAll('button')].find((element) => element.textContent === '删除产物');
+    const remove = [...content.querySelectorAll('button')].find((element) => element.textContent === '删除文件');
     assert.ok(download && remove);
     const selected = content.querySelector('.bg-studio-selected');
     assert.ok(selected && selected.classList.contains('text-studio-black'));
@@ -88,7 +92,7 @@ test('两个文件业务实例的上传与产物标签只指向各自控件', ()
   const browser = createFileBrowser({
     metadata: async () => { throw new Error('渲染表单不读取产物'); },
     entries: async () => { throw new Error('渲染表单不读取目录'); },
-    remove: async () => { throw new Error('渲染表单不删除产物'); },
+    remove: async () => { throw new Error('渲染表单不删除文件'); },
   });
   let page: JSDOM | undefined;
   try {
@@ -108,7 +112,7 @@ test('两个文件业务实例的上传与产物标签只指向各自控件', ()
         assert.ok(control && section.contains(control), `${label.textContent}必须关联本实例控件`);
       }
       const empty = section.querySelector('[aria-label="文件内容"]'); assert.ok(empty);
-      assert.equal(empty.querySelector('.text-center'), null, '原空状态按连续内容区左对齐');
+      assert.equal(empty.querySelector('a')?.getAttribute('href'), '#/tasks', '从空状态可直接到任务列表获取文件 ID');
     }
   } finally {
     page?.window.close();

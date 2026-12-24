@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 export const settingsInputClass =
   'h-11 min-w-0 rounded-lg border-[var(--settings-line)] bg-[var(--settings-field)] text-[14px] text-[var(--settings-ink)] shadow-none placeholder:text-[var(--settings-muted)] focus-visible:border-primary focus-visible:ring-ring/25';
-export const settingsButtonClass = 'h-10 min-h-10 rounded-lg px-4 text-studio-action shadow-none transition-colors duration-150 motion-reduce:transition-none [&_svg]:size-4';
+export const settingsButtonClass = 'h-10 min-h-10 rounded-lg px-4 text-studio-action shadow-none [&_svg]:size-4';
 export const settingsEditorClass =
   'overflow-hidden rounded-xl border border-studio-divider bg-studio-black focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2';
 export const settingsCodeClass =

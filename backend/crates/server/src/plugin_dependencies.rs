@@ -392,7 +392,7 @@ mod tests {
         });
         let mut request = Request::builder()
             .method("POST")
-            .uri("/mcp")
+            .uri("/mcp?mode=full")
             .header("host", "127.0.0.1:7031")
             .header("content-type", "application/json")
             .header("accept", "application/json, text/event-stream")

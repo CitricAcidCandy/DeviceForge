@@ -1,5 +1,6 @@
 // 验收脚本自身的失败回收：真实宿主接受任务并启动夹具后，破坏提交响应。
 import assert from 'node:assert/strict';
+import { fullMcpUrl } from './mcp-endpoint.mjs';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -107,7 +108,7 @@ if (!mode || mode === '--help') {
     mcpPort = await port();
     assert.notEqual(selected, mcpPort);
     const base = `http://127.0.0.1:${selected}`;
-    const mcp = `http://127.0.0.1:${mcpPort}/mcp`;
+    const mcp = fullMcpUrl(`http://127.0.0.1:${mcpPort}/mcp`);
     mcpProxy = await startWebServer({
       port: mcpPort,
       backendPort: selected,

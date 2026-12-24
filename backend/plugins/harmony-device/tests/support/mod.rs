@@ -242,6 +242,7 @@ pub fn expected_device(id: &str) -> Value {
         {"id":"app.start","version":1,"available":true},
         {"id":"app.stop","version":1,"available":true},
         {"id":"app.reset","version":1,"available":true},
-        {"id":"screenshot","version":1,"available":true}
+        {"id":"screenshot","version":1,"available":true},
+        {"id":"debug.query","version":1,"available":true}
     ]})
 }

@@ -768,7 +768,7 @@ test('输入生成拒绝少组件和必需工具缺失，失败前不产生输�
     await assert.rejects(access(options.destination));
   }));
 
-async function publication(root) {
+async function publication(root, extra = {}) {
   const { options } = await fixture(root);
   await packRelease(options);
   const market = {
@@ -784,6 +784,7 @@ async function publication(root) {
     supports_mcp: 'server',
     supports_agent: true,
     restart_policy: 'plugin_reload',
+    ...extra,
   };
   await writeFile(join(root, 'market.json'), jsonBytes(market));
   return planPublication({
@@ -801,6 +802,7 @@ test('在线计划转换相对路径与分类，原离线修订保持独立', as
       ),
     );
     assert.deepEqual(plan.entry.categories, ['function']);
+    assert.ok(!Object.hasOwn(plan.entry.details, 'classification'));
     assert.equal(plan.entry.description, plan.manifest.description);
     assert.equal(
       JSON.parse(await readFile(join(root, 'market.json'))).description,
@@ -811,9 +813,15 @@ test('在线计划转换相对路径与分类，原离线修订保持独立', as
     const original = await readFile(join(root, 'out/release.json'));
     assert.notEqual(digestBytes(original), plan.sha256);
   }));
-test('发布先去重全部资源，最后才提交目录', async () =>
+test('脚本计划拒绝手写 market.json 中无效的分类', async () =>
   temporary(async (root) => {
-    const plan = await publication(root),
+    await assert.rejects(publication(root, { details: { classification: { projects: [' '] } } }), /classification.projects/);
+  }));
+test('发布先去重全部资源，最后才提交目录并保留三维分类', async () =>
+  temporary(async (root) => {
+    const plan = await publication(root, { details: { help: '说明', classification: {
+      projects: [' Demo ', 'demo'], scopes: ['桌面'], categories: ['device'],
+    } } }),
       calls = [],
       existing = plan.resources[0];
     const transport = async (url, options) => {
@@ -823,7 +831,14 @@ test('发布先去重全部资源，最后才提交目录', async () =>
           status: url.pathname.endsWith(existing.sha256) ? 200 : 404,
           headers: { etag: `"${existing.sha256}"`, 'content-length': String(existing.size) },
         });
-      if (url.pathname === '/api/v1/catalog') return Response.json(plan.entry, { status: 201 });
+      if (url.pathname === '/api/v1/catalog') {
+        const entry = JSON.parse(options.body);
+        assert.deepEqual(entry.details.classification, { projects: ['Demo'], scopes: ['桌面'], categories: ['device'] });
+        assert.equal(entry.details.help, '说明');
+        assert.deepEqual(entry.categories, ['function']);
+        assert.deepEqual(entry.applies_to, ['deviceforge']);
+        return Response.json(entry, { status: 201 });
+      }
       const chunks = [];
       if (Buffer.isBuffer(options.body)) chunks.push(options.body);
       else for await (const chunk of options.body) chunks.push(chunk);

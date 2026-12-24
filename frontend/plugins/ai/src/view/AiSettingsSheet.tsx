@@ -1,13 +1,7 @@
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { AiModeAvailability } from '../model/mode-availability.ts';
-const { Button } = hostUi();
-const {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} = hostUi();
+import type { ReactNode } from 'react';
+import { aiProjectId, aiThreadId } from '../model/cli/utils/rules.ts';
 import {
   Sheet,
   SheetContent,
@@ -15,8 +9,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@deviceforge/business-kit/sheet';
-const { Field } = hostUi();
-const cn: ReturnType<typeof hostUi>['cn'] = (...inputs) => hostUi().cn(...inputs);
+
+const { Button, Field, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } = hostUi();
 
 export type AiMode = 'stream' | 'single' | 'turn' | 'assistant';
 
@@ -34,15 +28,24 @@ export interface ThreadStatusView {
 
 export const modeLabels: Readonly<Record<AiMode, string>> = {
   stream: '实时回答',
-  single: '单次任务',
-  turn: '线程续聊',
-  assistant: '编排助手',
+  single: '单次回答',
+  turn: '继续对话',
+  assistant: '任务助手',
 };
 
-/**
- * 对话设置抽屉：连接方式、执行方式、项目与线程、线程操作。
- * 主界面不再常驻这些内容，配置类动作统一收在这里。
- */
+export function ProjectSelect({ projects, project, disabled, onChange }: {
+  projects: readonly string[]; project: string; disabled: boolean; onChange: (id: string) => void;
+}) {
+  return (
+    <Select value={projects.includes(project) ? project : ''} disabled={disabled} onValueChange={onChange}>
+      <SelectTrigger aria-label="选择可用项目" className="w-full"><SelectValue placeholder="从可用项目中选择" /></SelectTrigger>
+      <SelectContent>
+        {projects.map((id) => <SelectItem key={id} value={id}>{id}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}
+
 export function AiSettingsSheet({
   open,
   onOpenChange,
@@ -56,22 +59,19 @@ export function AiSettingsSheet({
   onProjectChange,
   thread,
   onThreadChange,
-  resumeId,
-  onResumeIdChange,
   busy,
+  feedback,
+  sessionLabel,
   canStatus,
   canQuery,
   canClose,
   qualification,
   threadStatus,
-  records,
   onRefresh,
   onCheckStatus,
   onQueryThread,
   onCloseThread,
-  onResume,
   onQuerySession,
-  hasSession,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -85,22 +85,19 @@ export function AiSettingsSheet({
   onProjectChange: (value: string) => void;
   thread: string;
   onThreadChange: (value: string) => void;
-  resumeId: string;
-  onResumeIdChange: (value: string) => void;
   busy: boolean;
+  feedback: ReactNode;
+  sessionLabel: string;
   canStatus: boolean;
   canQuery: boolean;
   canClose: boolean;
   qualification: QualificationView | null;
   threadStatus: ThreadStatusView | null;
-  records: readonly { readonly id: string; readonly status: string }[];
   onRefresh: () => void;
   onCheckStatus: () => void;
   onQueryThread: () => void;
   onCloseThread: () => void;
-  onResume: () => void;
   onQuerySession: () => void;
-  hasSession: boolean;
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -110,183 +107,83 @@ export function AiSettingsSheet({
           <SheetTitle className="text-studio-section font-semibold text-studio-black">
             对话设置
           </SheetTitle>
-          <SheetDescription className="text-studio-note text-studio-legend">
-            连接方式与线程操作只影响新请求。
-          </SheetDescription>
+          <SheetDescription className="sr-only">选择项目、回答方式和连接方式</SheetDescription>
         </SheetHeader>
-
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-          <section className="flex flex-col gap-2">
-            <h3 className="text-studio-action font-medium">
-              连接方式
-            </h3>
-            <div className="flex gap-1">
-              {(['sdk', 'cli'] as const).map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  disabled={modes[item].status === 'unavailable'}
-                  aria-pressed={provider === item}
-                  onClick={() => onProviderChange(item)}
-                  className={cn(
-                    'min-h-10 flex-1 text-studio-action font-medium disabled:opacity-50',
-                    provider === item
-                      ? 'bg-studio-selected text-studio-black'
-                      : 'text-studio-legend enabled:hover:bg-studio-action-soft',
-                  )}
-                >
-                  {item === 'sdk' ? 'Codex SDK' : 'Codex CLI'}
-                </button>
-              ))}
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5">
+          <section className="space-y-2">
+            <Field label="项目 ID" value={project} onChange={onProjectChange} disabled={busy} required
+              placeholder="输入项目 ID" autoComplete="off"
+              error={project && !aiProjectId(project) ? '限 1 至 80 位英文字母、数字、下划线或短横线' : ''} />
+            {qualification && (
+              <div data-feedback="panel" className="space-y-2">
+                <p role="status" className={cn('wrap-anywhere text-studio-note', qualification.ready ? 'text-success' : 'text-warning')}>
+                  {qualification.ready ? '配置可用' : '配置未就绪'}{qualification.reason && ' · ' + qualification.reason}
+                </p>
+                {qualification.projects.length > 0 && (
+                  <ProjectSelect projects={qualification.projects} project={project} disabled={busy} onChange={onProjectChange} />
+                )}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" disabled={!canStatus || busy} onClick={onCheckStatus}>检查配置</Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={onRefresh}>刷新功能和会话</Button>
             </div>
           </section>
-
-          <section className="flex flex-col gap-2">
-            <h3 className="text-studio-action font-medium">
-              执行方式
-            </h3>
-            <Select
-              value={mode}
-              disabled={busy}
-              onValueChange={(value) => {
-                if (value === 'stream' || value === 'single' || value === 'turn' || value === 'assistant')
-                  onModeChange(value);
-              }}
-            >
-              <SelectTrigger aria-label="执行方式">
-                <SelectValue />
-              </SelectTrigger>
+          <section className="space-y-2">
+            <h3 className="text-studio-action font-medium">回答方式</h3>
+            <Select value={mode} disabled={busy} onValueChange={(value) => {
+              if (value === 'stream' || value === 'single' || value === 'turn' || (provider === 'sdk' && value === 'assistant'))
+                onModeChange(value);
+            }}>
+              <SelectTrigger aria-label="回答方式" className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="stream">{modeLabels.stream}</SelectItem>
                 <SelectItem value="single">{modeLabels.single}</SelectItem>
                 <SelectItem value="turn">{modeLabels.turn}</SelectItem>
-                {provider === 'sdk' && (
-                  <SelectItem value="assistant">{modeLabels.assistant}</SelectItem>
-                )}
+                {provider === 'sdk' && <SelectItem value="assistant">{modeLabels.assistant}</SelectItem>}
               </SelectContent>
             </Select>
           </section>
-
-          <section className="flex flex-col gap-3">
-            <h3 className="text-studio-action font-medium">
-              项目与线程
-            </h3>
-            <Field
-              label="项目 ID"
-              value={project}
-              onChange={onProjectChange}
-              placeholder="服务器白名单中的 ID"
-            />
-            <Field label="线程 ID" value={thread} onChange={onThreadChange} placeholder="留空则新建" />
-          </section>
-
-          <section className="flex flex-col gap-2">
-            <h3 className="text-studio-action font-medium">
-              实时会话
-            </h3>
-            {records.length === 0 ? (
-              <p className="text-studio-note text-studio-legend">暂无记录</p>
-            ) : (
-              <div className="max-h-48 overflow-y-auto">
-                {records.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onResumeIdChange(item.id)}
-                    aria-pressed={resumeId === item.id}
-                    title={item.id}
-                    className={cn(
-                      'flex min-h-9 w-full items-center justify-between gap-2 px-2 text-left',
-                      resumeId === item.id
-                        ? 'bg-studio-selected text-studio-black'
-                        : 'hover:bg-studio-action-soft',
-                    )}
-                  >
-                    <span className="truncate font-mono text-studio-note">
-                      {item.id}
-                    </span>
-                    <span className="shrink-0 text-studio-meta text-studio-legend">
-                      {item.status}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!resumeId || !project || busy}
-              onClick={onResume}
-            >
-              恢复所选会话
-            </Button>
-          </section>
-
-          <section className="flex flex-col gap-2">
-            <h3 className="text-studio-action font-medium">
-              线程操作
-            </h3>
-            <div className="flex flex-wrap gap-1.5">
-              <Button size="sm" variant="ghost" disabled={busy} onClick={onRefresh}>
-                刷新目录
-              </Button>
-              <Button size="sm" variant="ghost" disabled={!canStatus || busy} onClick={onCheckStatus}>
-                检查配置
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!thread || !project || !canQuery || busy}
-                onClick={onQueryThread}
-              >
-                查询线程
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!thread || !project || !canClose || busy}
-                onClick={onCloseThread}
-              >
-                关闭线程
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!hasSession || busy}
-                onClick={onQuerySession}
-              >
-                查询会话状态
-              </Button>
+          <section className="space-y-2">
+            <h3 className="text-studio-action font-medium">连接方式</h3>
+            <div className="flex gap-1 rounded-lg bg-studio-action-soft p-1">
+              {(['sdk', 'cli'] as const).map((item) => (
+                <Button key={item} type="button" variant="ghost" disabled={busy || modes[item].status === 'unavailable'}
+                  aria-pressed={provider === item} onClick={() => { if (item !== provider) onProviderChange(item); }}
+                  className="min-h-10 flex-1 text-studio-legend aria-pressed:bg-studio-selected aria-pressed:text-studio-black">
+                  {item === 'sdk' ? 'Codex SDK' : 'Codex CLI'}
+                </Button>
+              ))}
             </div>
-            {qualification && (
-              <p className="wrap-anywhere text-studio-note text-studio-legend">
-                <span
-                  className={cn(
-                    'mr-1',
-                    qualification.ready
-                      ? 'text-success'
-                      : 'text-warning',
-                  )}
-                >
-                  ●
-                </span>
-                {qualification.ready ? '运行资格就绪' : '运行资格未就绪'}
-                {qualification.reason ? ` · ${qualification.reason}` : ''}
-              </p>
-            )}
-            {qualification && qualification.projects.length > 0 && (
-              <p className="wrap-anywhere font-mono text-studio-meta text-studio-legend">
-                可用项目：{qualification.projects.join('、')}
-              </p>
-            )}
-            {threadStatus && (
-              <p className="text-studio-note text-studio-legend">
-                线程{threadStatus.closed ? '已关闭' : '开放'} · {threadStatus.turns} 轮 ·{' '}
-                {threadStatus.uncertain ? '状态待确认' : '状态已确认'}
-              </p>
-            )}
           </section>
+          <details className="border-t border-hairline pt-3">
+            <summary data-feedback="press" className="cursor-pointer py-2 text-studio-action font-medium">管理对话</summary>
+            <div data-feedback="popup" className="space-y-3 pt-2">
+              <Field label="对话 ID" value={thread} onChange={onThreadChange} disabled={busy}
+                placeholder="留空可开始新对话" autoComplete="off"
+                error={thread && !aiThreadId(thread) ? '请填写完整的对话 ID，包含短横线' : ''} />
+              {thread && <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" disabled={!aiThreadId(thread) || !aiProjectId(project) || !canQuery || busy} onClick={onQueryThread}>
+                  查看对话状态
+                </Button>
+                <Button size="sm" variant="ghost" className="text-destructive"
+                  disabled={!aiThreadId(thread) || !aiProjectId(project) || !canClose || busy || threadStatus?.closed} onClick={onCloseThread}>
+                  关闭对话
+                </Button>
+              </div>}
+              {threadStatus && (
+                <p role="status" data-feedback="panel" className="text-studio-note text-studio-legend">
+                  {threadStatus.uncertain ? '对话状态待确认' : threadStatus.closed ? '对话已关闭' : '可以继续对话'} · {threadStatus.turns} 轮
+                </p>
+              )}
+              {sessionLabel && <div className="space-y-1 border-t border-hairline pt-3">
+                <p className="wrap-anywhere text-studio-note text-studio-legend">{sessionLabel}</p>
+                <Button size="sm" variant="outline" disabled={busy} onClick={onQuerySession}>刷新会话状态</Button>
+              </div>}
+            </div>
+          </details>
         </div>
+        {feedback}
       </SheetContent>
     </Sheet>
   );

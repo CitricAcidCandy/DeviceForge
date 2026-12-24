@@ -1,12 +1,16 @@
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { Dispose, HostContext, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
-import { DEVICE_SCREEN_ACTIONS, DEVICE_WORKBENCH_INSTANCE_ID, DEVICE_WORKBENCH_PANE_EVENT, sameDevice, targetReference } from './contracts.ts';
+import {
+  DEVICE_DIRECTORY_VIEW_ID, DEVICE_ENTRY_ACTIONS, DEVICE_SCREEN_ACTIONS, DEVICE_WORKBENCH_INSTANCE_ID,
+  DEVICE_WORKBENCH_PANE_EVENT, DEVICE_WORKBENCH_VIEW_ID, DEVICES_PLUGIN_ID, DEVICES_WORKSPACE_ID, sameDevice, targetReference,
+} from './contracts.ts';
 import { createWorkbenchChildren } from './workbench-children.ts';
 import { WorkbenchChild } from './workbench-child.tsx';
 import { WorkbenchDialog } from './workbench-dialog.tsx';
 import { WorkbenchTools } from './workbench-tools.tsx';
 import { useDeviceSnapshot, useDirectoryObservation } from './workspace-hooks.ts';
 import { DeviceInspector } from './device-inspector.tsx';
+import { useProfiles } from './profiles.ts';
 import { DeviceSwitcher } from './device-switcher.tsx';
 import { createWorkbenchControls } from './workbench-controls.ts';
 import type { WorkbenchControls } from './workbench-controls.ts';
@@ -23,7 +27,9 @@ export function DeviceWorkbench({ context, instance, children, controls }: {
   const { useCallback, useEffect, useLayoutEffect, useRef, useState } = ui.React;
   const [bridge] = useState(() => controls ?? createWorkbenchControls(context));
   useEffect(() => () => { if (!controls) bridge.releaseHeader(); }, [bridge, controls]);
-  const [visible, setVisible] = useState(() => instance.snapshot().visible);
+  // 目标改变会撤销旧实例。卸载前的最后一次渲染仍使用本次挂载的目标。
+  const [mounted] = useState(() => instance.snapshot());
+  const [visible, setVisible] = useState(mounted.visible);
   const [expanded, setExpanded] = useState(false);
   const origin = useRef<HTMLButtonElement | null>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -56,8 +62,9 @@ export function DeviceWorkbench({ context, instance, children, controls }: {
   };
   const discover = () => { void bridge.discover(); };
   const devices = useDeviceSnapshot(context.devices, context.signal);
+  const profile = useProfiles(context);
   const observation = useDirectoryObservation(context);
-  const reference = targetReference(instance.snapshot().target);
+  const reference = targetReference(mounted.target);
   const provider = devices.providers.find((entry) => entry.id === reference?.providerId && entry.generation === reference.generation) ?? null;
   const selected = sameDevice(devices.selected?.reference ?? null, reference) && sameDevice(devices.selection, reference) ? devices.selected : null;
   useEffect(() => {
@@ -77,15 +84,42 @@ export function DeviceWorkbench({ context, instance, children, controls }: {
     catch (error) { disposed = true; void release(); throw error; }
     return () => { disposed = true; void release(); };
   }, [context, instance]);
-  const ownsHeader = visible && instance.snapshot().instanceId === DEVICE_WORKBENCH_INSTANCE_ID;
+  const ownsHeader = visible && mounted.instanceId === DEVICE_WORKBENCH_INSTANCE_ID;
   const initial = !reference;
-  const startedDiscovery = useRef(false);
+  const page = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    if (!ownsHeader || !initial) { startedDiscovery.current = false; return; }
-    if (startedDiscovery.current || !devices.providers.length || context.signal.aborted || instance.signal.aborted ||
+    const nav = context.navigation;
+    const target = page.current;
+    if (!ownsHeader || !target || !nav || context.signal.aborted || instance.signal.aborted) return;
+    const directory = 'view:' + DEVICE_DIRECTORY_VIEW_ID;
+    const releases = [
+      nav.bind(target, 'workspace:' + DEVICES_WORKSPACE_ID),
+      nav.bind(target, 'view:' + DEVICE_WORKBENCH_VIEW_ID),
+      nav.registerPresenter((request, signal) => {
+        if (signal.aborted || context.signal.aborted || instance.signal.aborted || !instance.snapshot().visible) return;
+        const showDirectory = request.pluginId === DEVICES_PLUGIN_ID && request.locationId === directory;
+        if (!showDirectory && (initial || !request.locationId.startsWith('surface:' + DEVICE_ENTRY_ACTIONS.id + ':'))) return;
+        if (connectionOpen || capabilitiesOpen) return;
+        if (actionRef.current?.querySelector('[data-tools-open]'))
+          context.extensions?.emitEvent(DEVICE_WORKBENCH_PANE_EVENT, { screenInstanceId: children.screenInstanceId, pane: 'close' });
+        origin.current = null;
+        setExpanded(showDirectory && !initial);
+      }),
+    ];
+    return () => { for (const release of releases) void release(); };
+  }, [context, instance, ownsHeader, initial, children.screenInstanceId, connectionOpen, capabilitiesOpen]);
+  const discoveryHandled = useRef(false);
+  useLayoutEffect(() => {
+    if (!ownsHeader) { discoveryHandled.current = false; return; }
+    if (!initial) discoveryHandled.current = false;
+    // 定位完成可能早于首读或提供者到达；本次显示已处理，直到离开才重置。
+    return bridge.onPresentation(() => { discoveryHandled.current = true; });
+  }, [bridge, ownsHeader, initial]);
+  useLayoutEffect(() => {
+    if (!ownsHeader || !initial || discoveryHandled.current || !devices.providers.length || context.signal.aborted || instance.signal.aborted ||
         !instance.snapshot().visible || (observation.status !== 'confirmed' && observation.status !== 'unconfirmed')) return;
     // 等待首读结束，每次进入选机页只发现一次，列表变动不再触发。
-    startedDiscovery.current = true;
+    discoveryHandled.current = true;
     void bridge.discover('automatic');
   }, [ownsHeader, initial, devices.providers.length, observation.status, context, instance, bridge]);
   useLayoutEffect(() => {
@@ -118,11 +152,20 @@ export function DeviceWorkbench({ context, instance, children, controls }: {
     return bridge.expose({ initial, expanded, toggle: initial ? () => search.current?.focus() : toggle,
       connect: () => { close(); setConnectionOpen(true); } });
   }, [bridge, ownsHeader, capabilitiesOpen, expanded, toggle, close, instance, initial]);
+  // 原生对话框关闭时会把焦点还给触发按钮。先完成焦点恢复，再打开下一层，避免抽屉误判为点击外部。
+  const pendingPane = useRef<{ screenInstanceId: string; pane: 'params' | 'apps' } | null>(null);
+  useEffect(() => {
+    if (capabilitiesOpen || !pendingPane.current) return;
+    const next = pendingPane.current;
+    pendingPane.current = null;
+    if (!context.signal.aborted && next.screenInstanceId === children.screenInstanceId)
+      context.extensions?.emitEvent(DEVICE_WORKBENCH_PANE_EVENT, next);
+  }, [capabilitiesOpen, context, children.screenInstanceId]);
   const showPane = context.extensions ? (pane: 'params' | 'apps') => {
-    context.extensions?.emitEvent(DEVICE_WORKBENCH_PANE_EVENT, { screenInstanceId: children.screenInstanceId, pane });
+    pendingPane.current = { screenInstanceId: children.screenInstanceId, pane };
     setCapabilitiesOpen(false);
   } : undefined;
-  return <section data-product-page="devices" aria-label="设备工作台" className="@container/device relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-card text-ink">
+  return <section ref={page} data-product-page="devices" aria-label="设备工作台" className="@container/device relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-card text-ink">
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col @min-[840px]/device:flex-row">
     {reference ? <DeviceInspector actionRef={actionRef} context={context} devices={devices} reference={reference} selected={selected} provider={provider} instance={instance}
         controls={bridge} visible={visible} expanded={expanded} toggle={toggle} close={close} discover={discover} openCapabilities={() => setCapabilitiesOpen(true)} />
@@ -133,10 +176,10 @@ export function DeviceWorkbench({ context, instance, children, controls }: {
         <WorkbenchChild instanceId={children.screenInstanceId} context={context} ui={children.ui} />
       </div>}
     </div>
-    <WorkbenchDialog open={connectionOpen} onOpenChange={setConnectionOpen} title="连接与断开设备" description="通过当前运行的设备提供者连接地址，任务完成后刷新观测。">
+    <WorkbenchDialog open={connectionOpen} onOpenChange={setConnectionOpen} title="连接与断开设备" description="输入设备地址。连接或断开成功后，设备列表会自动刷新。">
       <WorkbenchTools kind="connection" context={context} reference={reference} provider={provider} />
     </WorkbenchDialog>
-    <WorkbenchDialog open={capabilitiesOpen} onOpenChange={setCapabilitiesOpen} title={selected?.model ?? reference?.localId ?? '设备能力'} description="按提供者声明调用实际能力；写入操作提交后不可回滚。" side="right">
+    <WorkbenchDialog open={capabilitiesOpen} onOpenChange={setCapabilitiesOpen} title={(reference && profile(reference)?.alias) ?? selected?.model ?? reference?.localId ?? '设备工具'} description="选择常用工具，或展开高级操作手动输入参数。" side="right">
       <WorkbenchTools kind="capabilities" context={context} reference={reference} provider={provider} onShowPane={showPane} />
     </WorkbenchDialog>
   </section>;

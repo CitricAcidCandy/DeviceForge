@@ -1,5 +1,7 @@
 .ui-file-field { display: grid; gap: 10px; min-width: 0; }
-.ui-file-dropzone { position: relative; border: 1px dashed color-mix(in srgb, var(--info) 45%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--info) 3%, var(--card)); transition: border-color 150ms, background 150ms; }
+.ui-file-dropzone { position: relative; border: 1px dashed color-mix(in srgb, var(--info) 45%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--info) 3%, var(--card)); transition: border-color 150ms, background-color 150ms, box-shadow 150ms; }
+.ui-file-icon { transition: translate 150ms ease-out; }
+.ui-file-dropzone:not([data-disabled='true']):is(:hover, :focus-within, [data-dragging='true']) .ui-file-icon { translate: 0 var(--card-lift, -2px); }
 .ui-file-dropzone[data-dragging='true'], .ui-file-dropzone:focus-within { border-color: var(--info); background: color-mix(in srgb, var(--info) 8%, var(--card)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 12%, transparent); }
 .ui-file-dropzone[data-invalid='true'] { border-color: var(--destructive); }
 .ui-file-dropzone[data-disabled='true'] { opacity: 0.55; }

@@ -105,5 +105,5 @@ export function useOperationAvailable(services: SettingsServices, operation: str
 }
 export function OperationNotice({ services, operation }: { services: SettingsServices; operation: string }) {
   return useOperationAvailable(services, operation) ? null :
-    <p role="status" className="text-[12px] leading-6 text-muted-foreground">操作目录尚未提供此功能，请启用对应服务器插件后重新读取。</p>;
+    <p role="status" className="text-[12px] leading-6 text-muted-foreground">暂时无法读取配置，请检查服务器是否启用了设置插件。</p>;
 }

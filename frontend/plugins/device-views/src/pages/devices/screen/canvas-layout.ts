@@ -12,7 +12,9 @@ const hidden: CSSProperties = { display: 'none' };
 
 // 从整行宽度中扣除原生控件。已渲染的插件按钮（包括更多）不能反过来减少容量。
 function toolbarSlots(toolbar: HTMLElement, row: HTMLElement, status: HTMLElement | null, count: number) {
-  const native = toolbar.getBoundingClientRect().width - count * buttonStep;
+  const extra = Array.from(toolbar.querySelectorAll<HTMLElement>(':scope > [data-canvas-tool-id]'))
+    .reduce((sum, button) => sum + button.getBoundingClientRect().width - 36, 0);
+  const native = toolbar.getBoundingClientRect().width - count * buttonStep - extra;
   const available = row.getBoundingClientRect().width - native - gap;
   const label = status?.querySelector<HTMLElement>('.truncate');
   const clipped = label ? Math.max(0, label.scrollWidth - label.clientWidth) : 0;

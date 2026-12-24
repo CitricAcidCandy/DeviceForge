@@ -2,17 +2,24 @@
 
 use super::{ApiError, decode, encode, error};
 use apk_application::debugger::{
-    DebugCommandRequest, DebugTarget, DebugTool, DebuggerService, SessionRequest,
+    DebugCommandRequest, DebugTarget, DebugTool, DebuggerError, DebuggerService, ErrorCode,
+    SessionRequest,
 };
 use axum::http::StatusCode;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+mod revision;
+const SHELL: &str = "deviceforge_shell";
+
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum SnapshotScope {
     #[default]
+    Current,
     Workbench,
     BrowserPlugin,
 }
@@ -35,6 +42,9 @@ pub(super) struct UiSnapshotInput {
     root_id: Option<String>,
     #[serde(default)]
     plugin_id: Option<String>,
+    /// current 使用 revision；旧范围使用 snapshot_revision。基线不可用时返回全量。
+    #[serde(default)]
+    since_revision: Option<String>,
     view: SnapshotView,
     #[serde(default = "default_true")]
     visible_only: bool,
@@ -74,133 +84,334 @@ fn is_interactive(role: &str) -> bool {
         .any(|r| role.eq_ignore_ascii_case(r))
 }
 
-fn compact_node_arrays(
-    nodes: &[Value],
-    visible_only: bool,
-    interactive_only: bool,
-    limit: usize,
-) -> (Vec<Value>, Vec<String>, Vec<String>, usize, bool) {
-    let mut elements = Vec::new();
-    let mut navigation = Vec::new();
-    let mut dialogs = Vec::new();
-    let mut total_matching = 0usize;
-
-    for node in nodes {
-        let Some(obj) = node.as_object() else {
-            continue;
-        };
-        if visible_only && (node["hidden"] == "yes" || node["visible"] == "no") {
-            continue;
-        }
-        let role = obj.get("role").and_then(Value::as_str).unwrap_or("unknown");
-        let name = obj
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .trim();
-        let id = obj.get("id").and_then(Value::as_str).unwrap_or_default();
-
-        if role.eq_ignore_ascii_case("dialog")
-            && !name.is_empty()
-            && !dialogs.contains(&name.to_owned())
-        {
-            dialogs.push(name.to_owned());
-        }
-        if matches!(role, "tab" | "link" | "menuitem")
-            && !name.is_empty()
-            && navigation.len() < 20
-            && !navigation.contains(&name.to_owned())
-        {
-            navigation.push(name.to_owned());
-        }
-        if interactive_only && !is_interactive(role) {
-            continue;
-        }
-        total_matching += 1;
-        if elements.len() < limit {
-            elements.push(json!([id, role, name]));
-        }
+// 节点编号只在本次只读快照内有效；不要把每次重建的采集器命名空间当作内容变化。
+fn local_id(id: &str) -> &str {
+    if let Some((prefix, serial)) = id.split_once(':')
+        && prefix
+            .strip_prefix("ui-")
+            .is_some_and(|s| s.parse::<u64>().is_ok())
+        && serial.parse::<u64>().is_ok()
+    {
+        return serial;
     }
-    let truncated = total_matching > elements.len();
-    (elements, navigation, dialogs, total_matching, truncated)
+    id
 }
 
 fn project_ui_tree(raw: &Value, input: &UiSnapshotInput, target: &DebugTarget) -> Value {
     let payload = raw.get("response").unwrap_or(raw);
     if payload.get("error").is_some() || raw.get("state").is_some_and(|s| s != "succeeded") {
-        return json!({"status":"capture_failed", "state":raw["state"],"error":payload["error"]});
+        return json!({"status":"capture_failed","state":raw["state"],
+            "code":payload["error"]["code"].as_str(),"target":target_summary(target)});
     }
     if matches!(
         payload["status"].as_str(),
         Some("root_required" | "not_instantiated")
     ) {
-        return json!({"status":payload["status"],"reason":payload["reason"],"roots":payload["roots"],"target":target});
+        let roots: Vec<_> = payload["roots"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r["root_id"].as_str())
+            .take(16)
+            .map(|id| json!({"root_id":id}))
+            .collect();
+        return json!({"status":payload["status"],"scope":input.scope,"roots":roots,"target":target_summary(target)});
     }
-    // 浏览器桥返回 {root_id, tree: {nodes, page, coverage, revision}}。兼容早期平铺回执。
     let tree = payload.get("tree").unwrap_or(payload);
     let Some(nodes) = tree
         .get("nodes")
         .or_else(|| tree.get("items"))
         .and_then(Value::as_array)
     else {
-        return json!({"status":"tree_unavailable", "reason":"回执缺少 UI 节点，无法判断界面是否为空"});
+        return json!({"status":"tree_unavailable","reason":"回执缺少 UI 节点，无法判断界面是否为空"});
     };
     let incomplete = !tree["page"]["nextOffset"].is_null()
         || tree["coverage"]["truncation"]
             .as_array()
             .is_some_and(|a| !a.is_empty());
-    let workspace = payload
-        .get("title")
-        .or_else(|| payload.get("workspace"))
-        .or_else(|| payload.get("root_id"))
-        .and_then(Value::as_str)
-        .unwrap_or("DeviceForge 工作台");
-    let revision = tree
-        .get("revision")
-        .or_else(|| raw.get("revision"))
-        .cloned()
-        .unwrap_or(Value::Null);
-
-    let (elements, navigation, dialogs, total_matching, truncated) = compact_node_arrays(
-        nodes,
-        input.visible_only,
-        input.interactive_only,
-        input.limit.clamp(1, 200) as usize,
-    );
-
-    let scope_str = match input.scope {
-        SnapshotScope::Workbench => "workbench",
-        SnapshotScope::BrowserPlugin => "browser_plugin",
-    };
-
-    let mut out = json!({
-        "status": "ok",
-        "scope": scope_str,
-        "surface_note": "此快照仅代表本机浏览器工作台或浏览器插件界面，不代表 Android/iOS 连接设备屏幕。",
-        "target": {
-            "instance_id": target.instance_id,
-            "plugin_id": target.plugin_id,
-            "generation": target.generation,
-        },
-        "workspace": workspace,
-        "navigation": navigation,
-        "dialogs": dialogs,
-        "revision": revision,
-        "total_elements": total_matching,
-        "root_id":payload["root_id"],
-        "truncated": truncated || incomplete,
-        "coverage":tree["coverage"],
-    });
+    let limit = input.limit.clamp(1, 200) as usize;
+    let mut elements = Vec::new();
+    let mut navigation = Vec::new();
+    let mut dialogs = Vec::new();
+    let mut messages = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut total = 0;
+    for node in nodes {
+        if input.visible_only
+            && (node["hidden"] == "yes"
+                || node["hidden"] == true
+                || node["visible"] == "no"
+                || node["visible"] == false)
+        {
+            continue;
+        }
+        let role = node["role"].as_str().unwrap_or_default().trim();
+        let name = node["name"].as_str().unwrap_or_default().trim();
+        if matches!(role, "dialog" | "alertdialog") {
+            let label = if name.is_empty() { role } else { name };
+            if !dialogs.contains(&label) && dialogs.len() < 20 {
+                dialogs.push(label);
+            }
+        }
+        if role.is_empty() || name.is_empty() {
+            continue;
+        }
+        if input.scope == SnapshotScope::Current
+            && matches!(role, "heading" | "alert" | "status" | "paragraph")
+            && messages.len() < 8
+            && !messages.contains(&name)
+        {
+            messages.push(name);
+        }
+        if matches!(role, "tab" | "link" | "menuitem")
+            && navigation.len() < 20
+            && !navigation.contains(&name)
+        {
+            navigation.push(name);
+        }
+        if input.interactive_only && !is_interactive(role) {
+            continue;
+        }
+        let id = node["id"].as_str().unwrap_or_default().trim();
+        let id = if input.scope == SnapshotScope::Current {
+            local_id(id)
+        } else {
+            id
+        };
+        if id.is_empty() || !seen.insert(id) {
+            continue;
+        }
+        total += 1;
+        if elements.len() < limit {
+            elements.push(
+                if input.scope == SnapshotScope::Current
+                    && (node["disabled"] == "yes" || node["disabled"] == true)
+                {
+                    json!([id, role, name, "disabled"])
+                } else {
+                    json!([id, role, name])
+                },
+            );
+        }
+    }
+    let mut out = json!({"status":"ok","root_id":payload["root_id"].as_str(),
+        "total_elements":total,"truncated":incomplete || total > elements.len()});
+    if input.scope != SnapshotScope::Current || !navigation.is_empty() {
+        out["navigation"] = json!(navigation);
+    }
+    if input.scope != SnapshotScope::Current || !dialogs.is_empty() {
+        out["dialogs"] = json!(dialogs);
+    }
+    if !messages.is_empty() {
+        out["messages"] = json!(messages);
+    }
     if input.view == SnapshotView::Elements || !elements.is_empty() {
         out["elements"] = Value::Array(elements);
     }
-    if nodes.is_empty() {
-        out["raw_summary"] = json!({
-            "has_nodes": false,
-            "hint": "浏览器返回的 UI 结构树为空或格式不含 nodes 列表；如需完整原始树，请使用 debug_session + debug_ui_tree。"
-        });
+    if input.scope != SnapshotScope::Current {
+        out["scope"] = json!(input.scope);
+        out["target"] = target_summary(target);
+        out["surface_note"] = json!(
+            "此快照仅代表本机浏览器工作台或浏览器插件界面，不代表 Android/iOS 连接设备屏幕。"
+        );
+        out["workspace"] = json!(
+            payload
+                .get("title")
+                .or_else(|| payload.get("workspace"))
+                .or_else(|| payload.get("root_id"))
+                .and_then(Value::as_str)
+                .unwrap_or("DeviceForge 工作台")
+        );
+        out["revision"] = tree
+            .get("revision")
+            .or_else(|| raw.get("revision"))
+            .cloned()
+            .unwrap_or_default();
+        out["coverage"] = tree["coverage"].clone();
+        if nodes.is_empty() {
+            out["raw_summary"] = json!({"has_nodes":false,"hint":"浏览器返回空 UI 树；可用 debug_session + debug_ui_tree 核对。"});
+        }
     }
     out
+}
+
+// 浏览器应答和下一次只读采集可能同时访问状态锁。先登记唤醒，再尝试操作。
+// 只等待短时 Busy，不延长已入队的命令时限，也不重试超时或业务错误。
+async fn snapshot_access<T, F: Future<Output = Result<T, DebuggerError>>>(
+    debugger: &DebuggerService,
+    mut access: impl FnMut() -> F,
+) -> Result<T, ApiError> {
+    use tokio::time::{Duration, Instant, timeout_at};
+    let until = Instant::now() + Duration::from_millis(150);
+    loop {
+        let unlocked = debugger.realtime_unlocked();
+        match access().await {
+            Err(e) if e.code == ErrorCode::Busy => {
+                if Instant::now() >= until || timeout_at(until, unlocked).await.is_err() {
+                    return Err(error(e));
+                }
+            }
+            result => return result.map_err(error),
+        }
+    }
+}
+
+async fn capture(
+    debugger: &Arc<DebuggerService>,
+    target: &DebugTarget,
+    current: bool,
+    root_id: Option<&str>,
+) -> Result<Value, ApiError> {
+    struct TemporarySession<'a>(&'a Arc<DebuggerService>, String);
+    impl Drop for TemporarySession<'_> {
+        fn drop(&mut self) {
+            if self
+                .0
+                .close_session(&self.1)
+                .is_err_and(|e| e.code == ErrorCode::Busy)
+                && let Ok(runtime) = tokio::runtime::Handle::try_current()
+            {
+                let debugger = Arc::clone(self.0);
+                let id = self.1.clone();
+                runtime.spawn(async move {
+                    let _ = snapshot_access(&debugger, || {
+                        std::future::ready(debugger.close_session(&id))
+                    })
+                    .await;
+                });
+            }
+        }
+    }
+    let session = snapshot_access(debugger, || {
+        std::future::ready(debugger.open_session(SessionRequest {
+            target: target.clone(),
+        }))
+    })
+    .await?;
+    let session = TemporarySession(debugger, session.session_id);
+    let mut probe = current;
+    loop {
+        let mut parameters = if probe {
+            json!({"view":"current"})
+        } else {
+            json!({"limit":500})
+        };
+        if let Some(id) = root_id {
+            parameters["root_id"] = json!(id);
+        }
+        let result = snapshot_access(debugger, || {
+            debugger.execute(DebugCommandRequest {
+                session_id: session.1.clone(),
+                tool: DebugTool::UiTree,
+                parameters: parameters.clone(),
+            })
+        })
+        .await?;
+        let raw = encode(result)?;
+        // 旧桥严格拒绝未知 view。只有明确的参数拒绝才回退；超时和权限失败绝不重试。
+        if probe && raw["response"]["error"]["code"] == "debugger_invalid_parameters" {
+            probe = false;
+            continue;
+        }
+        return Ok(raw);
+    }
+}
+
+fn target_summary(target: &DebugTarget) -> Value {
+    json!({"instance_id":target.instance_id, "plugin_id":target.plugin_id, "generation":target.generation})
+}
+
+async fn current(
+    debugger: &Arc<DebuggerService>,
+    query: &UiSnapshotInput,
+    shell: &DebugTarget,
+    targets: &[DebugTarget],
+) -> Result<Value, ApiError> {
+    let shell_only = query.plugin_id.as_deref() == Some(SHELL);
+    let shell_root = query.root_id.as_deref().filter(|_| shell_only);
+    let raw = capture(debugger, shell, true, shell_root).await?;
+    let mut workbench = project_ui_tree(&raw, query, shell);
+    if workbench["status"] != "ok" {
+        return Ok(workbench);
+    }
+    let mounts = raw["response"]["candidates"].as_array();
+    let mut visible = Vec::new();
+    if let Some(mounts) = mounts {
+        for item in mounts {
+            let Some(root) = item["root_id"]
+                .as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 256)
+            else {
+                continue;
+            };
+            let Some(plugin) = item["plugin_id"].as_str() else {
+                continue;
+            };
+            if plugin == SHELL
+                || query.plugin_id.as_deref().is_some_and(|id| id != plugin)
+                || query.root_id.as_deref().is_some_and(|id| id != root)
+            {
+                continue;
+            }
+            // 公开锚点只是路由证据，不是读取授权。必须命中同一浏览器登记的精确代次。
+            if let Some(target) = targets.iter().find(|t| {
+                t.instance_id == shell.instance_id
+                    && t.plugin_id == plugin
+                    && t.generation.is_some()
+                    && t.generation.as_deref() == item["generation"].as_str()
+            }) {
+                visible.push((target, root, item["rank"].as_u64().unwrap_or(0)));
+            }
+        }
+    }
+    let best = visible.iter().map(|v| v.2).max().unwrap_or(0);
+    visible.retain(|v| v.2 == best);
+    if visible.len() > 1 {
+        let candidates: Vec<_> = visible
+            .iter()
+            .take(16)
+            .map(|(t, root, _)| json!({"plugin_id":t.plugin_id,"root_id":root}))
+            .collect();
+        return Ok(
+            json!({"status":"ambiguous_target","scope":"current","instance_id":shell.instance_id,
+            "candidates":candidates,"truncated":visible.len()>16}),
+        );
+    }
+    let mut active = Value::Null;
+    if let Some((target, root, _)) = visible.first() {
+        let raw = capture(debugger, target, true, Some(root)).await?;
+        active = project_ui_tree(&raw, query, target);
+        if active["status"] != "ok" {
+            return Ok(active);
+        }
+        if active["root_id"] != *root {
+            return Ok(json!({"status":"target_changed","scope":"current"}));
+        }
+        active["plugin_id"] = json!(target.plugin_id);
+        active["generation"] = json!(target.generation);
+    } else if !shell_only && (query.plugin_id.is_some() || query.root_id.is_some()) {
+        return Ok(json!({"status":"target_not_found","scope":"current",
+            "hint":"未确认指定挂载根可见；可显式使用 browser_plugin 或 workbench"}));
+    }
+    let mut dialogs = Vec::new();
+    for part in [&mut workbench, &mut active] {
+        if let Some(fields) = part.as_object_mut() {
+            fields.remove("status");
+            if let Some(Value::Array(names)) = fields.remove("dialogs") {
+                for name in names {
+                    if !dialogs.contains(&name) {
+                        dialogs.push(name);
+                    }
+                }
+            }
+        }
+    }
+    let mut result = json!({"status":"ok","scope":"current","instance_id":shell.instance_id,
+        "workbench":workbench,"active_plugin":active,"dialogs":dialogs});
+    if mounts.is_none() {
+        result["fallback"] = json!("legacy_workbench_only");
+    }
+    Ok(result)
 }
 
 pub(super) async fn snapshot(
@@ -215,101 +426,98 @@ pub(super) async fn snapshot(
         ));
     }
     let query: UiSnapshotInput = decode(input)?;
-    let instances = debugger.instances().map_err(error)?;
-    let targets = debugger.targets().map_err(error)?;
-    let scope_str = match query.scope {
-        SnapshotScope::Workbench => "workbench",
-        SnapshotScope::BrowserPlugin => "browser_plugin",
-    };
-
+    let scope = query.scope;
+    let instances = snapshot_access(debugger, || std::future::ready(debugger.instances())).await?;
     if instances.is_empty() {
-        return Ok(json!({
-            "status": "no_browser_connected",
-            "scope": scope_str,
-            "browser_instance_count": instances.len(),
-            "browser_target_count": targets.len(),
-            "reason": "当前实例未检测到已注册的本机浏览器调试目标。",
-            "hint": "可调用 deviceforge.instance_info 核对当前工作台地址与实例 ID；确认已在本机回环地址打开 DeviceForge 工作台且未禁用内置调试器。",
-        }));
+        return Ok(
+            json!({"status":"no_browser_connected","scope":scope,"browser_instance_count":0,
+            "browser_target_count":0,"hint":"用 deviceforge.instance_info 核对工作台地址并在本机浏览器打开工作台。"}),
+        );
     }
-
-    let mut candidates: Vec<DebugTarget> = targets
-        .into_iter()
+    let targets = snapshot_access(debugger, || std::future::ready(debugger.targets())).await?;
+    let candidates: Vec<_> = targets
+        .iter()
         .filter(|t| {
-            // 默认外壳负责工作台；内置调试器本身是另一项浏览器插件。
-            let shell = t.plugin_id == "deviceforge_shell";
-            (shell == (query.scope == SnapshotScope::Workbench))
-                && query
-                    .instance_id
-                    .as_deref()
-                    .is_none_or(|id| t.instance_id.as_deref() == Some(id))
-                && query
-                    .plugin_id
-                    .as_deref()
-                    .is_none_or(|pid| t.plugin_id == pid)
+            query
+                .instance_id
+                .as_deref()
+                .is_none_or(|id| t.instance_id.as_deref() == Some(id))
+                && match scope {
+                    SnapshotScope::Current => t.plugin_id == SHELL,
+                    SnapshotScope::Workbench | SnapshotScope::BrowserPlugin => {
+                        (t.plugin_id == SHELL) == (scope == SnapshotScope::Workbench)
+                            && query
+                                .plugin_id
+                                .as_deref()
+                                .is_none_or(|pid| t.plugin_id == pid)
+                    }
+                }
         })
         .collect();
-
-    if candidates.is_empty() {
-        return Ok(json!({
-            "status": "target_not_found",
-            "scope": scope_str,
-            "hint": "当前范围内没有匹配目标。用 debug_targets(scope=browser) 查看候选。workbench 仅匹配默认外壳，其他浏览器插件请指定 scope=browser_plugin 和 plugin_id。",
-        }));
-    }
-
-    if candidates.len() > 1 {
-        let summary: Vec<Value> = candidates
+    let [target] = candidates.as_slice() else {
+        if candidates.is_empty() {
+            return Ok(json!({"status":"target_not_found","scope":scope,
+                "hint":"用 debug_targets(scope=browser) 查看候选；非默认外壳可显式指定 browser_plugin 和 plugin_id。"}));
+        }
+        let summary: Vec<_> = candidates
             .iter()
+            .take(16)
             .map(|t| {
-                json!({
-                    "instance_id": t.instance_id,
-                    "plugin_id": t.plugin_id,
-                    "generation": t.generation,
-                })
+                if scope == SnapshotScope::Current {
+                    json!({"instance_id":t.instance_id})
+                } else {
+                    target_summary(t)
+                }
             })
             .collect();
-        return Ok(json!({
-            "status": "ambiguous_target",
-            "scope": scope_str,
-            "candidates": summary,
-            "hint": "检测到多个候选浏览器目标，请传入 instance_id 和/或 plugin_id 明确指定，系统不会擅自选择。",
-        }));
-    }
-
-    let target = candidates.remove(0);
-    let session = debugger
-        .open_session(SessionRequest {
-            target: target.clone(),
-        })
-        .map_err(error)?;
-    // 请求被取消时也关闭短期观察会话。
-    struct TemporarySession<'a>(&'a DebuggerService, String);
-    impl Drop for TemporarySession<'_> {
-        fn drop(&mut self) {
-            let _ = self.0.close_session(&self.1);
-        }
-    }
-    let session = TemporarySession(debugger, session.session_id);
-    let mut params = json!({"limit": 500});
-    if let Some(root_id) = &query.root_id {
-        params["root_id"] = json!(root_id);
-    }
-    let result = debugger
-        .execute(DebugCommandRequest {
-            session_id: session.1.clone(),
-            tool: DebugTool::UiTree,
-            parameters: params,
-        })
-        .await;
-    let raw = encode(result.map_err(error)?)?;
-    Ok(project_ui_tree(&raw, &query, &target))
+        return Ok(
+            json!({"status":"ambiguous_target","scope":scope,"candidates":summary,
+            "truncated":candidates.len()>16}),
+        );
+    };
+    let result = if scope == SnapshotScope::Current {
+        current(debugger, &query, target, &targets).await?
+    } else {
+        let raw = capture(debugger, target, false, query.root_id.as_deref()).await?;
+        project_ui_tree(&raw, &query, target)
+    };
+    Ok(revision::reply(result, &query))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use apk_application::debugger::{BridgePlugin, BridgeRegistration};
+
+    #[tokio::test(start_paused = true)]
+    async fn snapshot_waits_for_unlock_only_on_busy() {
+        let debugger = DebuggerService::new();
+        let mut attempts = 0;
+        let result = snapshot_access(&debugger, || {
+            attempts += 1;
+            // Simulate unlock before the caller first awaits the notification.
+            debugger.instances().unwrap();
+            std::future::ready(if attempts == 1 {
+                Err(DebuggerError {
+                    code: ErrorCode::Busy,
+                    message: String::new(),
+                })
+            } else {
+                Ok(42)
+            })
+        })
+        .await;
+        assert!(matches!(result, Ok(42)));
+        assert_eq!(attempts, 2);
+        let timeout = snapshot_access(&debugger, || {
+            std::future::ready(Err::<(), _>(DebuggerError {
+                code: ErrorCode::Busy,
+                message: String::new(),
+            }))
+        })
+        .await;
+        assert_eq!(timeout.unwrap_err().1.code, "debugger_busy");
+    }
 
     #[tokio::test]
     async fn reports_no_browser_connected_immediately() {
@@ -318,7 +526,7 @@ mod tests {
             .await
             .unwrap_or_else(|e| panic!("{}", e.1.code));
         assert_eq!(res["status"], "no_browser_connected");
-        assert_eq!(res["scope"], "workbench");
+        assert_eq!(res["scope"], "current");
         assert!(res["hint"].as_str().unwrap().contains("instance_info"));
     }
 
@@ -372,6 +580,7 @@ mod tests {
             instance_id: None,
             root_id: None,
             plugin_id: None,
+            since_revision: None,
             view: SnapshotView::Summary,
             visible_only: true,
             interactive_only: true,
@@ -379,7 +588,9 @@ mod tests {
         };
         let out = project_ui_tree(&raw, &input, &target);
         assert_eq!(out["workspace"], "设备工作台");
-        assert_eq!(out["revision"], 32);
+        let legacy = revision::reply(out.clone(), &input);
+        assert_eq!(legacy["revision"], 32);
+        assert!(legacy["snapshot_revision"].is_string());
         assert_eq!(
             out["elements"],
             json!([["n0", "tab", "设备"], ["n1", "button", "截图"]])

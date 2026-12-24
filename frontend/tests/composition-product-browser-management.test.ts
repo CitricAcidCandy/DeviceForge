@@ -118,7 +118,7 @@ test('随附适配保留调试器真实来源，重复身份拒绝操作，订�
       subscribe: () => () => { released++; }, setEnabled: async () => { calls++; },
     },
     debugger: {
-      identity: { id: sameId, version: '0.1.0' }, snapshot: () => ({ phase: 'unavailable', message: '仅本机可用' }),
+      identity: { id: sameId, version: '0.1.1' }, snapshot: () => ({ phase: 'unavailable', message: '仅本机可用' }),
       subscribe: () => () => { released++; }, setEnabled: async () => { calls++; },
     },
   });

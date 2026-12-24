@@ -470,7 +470,8 @@ async fn upload_limits_cancelled_streams_and_reader_slots_stay_bounded() {
         store
             .prepare(PackageKind::Browser, PackageFormat::Zip, large)
             .await,
-        Err(Error::TooLarge)
+        Err(Error::LimitExceeded { actual, limit, unit: "字节", .. })
+            if actual == 65 * 1024 * 1024 && limit == 64 * 1024 * 1024
     ));
     store
         .prepare(

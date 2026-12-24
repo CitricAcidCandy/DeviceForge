@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { Dispose, HostContext } from '@deviceforge/plugin-sdk';
 import {
@@ -6,19 +6,31 @@ import {
   DropdownMenuRadioGroup, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@deviceforge/business-kit/react';
 import { deviceIdentity } from './contracts.ts';
+import { useDisplaySnapshot } from './profiles.ts';
+import { headerControls } from './header-registration.ts';
 import { createDeviceHeader } from './header-model.ts';
 import type { DeviceHeaderModel } from './header-model.ts';
 import { DeviceHeaderPreview, DeviceHeaderRow, HeaderIcon, headerRows, stateDot } from './header-presentation.tsx';
 import type { HeaderPreview, HeaderRow } from './header-presentation.tsx';
 import type { WorkbenchControls } from './workbench-controls.ts';
 
+function useHeaderControl(context: HostContext | undefined, id: string) {
+  return useCallback((node: HTMLButtonElement | null) => {
+    if (!node) return;
+    const dispose = context?.navigation?.bindControl?.(node, id);
+    if (dispose) return () => { void dispose(); };
+  }, [context, id]);
+}
+
 /** 顶栏选择与发现设备，工作台使用独立的切换面板。 */
-export function DeviceHeader({ model }: { readonly model: DeviceHeaderModel }) {
+export function DeviceHeader({ model, context }: { readonly model: DeviceHeaderModel; readonly context?: HostContext }) {
+  const selectRef = useHeaderControl(context, headerControls.selection.id);
   const { Button } = hostUi();
   const state = useSyncExternalStore(model.subscribe, model.snapshot, model.snapshot);
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<HeaderPreview | null>(null);
-  const rows = headerRows(state.devices);
+  const rows = headerRows(useDisplaySnapshot(context, state.devices));
+  const previewRow = preview && rows.find(row => deviceIdentity(row.device.reference) === deviceIdentity(preview.row.device.reference));
   const selectedKey = deviceIdentity(state.devices.selection);
   const current = rows.find((row) => deviceIdentity(row.device.reference) === selectedKey) ?? null;
   const online = rows.filter((row) => row.device.state === 'online');
@@ -37,7 +49,7 @@ export function DeviceHeader({ model }: { readonly model: DeviceHeaderModel }) {
     preview={showPreview} clear={() => setPreview(null)} />;
   return <div data-slot="device-context" className="inline-flex h-full min-w-0 max-w-full items-center">
     <DropdownMenu open={open} onOpenChange={(next) => { setOpen(next); if (!next) setPreview(null); }}>
-      <DropdownMenuTrigger asChild><button type="button" aria-label="选择当前设备"
+      <DropdownMenuTrigger asChild><button ref={selectRef} type="button" aria-label="选择当前设备"
         className="group inline-flex h-[38px] min-w-0 max-w-full items-center gap-2 rounded-full bg-studio-action-soft px-3.5 text-[14px] text-ink outline-none hover:bg-studio-selected focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-studio-selected">
         <HeaderIcon name="phone" className="size-[18px] shrink-0" />
         <span className="min-w-0 truncate font-semibold text-ink">{current ? current.device.model ?? current.device.reference.localId : '选择设备'}</span>
@@ -69,9 +81,10 @@ export function DeviceHeader({ model }: { readonly model: DeviceHeaderModel }) {
         {state.feedback && <div role={state.feedback.outcome === 'failed' || state.feedback.outcome === 'partial' ? 'alert' : 'status'}
           className="max-h-36 shrink-0 overflow-auto border-t border-hairline px-4 py-2 text-[11px] leading-5 text-body">
           <p>{state.feedback.message}</p>
-          {state.feedback.logId && <p className="select-all break-all font-mono text-[10px] text-faint">日志 {state.feedback.logId}</p>}
-          {state.feedback.details.filter((failure) => failure.logId && failure.logId !== state.feedback?.logId)
-            .map((failure) => <p key={failure.provider} className="select-all break-words text-faint">{failure.provider} · {failure.logId}</p>)}
+          {state.feedback.logId && !state.feedback.details.length && <p className="select-all break-all font-mono text-[10px] text-faint">日志 {state.feedback.logId}</p>}
+          {state.feedback.details.map(failure => <p key={failure.provider} className="select-all break-words text-faint">
+            {failure.provider}{failure.logId && <> · 日志 {failure.logId}</>}
+          </p>)}
         </div>}
         <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-hairline p-2">
           <DropdownMenuItem disabled={state.pending} className="h-9 cursor-pointer gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-ink data-[disabled]:text-ghost"
@@ -84,17 +97,18 @@ export function DeviceHeader({ model }: { readonly model: DeviceHeaderModel }) {
         </div>
       </DropdownMenuContent>
     </DropdownMenu>
-    {open && preview && rows.some((row) => deviceIdentity(row.device.reference) === deviceIdentity(preview.row.device.reference)) && <DeviceHeaderPreview preview={preview} />}
+    {open && preview && previewRow && <DeviceHeaderPreview preview={{ ...preview, row: previewRow }} />}
   </div>;
 }
 
-function ConnectedHeader({ controls, model }: { readonly controls: WorkbenchControls; readonly model: DeviceHeaderModel }) {
+function ConnectedHeader({ controls, model, context }: { readonly controls: WorkbenchControls; readonly model: DeviceHeaderModel; readonly context: HostContext }) {
+  const selectRef = useHeaderControl(context, headerControls.selection.id);
   const header = useSyncExternalStore(controls.subscribe, controls.snapshot, controls.snapshot);
-  if (!header) return <DeviceHeader model={model} />;
+  if (!header) return <DeviceHeader model={model} context={context} />;
   const { actions } = header;
   if (!actions) return null;
   return <div data-slot="device-context" className="flex flex-wrap items-center gap-2">
-    <button type="button" aria-expanded={actions.initial ? undefined : actions.expanded} aria-label={actions.initial ? '选择设备' : actions.expanded ? '收起设备选择' : '切换设备'}
+    <button ref={selectRef} type="button" aria-expanded={actions.initial ? undefined : actions.expanded} aria-label={actions.initial ? '选择设备' : actions.expanded ? '收起设备选择' : '切换设备'}
       onClick={(event) => actions.toggle(event.currentTarget)}
       className="group flex h-[38px] items-center justify-center gap-2.5 rounded-full bg-studio-action-soft px-3.5 text-[14px] font-medium text-studio-black hover:bg-studio-selected focus-visible:outline-primary aria-expanded:bg-studio-selected">
       <HeaderIcon name="phone" className="size-5" />{actions.initial ? '选择设备' : '切换设备'}
@@ -103,21 +117,23 @@ function ConnectedHeader({ controls, model }: { readonly controls: WorkbenchCont
   </div>;
 }
 
-function ConnectDevice({ controls }: { readonly controls: WorkbenchControls }) {
+function ConnectDevice({ controls, context }: { readonly controls: WorkbenchControls; readonly context: HostContext }) {
+  const ref = useHeaderControl(context, headerControls.connection.id);
   const actions = useSyncExternalStore(controls.subscribe, controls.snapshot, controls.snapshot)?.actions;
   if (!actions) return null;
-  return <button type="button" title="连接设备" aria-label="连接设备" onClick={actions.connect} className="grid h-10 w-[46px] place-items-center rounded-[10px] bg-studio-black text-studio-white hover:bg-studio-divider focus-visible:outline-primary">
+  return <button ref={ref} type="button" title="连接设备" aria-label="连接设备" onClick={actions.connect} className="grid h-10 w-[46px] place-items-center rounded-[10px] bg-studio-black text-studio-white hover:bg-studio-divider focus-visible:outline-primary">
     <HeaderIcon name="connect" className="size-5" />
   </button>;
 }
 
-function DiscoverDevices({ controls }: { readonly controls: WorkbenchControls }) {
+function DiscoverDevices({ controls, context }: { readonly controls: WorkbenchControls; readonly context: HostContext }) {
+  const ref = useHeaderControl(context, headerControls.discovery.id);
   const { pending, notice } = useSyncExternalStore(controls.subscribe, controls.discoverySnapshot, controls.discoverySnapshot);
   const label = pending ? '正在发现设备' : '重新发现设备';
   return <div className="flex items-center gap-1">
     {pending && <button type="button" aria-label="取消等待设备发现" onClick={controls.cancelDiscovery}
       className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-surface-hover">取消</button>}
-    <button type="button" title={label} aria-label={label} disabled={pending} onClick={() => void controls.discover()} className="grid size-10 place-items-center rounded-lg enabled:hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring">
+    <button ref={ref} type="button" title={label} aria-label={label} disabled={pending} onClick={() => void controls.discover()} className="grid size-10 place-items-center rounded-lg enabled:hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring">
       <HeaderIcon name="refresh" className={`size-[18px] ${pending ? 'animate-spin motion-reduce:animate-none' : ''}`} />
     </button>
     {notice && <span role="status" className="max-w-44 text-xs">{notice}</span>}
@@ -125,13 +141,13 @@ function DiscoverDevices({ controls }: { readonly controls: WorkbenchControls })
 }
 
 export function mountDeviceHeader(target: HTMLElement, context: HostContext, controls?: WorkbenchControls, placement: 'context' | 'tools' | 'primary' = 'context'): Dispose {
-  if (placement === 'primary' && controls) return hostUi().mountReact(target, <ConnectDevice controls={controls} />);
-  if (placement === 'tools' && controls) return hostUi().mountReact(target, <DiscoverDevices controls={controls} />);
-  if (controls?.headerModel) return hostUi().mountReact(target, <ConnectedHeader controls={controls} model={controls.headerModel} />);
+  if (placement === 'primary' && controls) return hostUi().mountReact(target, <ConnectDevice controls={controls} context={context} />);
+  if (placement === 'tools' && controls) return hostUi().mountReact(target, <DiscoverDevices controls={controls} context={context} />);
+  if (controls?.headerModel) return hostUi().mountReact(target, <ConnectedHeader controls={controls} model={controls.headerModel} context={context} />);
   const model = createDeviceHeader(context);
   const releaseModel = context.onDispose(model.dispose);
   let releaseUi: Dispose;
-  try { releaseUi = hostUi().mountReact(target, <DeviceHeader model={model} />); }
+  try { releaseUi = hostUi().mountReact(target, <DeviceHeader model={model} context={context} />); }
   catch (error) { void releaseModel(); throw error; }
   let released = false;
   return async () => {

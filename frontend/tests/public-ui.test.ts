@@ -101,11 +101,65 @@ test('mountReact：用宿主组件渲染到插件节点，释放后清空', asyn
     await act(async () => { unmount = ui.mountReact(host, createElement(ui.Button, { type: 'button' }, '插件按钮')); });
     const rendered = host.querySelector('button');
     assert.equal(rendered?.textContent, '插件按钮');
+    assert.equal(rendered?.dataset['feedback'], 'press');
     // 类名带着宿主主题里的令牌，证明用的是宿主那套组件，而不是插件自带的副本。
     assert.equal(rendered?.className.includes('bg-primary'), true);
     await act(async () => { await unmount(); });
     assert.equal(host.innerHTML, '');
   } finally {
+    release();
+  }
+});
+
+test('公共按钮 asChild 保留链接、焦点和点击语义，不嵌套按钮', async () => {
+  const release = (await installPublicUi())();
+  const host = windowRef.document.createElement('div');
+  windowRef.document.body.append(host);
+  const ui = hostUi();
+  let clicks = 0;
+  let unmount: ReturnType<typeof ui.mountReact> = () => {};
+  try {
+    await act(async () => {
+      unmount = ui.mountReact(host, createElement(ui.Button, { asChild: true, onClick: () => { clicks++; } },
+        createElement('a', { href: '#section', onClick: (event) => event.preventDefault() }, '查看详情')));
+    });
+    const link = host.querySelector('a');
+    assert.ok(link);
+    assert.equal(host.querySelector('button'), null);
+    assert.equal(link.dataset['feedback'], 'press');
+    link.focus();
+    link.click();
+    assert.equal(windowRef.document.activeElement, link);
+    assert.equal(clicks, 1);
+  } finally {
+    await act(async () => { await unmount(); });
+    host.remove();
+    release();
+  }
+});
+
+test('静态卡片不提示点击，进度条显示比例与读屏数值一致', async () => {
+  const release = (await installPublicUi())();
+  const ui = hostUi();
+  const host = windowRef.document.createElement('div');
+  let unmount: ReturnType<typeof ui.mountReact> = () => {};
+  try {
+    await act(async () => {
+      unmount = ui.mountReact(host, createElement('section', null,
+        createElement(ui.Card, {}, '概览'),
+        createElement(ui.Card, { role: 'button', onClick() {} }, '详情'),
+        createElement(ui.Progress, { value: 2, max: 8 })));
+    });
+    const cards = host.querySelectorAll<HTMLElement>('[data-slot="card"]');
+    assert.equal(cards.length, 2);
+    assert.equal(cards[0]?.dataset['feedback'], undefined);
+    assert.equal(cards[1]?.dataset['feedback'], 'card');
+    const progress = host.querySelector('[role="progressbar"]');
+    assert.equal(progress?.getAttribute('aria-valuenow'), '2');
+    assert.equal(progress?.getAttribute('aria-valuemax'), '8');
+    assert.equal(progress?.querySelector<HTMLElement>('[data-slot="progress-indicator"]')?.style.width, '25%');
+  } finally {
+    await act(async () => { await unmount(); });
     release();
   }
 });

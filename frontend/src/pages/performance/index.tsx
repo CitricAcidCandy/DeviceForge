@@ -223,41 +223,47 @@ function SessionDrawer({
   return (
     <div className="flex flex-col gap-5 p-4">
       <section className="flex flex-col gap-2">
-        <h3 className="text-[12px] font-medium text-[color:var(--text-muted)]">会话历史</h3>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-[12px] font-medium text-[color:var(--text-muted)]">历史会话</h3>
+          {pending && <span role="status" className="text-[12px] text-[color:var(--text-faint)]">正在读取…</span>}
+        </div>
         <div className="flex items-end gap-2">
-          <Field label="会话 ID" value={loadId} onChange={onLoadIdChange} placeholder="已知会话 ID" />
+          <Field label="会话 ID" value={loadId} onChange={onLoadIdChange} placeholder="粘贴会话 ID" />
           <Button size="sm" variant="outline" disabled={!loadId || pending} onClick={onLoad}>
-            读取
+            打开
           </Button>
         </div>
         {sessions.length === 0 ? (
-          <p className="text-[12px] text-[color:var(--text-faint)]">没有历史会话</p>
+          <p className="text-[12px] text-[color:var(--text-faint)]">{pending ? '正在加载历史会话…' : '还没有历史会话'}</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {sessions.map((item) => (
               <li key={item.id}>
-                <button
+                <Button
                   type="button"
+                  size="sm"
+                  variant={item.id === current?.id ? 'secondary' : 'ghost'}
                   data-current={item.id === current?.id}
+                  aria-pressed={item.id === current?.id}
                   disabled={pending}
                   onClick={() => onSelect(item.id)}
-                  className="flex w-full items-baseline justify-between gap-3 rounded-md px-2 py-1 text-left text-[13px] hover:bg-[color:var(--surface-hover)] data-[current=true]:bg-[color:var(--accent)]"
+                  className="h-auto w-full justify-between rounded-md px-2 py-1.5 text-left text-[13px] data-[current=true]:bg-[color:var(--accent)]"
                 >
                   <span className="truncate">{item.request.target.package}</span>
-                  <span className="shrink-0 font-mono text-[12px] text-[color:var(--text-faint)]">
-                    {stateLabel[item.state]} · {item.samples} 点
+                  <span className="shrink-0 text-[12px] text-[color:var(--text-faint)]">
+                    {stateLabel[item.state]} · {item.samples} 个样本
                   </span>
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
         )}
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" disabled={pending} onClick={onRefresh}>
-            刷新
+            刷新历史
           </Button>
           <Button size="sm" variant="ghost" disabled={!hasNext || pending} onClick={onNextPage}>
-            下一页
+            加载更多
           </Button>
         </div>
       </section>
@@ -272,7 +278,7 @@ function SessionDrawer({
         </details>
       )}
       <section className="flex flex-col gap-2">
-        <h3 className="text-[12px] font-medium text-[color:var(--text-muted)]">设备观测</h3>
+        <h3 className="text-[12px] font-medium text-[color:var(--text-muted)]">设备状态</h3>
         {observation ? (
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
             {(observation.temperatures ?? []).slice(0, 4).map((sensor) => (
@@ -291,7 +297,7 @@ function SessionDrawer({
             )}
           </dl>
         ) : (
-          <p className="text-[12px] text-[color:var(--text-faint)]">本点无设备观测</p>
+          <p className="text-[12px] text-[color:var(--text-faint)]">当前样本没有设备状态</p>
         )}
         <p className="font-mono text-[12px] text-[color:var(--text-ghost)]">
           {session?.source
@@ -302,7 +308,7 @@ function SessionDrawer({
       </section>
       {session && (
         <details>
-          <summary className="text-[12px] text-[color:var(--text-muted)]">原始会话</summary>
+          <summary className="text-[12px] text-[color:var(--text-muted)]">查看原始数据</summary>
           <div className="pt-2">
             <JsonResult value={session} />
           </div>
@@ -372,13 +378,13 @@ function CollectDialog({
         onStarted(result.data.id);
       }
       return result;
-    });
+    }, { pending: '正在启动应用并创建采集…', success: '采集已开始' });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[480px]">
         <DialogHeader>
-          <DialogTitle>开始采集</DialogTitle>
-          <DialogDescription>选择设备与应用，采集期间可随时暂停或终止。</DialogDescription>
+          <DialogTitle>开始性能采集</DialogTitle>
+          <DialogDescription>选择在线设备和应用，开始后可暂停或终止。</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3 py-1">
           <SelectField
@@ -415,8 +421,8 @@ function CollectDialog({
               </span>
             )}
           </div>
-          <p className="text-[12px] text-[color:var(--text-faint)]">
-            最低 50 ms；串行采样，实际点间距还包含设备读取耗时，不保证 20 Hz。画面另按低频采集。
+          <p className="text-[12px] leading-5 text-[color:var(--text-faint)]">
+            间隔支持 50–60000 ms。设备截图单独低频读取，会增加少量开销。
           </p>
           <ActionFeedback {...launcher} />
         </div>
@@ -427,7 +433,7 @@ function CollectDialog({
             </Button>
           </DialogClose>
           <Button size="sm" disabled={!ready || busy} onClick={submit}>
-            开始采集
+            {busy ? '正在开始…' : '开始采集'}
           </Button>
         </DialogFooter>
         <ActionFeedback {...action} />
@@ -461,7 +467,7 @@ function CaptureEmptyState({
             </span>
           </div>
           <div className="flex min-w-0 flex-col items-center text-center sm:items-start sm:text-left">
-            <h2 className="text-[22px] font-semibold text-[color:var(--text-strong)]">开始性能采集</h2>
+            <h2 className="text-[22px] font-semibold text-[color:var(--text-strong)]">开始采集性能</h2>
             <p className="mt-3 max-w-full truncate text-[14px] text-[color:var(--text-muted)]" title={deviceName}>{deviceName}</p>
             <div className="mt-8 flex flex-wrap justify-center gap-2 sm:justify-start">
               <Button disabled={disabled} onClick={onStart}><Play className="size-4" aria-hidden />开始采集</Button>
@@ -471,7 +477,7 @@ function CaptureEmptyState({
         </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-t border-[color:var(--hairline)] py-4 text-[12px] text-[color:var(--text-faint)]">
-          <span className="mr-auto">采集指标</span>
+          <span className="mr-auto">会记录</span>
           <span className="flex items-center gap-2"><Activity className="size-4 text-[color:var(--primary)]" aria-hidden />帧率</span>
           <span className="flex items-center gap-2"><Cpu className="size-4 text-[color:var(--info)]" aria-hidden />CPU</span>
           <span className="flex items-center gap-2"><MemoryStick className="size-4 text-[color:var(--primary)]" aria-hidden />PSS / RSS</span>
@@ -671,11 +677,11 @@ function PerformanceSessionPanel({
                   loadId={loadId}
                   onLoadIdChange={setLoadId}
                   onLoad={() => {
-                    if (loadId) void action.run((signal) => readSession(loadId, signal));
+                    if (loadId) void action.run((signal) => readSession(loadId, signal), { pending: '正在打开会话…', success: '会话已打开' });
                   }}
-                  onSelect={(id) => void action.run((signal) => readSession(id, signal))}
-                  onRefresh={() => void history.run((signal) => readHistory(false, signal))}
-                  onNextPage={() => void history.run((signal) => readHistory(true, signal))}
+                  onSelect={(id) => void action.run((signal) => readSession(id, signal), { pending: '正在读取会话…', success: null })}
+                  onRefresh={() => void history.run((signal) => readHistory(false, signal), { pending: '正在刷新历史…', success: '历史已刷新' })}
+                  onNextPage={() => void history.run((signal) => readHistory(true, signal), { pending: '正在加载更多…', success: null })}
                   hasNext={!!historyCursor}
                   pending={action.pending || history.pending}
                 />
@@ -689,7 +695,7 @@ function PerformanceSessionPanel({
                 size="sm"
                 variant="ghost"
                 disabled={!pauseAvailable || !running || action.pending}
-                onClick={() => void action.run((signal) => performance.pause(session.id, signal))}
+                onClick={() => void action.run((signal) => performance.pause(session.id, signal), { pending: '正在暂停采集…', success: '采集已暂停' })}
               >
                 暂停
               </Button>
@@ -704,7 +710,7 @@ function PerformanceSessionPanel({
                   snapshot.needsReconcile ||
                   action.pending
                 }
-                onClick={() => void action.run((signal) => performance.resume(session.id, signal))}
+                onClick={() => void action.run((signal) => performance.resume(session.id, signal), { pending: '正在继续采集…', success: '采集已继续' })}
               >
                 继续
               </Button>
@@ -713,7 +719,7 @@ function PerformanceSessionPanel({
                 variant="ghost"
                 className="text-[color:var(--destructive)] hover:bg-[color:var(--destructive)]/10 hover:text-[color:var(--destructive)]"
                 disabled={!stopAvailable || !(running || paused) || action.pending}
-                onClick={() => void action.run((signal) => performance.stop(session.id, signal))}
+                onClick={() => void action.run((signal) => performance.stop(session.id, signal), { pending: '正在终止采集…', success: '采集已终止' })}
               >
                 终止
               </Button>
@@ -738,7 +744,7 @@ function PerformanceSessionPanel({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[12px] text-[color:var(--text-muted)]">
           <span>设备截图每次完成后间隔 3 秒，最多 20 张或 32 MiB；会增加采集开销。</span>
           <span>按服务端产物时间近邻关联，非精确逐帧；画面只保留在本页，原产物留在任务记录。</span>
-          {liveFrames.pending && <span role="status">正在读取画面</span>}
+          {liveFrames.pending && <span role="status">正在读取画面…</span>}
           {liveFrames.limit && <span role="status">{liveFrames.limit}</span>}
           {!liveFrames.available && <span>{liveFrames.unavailableReason}</span>}
           {liveFrames.error !== null && running && liveFrames.available && !liveFrames.limit && (
@@ -766,7 +772,7 @@ function PerformanceSessionPanel({
           onStart={() => setOpen(true)}
           onHistory={() => {
             setHistoryOpen(true);
-            void history.run((signal) => readHistory(false, signal));
+            void history.run((signal) => readHistory(false, signal), { pending: '正在加载历史…', success: null });
           }}
         />
       ) : (
@@ -796,7 +802,7 @@ function PerformanceSessionPanel({
               size="sm"
               variant="ghost"
               disabled={!inspectAvailable || action.pending}
-              onClick={() => void action.run((signal) => performance.refresh(signal))}
+              onClick={() => void action.run((signal) => performance.refresh(signal), { pending: '正在刷新采集状态…', success: '状态已刷新' })}
             >
               重查状态
             </Button>
@@ -810,7 +816,7 @@ function PerformanceSessionPanel({
                     session?.id ?? '',
                     { after: snapshot.nextAfter, limit: 100 },
                     signal,
-                  ),
+                  ), { pending: '正在读取新样本…', success: '样本已更新' },
                 )
               }
             >

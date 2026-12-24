@@ -114,7 +114,7 @@ async fn debug_targets_scoping_and_instance_info_and_ui_snapshot() {
 
     // 1. debug_targets 无参数保持兼容
     let (status, full_wire, full_body) =
-        mcp_call(&router, "/mcp", "deviceforge.debug_targets", json!({}), Some("127.0.0.1:50000")).await;
+        mcp_call(&router, "/mcp?mode=full", "deviceforge.debug_targets", json!({}), Some("127.0.0.1:50000")).await;
     assert_eq!(status, StatusCode::OK);
     let full_sc = &full_body["result"]["structuredContent"];
     assert_eq!(full_sc["protocol_version"], 1);
@@ -125,7 +125,7 @@ async fn debug_targets_scoping_and_instance_info_and_ui_snapshot() {
     // 2. debug_targets scope=browser 不包含 server_plugins
     let (status, browser_wire, browser_body) = mcp_call(
         &router,
-        "/mcp",
+        "/mcp?mode=full",
         "deviceforge.debug_targets",
         json!({"scope": "browser"}),
         Some("127.0.0.1:50000"),
@@ -152,7 +152,7 @@ async fn debug_targets_scoping_and_instance_info_and_ui_snapshot() {
     // 4. instance_info 本机回环返回完整诊断，非回环不暴露调试细节
     let (_, _, local_info) = mcp_call(
         &router,
-        "/mcp",
+        "/mcp?mode=full",
         "deviceforge.instance_info",
         json!({}),
         Some("127.0.0.1:50000"),
@@ -168,7 +168,7 @@ async fn debug_targets_scoping_and_instance_info_and_ui_snapshot() {
 
     let (_, _, remote_info) = mcp_call(
         &router,
-        "/mcp",
+        "/mcp?mode=full",
         "deviceforge.instance_info",
         json!({}),
         Some("192.168.1.10:50000"),
@@ -183,7 +183,7 @@ async fn debug_targets_scoping_and_instance_info_and_ui_snapshot() {
     // 5. ui_snapshot：0 浏览器直接诊断；非本机拒绝
     let (_, _, snap_local) = mcp_call(
         &router,
-        "/mcp",
+        "/mcp?mode=full",
         "deviceforge.ui_snapshot",
         json!({}),
         Some("127.0.0.1:50000"),
@@ -195,7 +195,7 @@ async fn debug_targets_scoping_and_instance_info_and_ui_snapshot() {
     );
     let (_, _, snap_remote) = mcp_call(
         &router,
-        "/mcp",
+        "/mcp?mode=full",
         "deviceforge.ui_snapshot",
         json!({}),
         Some("192.168.1.10:50000"),
@@ -237,7 +237,7 @@ async fn compact_mode_and_legacy_plugin_and_missing_result_id_remain_compatible(
     // 2. 不存在的 result_id 返回明确错误，不触发业务执行
     let (_, _, missing) = mcp_call(
         &router,
-        "/mcp",
+        "/mcp?mode=full",
         "deviceforge.read_result",
         json!({"result_id": "res_does_not_exist"}),
         Some("127.0.0.1:50000"),
@@ -252,7 +252,7 @@ async fn compact_mode_and_legacy_plugin_and_missing_result_id_remain_compatible(
     // 3. 释放不存在的 result_id 安全返回 released=false
     let (_, _, released) = mcp_call(
         &router,
-        "/mcp",
+        "/mcp?mode=full",
         "deviceforge.release_result",
         json!({"result_id": "res_does_not_exist"}),
         Some("127.0.0.1:50000"),
@@ -353,7 +353,7 @@ async fn debug_targets_15_server_plugins_scoping_dramatically_reduces_payload() 
 
     let (s1, full_wire, full_body) = mcp_call(
         &router,
-        "/mcp",
+        "/mcp?mode=full",
         "deviceforge.debug_targets",
         json!({}),
         Some("127.0.0.1:50000"),
@@ -361,7 +361,7 @@ async fn debug_targets_15_server_plugins_scoping_dramatically_reduces_payload() 
     .await;
     let (s2, sum_wire, sum_body) = mcp_call(
         &router,
-        "/mcp",
+        "/mcp?mode=full",
         "deviceforge.debug_targets",
         json!({"scope": "server", "detail": "summary"}),
         Some("127.0.0.1:50000"),
@@ -369,7 +369,7 @@ async fn debug_targets_15_server_plugins_scoping_dramatically_reduces_payload() 
     .await;
     let (s3, browser_wire, browser_body) = mcp_call(
         &router,
-        "/mcp",
+        "/mcp?mode=full",
         "deviceforge.debug_targets",
         json!({"scope": "browser"}),
         Some("127.0.0.1:50000"),

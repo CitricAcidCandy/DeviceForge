@@ -98,7 +98,7 @@ export function DesktopAutomation({ services }: { services: ProductServices }) {
             {action.pending && <Button size="sm" variant="outline" onClick={action.cancel}>取消等待</Button>}
             <Button size="sm" disabled={!canRepeat || action.pending}
               onClick={() => setCommand({ kind: 'repeat', input: { ...base, interval_ms: Number(interval), repeat: repetition, stop_on_f9: f9 } })}>
-              <Play aria-hidden="true" />执行连续点击
+              <Play aria-hidden="true" />{action.pending ? '正在执行…' : '执行连续点击'}
             </Button>
           </div>
         </header>
@@ -116,7 +116,7 @@ export function DesktopAutomation({ services }: { services: ProductServices }) {
               </div>
               <Button className="mt-5" variant="outline" disabled={!canPosition || action.pending}
                 onClick={() => void run((signal) => services.automation.mousePosition(signal))}>
-                <Crosshair aria-hidden="true" />读取位置
+                <Crosshair aria-hidden="true" />{action.pending ? '正在读取…' : '读取位置'}
               </Button>
             </div>
             <div className="border-t border-border pt-5">
@@ -180,18 +180,18 @@ export function DesktopAutomation({ services }: { services: ProductServices }) {
                 <Switch id="desktop-stop-f9" checked={f9} onCheckedChange={setF9} />
               </div>
             </div>
-            <p className="mt-auto pt-6 text-xs leading-relaxed text-faint">次数模式总等待及各模式时限最多 10 分钟。</p>
+            <p className="mt-auto pt-6 text-xs leading-relaxed text-faint">单次任务最长等待 10 分钟。</p>
           </div>
         </div>
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3 text-xs text-faint sm:px-6">
-          <span>回执确认输入派发，界面效果需另行观察。</span>
-          <span>{action.pending ? '正在执行' : output ? '已有执行回执' : '尚无本次执行回执'}</span>
+          <span>服务会返回派发结果，桌面画面需另行确认。</span>
+          <span role="status" aria-live="polite">{action.pending ? '正在执行…' : output ? '已收到执行结果' : '还没有执行结果'}</span>
         </footer>
       </div>
       <ActionFeedback {...action} />
       {output && (
         <section className="min-w-0 rounded-lg border border-border bg-card p-5">
-          <h3 className="mb-3 text-sm font-semibold">桌面执行回执</h3>
+          <h3 className="mb-3 text-sm font-semibold">执行结果</h3>
           <DesktopResult result={output.data} />
           <p className="break-all text-xs text-muted-foreground">任务 ID：{output.job.id}</p>
           <JsonResult value={output} />

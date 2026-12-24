@@ -3,6 +3,31 @@
  * 应用不再盖住画面——这是把「画面与录制」并进设备页之后唯一要守住的东西。
  * 组合层宽度与重排已迁至 Tailwind 容器查询；此处只保留尚未迁出的画面内部样式。
  */
+/* 兼容仅输出图标的宿主；新版已有文字节点时不再生成第二份标题。 */
+[data-device-canvas-surface] [data-surface-toolbar] button[data-surface-item]:not([role="menuitem"]):not(:has(span)) {
+  width: auto;
+  gap: 6px;
+  padding-inline: 8px;
+  font-size: 12px;
+  font-weight: 500;
+}
+[data-device-canvas-surface] [data-surface-toolbar] button[data-surface-item]:not([role="menuitem"]):not(:has(span))::after {
+  content: attr(aria-label);
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container device-screen (width < 520px) {
+  [data-device-canvas-surface] [data-surface-toolbar] button[data-surface-item]:not([role="menuitem"]):not(:has(span))::after {
+    width: min-content;
+    max-width: 3rem;
+    white-space: normal;
+    text-align: left;
+    line-height: 18px;
+    height: 18px;
+  }
+}
 /* ── 右栏 ─────────────────────────────────────────── */
 /*
  * 右栏两个面：等分两格、各带一个图标。

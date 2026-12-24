@@ -1,3 +1,4 @@
+import { WorkbenchSearch } from '@deviceforge/business-kit/react';
 import { useEffect, useRef, useState } from 'react';
 import type { WorkspaceViewRef } from '@deviceforge/plugin-sdk';
 import type { ShellController, ShellState } from './controller.ts';
@@ -38,8 +39,8 @@ export function ProviderPicker({ state, controller, replacing, onClose }: {
         <button type="button" onClick={onClose} aria-label="关闭视图目录" className="shrink-0 rounded p-2 text-xl text-body hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring">×</button>
       </header>
       <div className="min-w-0 shrink-0 border-b border-hairline px-6 py-4">
-        <input autoFocus type="search" value={search} onChange={(event) => setSearch(event.currentTarget.value)}
-          placeholder="搜索功能或插件" aria-label="搜索功能或插件" className="w-full rounded-lg border border-hairline bg-surface-sunken px-3 py-2.5 text-sm text-ink outline-none focus:border-ring focus:ring-2 focus:ring-ring" />
+        <WorkbenchSearch autoFocus value={search} onChange={(event) => setSearch(event.currentTarget.value)}
+          placeholder="搜索功能或插件" aria-label="搜索功能或插件" />
       </div>
       <div className="min-h-0 min-w-0 flex-1 space-y-2 overflow-y-auto px-6 py-4">
         {views.map((view) => {

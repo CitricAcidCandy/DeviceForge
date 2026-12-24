@@ -154,8 +154,19 @@ pub struct UiOverviewInput {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "view", rename_all = "snake_case", deny_unknown_fields)]
+pub enum UiCurrentInput {
+    Current {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "UiText")]
+        root_id: Option<UiText>,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum UiTreeInput {
+    Current(UiCurrentInput),
     Overview(UiOverviewInput),
     Snapshot(UiSnapshotInput),
 }

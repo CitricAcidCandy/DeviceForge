@@ -67,6 +67,8 @@ import {
   createServerConfigurations,
 } from '../features/plugin-configurations/index.ts';
 
+import { createSharedConfigs } from '../plugins/shared-configs.ts';
+
 export interface PlatformRuntimeOptions extends ClientOptions {
   readonly debugger?: RuntimeDebuggerOptions;
   readonly developerTools?: boolean;
@@ -198,7 +200,13 @@ export function createPlatformRuntime(options: PlatformRuntimeOptions) {
   if (debuggerRuntime) host.context.onDispose(() => debuggerRuntime.dispose());
   host.context.onDispose(realtime.dispose);
   let developerTools: ReturnType<typeof createDeveloperToolsHost> | null = null;
+  const sharedConfigs = createSharedConfigs(client);
+  host.context.onDispose(sharedConfigs.dispose);
   const webPlugins = createPluginManager({
+    isPlatformContainer: (id: string): boolean => browserPackages.bundled.has(id) ||
+      !!context.extensions?.points?.catalog().contributions.some(entry => entry.point.id === 'host.shell' &&
+        entry.selected && entry.state === 'active' && entry.provider.pluginId === id),
+    sharedConfigs: sharedConfigs.prepare,
     host: context,
     hostForPlugin(id) {
       const release = releaseSources.get(id);
@@ -275,6 +283,9 @@ export function createPlatformRuntime(options: PlatformRuntimeOptions) {
     disableBrowser: browserPackages.disable,
     forgetBrowser: browserPackages.forget,
   });
+  const serverDirectoryChanged = () => context.extensions?.emitEvent('host.server-plugins.changed', {});
+  host.context.onDispose(serverPlugins.subscribe(serverDirectoryChanged));
+  host.context.onDispose(pluginPackages.subscribe('server', serverDirectoryChanged));
   async function prepareReleaseBrowser(installation: PluginInstallation, component: InstallationComponent, signal: AbortSignal) {
       if (component.revision !== installation.revision) throw new Error('浏览器组件修订与功能安装修订不一致');
       if (!component.entryUrl) throw new Error('浏览器组件缺少不可变入口地址');
@@ -375,6 +386,7 @@ export function createPlatformRuntime(options: PlatformRuntimeOptions) {
     pluginPackages,
     pluginInstallations,
     requestClient: client,
+    sharedConfigs,
     installationArtifacts: {
       upload: (filename: string, content: Blob, signal: AbortSignal) => client.call(uploadInstallationArtifactEndpoint,
         { filename, content }, AbortSignal.any([signal, lifetime.signal])),

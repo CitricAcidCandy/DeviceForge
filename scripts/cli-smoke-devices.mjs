@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fullMcpUrl } from './mcp-endpoint.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
@@ -51,7 +52,7 @@ export async function verifyNpxDeviceProvider({
     return body.data;
   }
   async function rpc(name, arguments_, errorCode) {
-    const response = await fetch(mcp, {
+    const response = await fetch(fullMcpUrl(mcp), {
       method: 'POST',
       signal: AbortSignal.timeout(15000),
       headers: { ...headers, accept: 'application/json, text/event-stream', origin: base },

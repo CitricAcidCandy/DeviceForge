@@ -4,6 +4,7 @@ import { installPublicUi } from '../src/app/public-ui.ts';
 import { createExtensionRegistry } from '../src/plugins/extensions/registry.ts';
 import { legacySurfaceAliases } from '../src/app/composition/legacy-surface-aliases.ts';
 import { defineCanvasSurfaces } from '../plugins/device-views/src/canvas-surfaces.ts';
+import { WorkspacePanels } from '../plugins/default-shell/src/workspace-panels.tsx';
 import { DEVICE_CANVAS_TOOLS_POINT, canvasToolSchema } from '../plugins/devices/src/contracts.ts';
 import { DeviceScreen } from '../plugins/device-views/src/pages/devices/screen/index.tsx';
 import { createProductServices } from '../src/app/product/services.ts';
@@ -134,6 +135,7 @@ function notifyDevices() {
   for (const listener of [...deviceListeners]) listener(currentDevicesState);
 }
 
+let setSession: (playing: boolean) => void;
 function makeFakeScreenSource(ref: DeviceRef): SessionScreenSource {
   const controller = new AbortController();
   return {
@@ -155,9 +157,16 @@ function makeFakeScreenSource(ref: DeviceRef): SessionScreenSource {
         ownership: null,
         stream: null,
       };
+      const listeners = new Set<(value: object) => void>();
+      let snapshot: object = dummySnapshot;
+      if (ref === devA) setSession = playing => {
+        snapshot = playing ? { ...dummySnapshot, session: { id: 'sim-session', status: 'running' },
+          status: { state: 'streaming' }, video: { width: 1080, height: 2280 } } : dummySnapshot;
+        for (const notify of listeners) notify(snapshot);
+      };
       const store = {
-        snapshot: () => dummySnapshot,
-        subscribe: () => () => {},
+        snapshot: () => snapshot,
+        subscribe(notify: (value: object) => void) { listeners.add(notify); return () => { listeners.delete(notify); }; },
         refreshDefinitions: async () => ({ data: dummySnapshot.definitions, logId: null }),
         open: async () => ({ data: {}, logId: null }),
         release: async () => ({ data: {}, logId: null }),
@@ -185,7 +194,7 @@ function makeFakeScreenSource(ref: DeviceRef): SessionScreenSource {
           runtimeStatus: async () => ({ data: {}, logId: null }),
         },
         mirroringStreaming: store,
-        webRtcMirroring: store,
+        webRtcMirroring: { ...store, snapshot: () => dummySnapshot, subscribe: () => () => {} },
         mediaDisplay: {
           bind: () => {},
           bindVideo: () => {},
@@ -258,6 +267,10 @@ function createHarnessRoot() {
 
   const viewerRaw = ext.attach('deviceforge_device_views', 1, { ...baseHost, signal: viewerController.signal }, (r) => r);
   defineCanvasSurfaces(viewerRaw);
+  const shell = ext.attach('deviceforge_shell', 1, baseHost, release => release);
+  const surfaces = shell.extensions!.surfaces!;
+  surfaces.define!({ ...workspacePanels, title: '工作区附加面板', contextSchema: true,
+    accepts: [{ kind: 'view', dataSchema: true }], features: [...surfaces.features] });
   const deviceListenersRef = deviceListeners;
   void deviceListenersRef;
   // 调试追踪：记录画布组件何时触发卸载
@@ -317,7 +330,9 @@ function createHarnessRoot() {
     setCanvasRefFn = (id, r) => setRefMap((prev) => ({ ...prev, [id]: r }));
 
     return (
-      <div className="flex h-full w-full gap-2" style={{ width: '100%', height: '100%' }}>
+      <div data-surface-scope="" className="flex h-full w-full flex-col">
+      <div data-surface-floating-outlet="" className="absolute left-2 top-20 z-20" />
+      <div className="flex min-h-0 w-full flex-1 gap-2">
         <div
           key="canvas-a"
           data-harness-canvas="canvas-a"
@@ -359,6 +374,8 @@ function createHarnessRoot() {
             </div>
           </div>
         )}
+      </div>
+      <WorkspacePanels context={shell} surface={workspacePanels} pageId="sim.devices" workspaceId="sim.workspace" />
       </div>
     );
   }
@@ -543,7 +560,7 @@ export const setDeviceOnline = (ref: DeviceRef, online: boolean, inputCap = onli
 export const selectGlobalDevice = (ref: DeviceRef | null) => customDevices.select(ref);
 export const setDualMode = (v: boolean) => setDualModeFn?.(v);
 export const setLandscape = (v: boolean) => setOrientationFn?.(v);
-export const setStreaming = (v: boolean) => setStreamingFn?.(v);
+export const setStreaming = (v: boolean) => { setSession(v); setStreamingFn?.(v); };
 export const setRecents = (v: boolean) => setRecentsFn?.(v);
 export const setCanvasVisible = (id: string, v: boolean) => setCanvasVisibleFn?.(id, v);
 export const setCanvasRef = (id: string, r: DeviceRef) => setCanvasRefFn?.(id, r);
@@ -646,7 +663,9 @@ function mountLayoutProbe(context: HostContext) {
   }
 }
 
-export const registerDirectSurfaceTool = () => {
+const workspacePanels = { id: 'deviceforge_shell.workspace-panels', version: '1' };
+export const releaseDirectSurfaceTool = () => directSurfaceController?.abort();
+export const registerDirectSurfaceTool = (floating?: 'workspace' | 'canvas') => {
   directSurfaceController?.abort();
   const controller = new AbortController();
   directSurfaceController = controller;
@@ -658,6 +677,22 @@ export const registerDirectSurfaceTool = () => {
     cancelJob: async () => { throw new Error('unused'); },
   };
   const ctx = extensions!.attach('acme.direct', 1, base, (release) => release);
+  if (floating) {
+    const view = { pluginId: 'acme.direct', viewId: 'acme.direct.view' };
+    ctx.ui!.register({ views: [{ id: view.viewId, title: '独立浮窗', async mount(target, _host, instance) {
+      const out = document.createElement('output');
+      out.textContent = JSON.stringify(instance.snapshot().target);
+      target.append(out);
+      return () => out.remove();
+    } }] });
+    ctx.extensions!.surfaces!.contribute({
+      id: 'acme.direct.floating', surface: floating === 'workspace' ? workspacePanels : { id: 'deviceforge_device_views.canvas-tools', version: '1' },
+      kind: 'view', title: '独立浮窗', view, data: null, when: [floating === 'workspace'
+        ? { path: '/context/pageId', equals: 'sim.devices' } : { path: '/context/visible', equals: true }],
+      presentation: { mode: 'floating', resizable: true, fit: 'scroll', suggestedSize: { width: 300, height: 280 } },
+    });
+    return;
+  }
   ctx.extensions!.surfaces!.contribute({
     id: 'acme.direct.online', surface: { id: 'host.device-canvas', version: '1' },
     kind: 'action', title: '直接动作', icon: 'wrench', key: 'command:acme.surface.command', priority: 10,

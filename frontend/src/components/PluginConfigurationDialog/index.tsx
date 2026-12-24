@@ -86,7 +86,7 @@ export function PluginConfigurationDialog({ open, title, onClose, load, save, re
     catch { setFeedback('复制失败，请手动选择日志 ID'); }
   }
   const configurable = snapshot?.definition && hasSchemaFields(snapshot.definition.schema);
-  return <DialogShell open={open} onOpenChange={(next) => { if (!next) close(); }} title={`配置 · ${title}`} description="配置由插件声明，并在保存前校验。" size="lg" footer={<>
+  return <DialogShell open={open} onOpenChange={(next) => { if (!next) close(); }} title={`配置 · ${title}`} size="lg" footer={<>
     <Button type="button" variant="outline" onClick={close}>关闭</Button>
     {(snapshot || error) && <Button type="button" variant="outline" disabled={busy} onClick={() => setRefresh((value) => value + 1)}>重新读取</Button>}
     {configurable && snapshot?.definition && <>
@@ -104,7 +104,7 @@ export function PluginConfigurationDialog({ open, title, onClose, load, save, re
     {feedback && <p className="form-success" role="status">{feedback}</p>}
     {snapshot && !configurable && <p role="status">此插件无需配置。</p>}
     {configurable && snapshot?.definition && <>
-      <p className="muted">Schema v{snapshot.definition.version} · {snapshot.source === 'legacy' ? '来自旧版配置' : snapshot.source === 'managed' ? '已保存配置' : '默认配置'} · {snapshot.definition.apply_policy === 'plugin_reload' ? '重载插件后生效' : '下次调用生效'}</p>
+      <p className="mb-3 text-sm leading-6 text-muted-foreground" title={`Schema v${snapshot.definition.version}`}>{snapshot.source === 'legacy' ? '来自旧版配置' : snapshot.source === 'managed' ? '已保存配置' : '默认配置'} · {snapshot.definition.apply_policy === 'plugin_reload' ? '重载插件后生效' : '下次调用生效'}</p>
       {!snapshot.compatible && <p className="form-error" role="alert">当前配置与插件版本不兼容，插件启用前需修正或恢复默认。</p>}
       <SchemaForm schema={snapshot.definition.schema} value={values} disabled={busy} errors={errors} onChange={(next) => { setValues(next); setFeedback(''); }} />
     </>}

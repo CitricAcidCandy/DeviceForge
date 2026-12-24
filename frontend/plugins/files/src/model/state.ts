@@ -33,7 +33,7 @@ export function createArtifactBrowserState(ApiError: FileFailureConstructor) {
   const lifetime = new AbortController();
   const listeners = new Set<(snapshot: ArtifactBrowserSnapshot) => void>();
   const assertOpen = () => {
-    if (closed) throw new ApiError('cancelled', 'artifact_browser_closed', '产物浏览已关闭');
+    if (closed) throw new ApiError('cancelled', 'artifact_browser_closed', '文件页面已关闭。');
   };
   const latest = (context: ArtifactBrowserRequest) =>
     !closed &&
@@ -44,7 +44,7 @@ export function createArtifactBrowserState(ApiError: FileFailureConstructor) {
       context.artifactId === state.selection);
   function assertCurrent(context: ArtifactBrowserRequest, logId: string | null = null): void {
     if (!latest(context) || context.signal.aborted)
-      throw new ApiError('cancelled', 'stale_result', '产物浏览请求已取消或撤销', null, logId);
+      throw new ApiError('cancelled', 'stale_result', '已停止读取文件。', null, logId);
   }
   function publish(next: ArtifactBrowserSnapshot): void {
     state = Object.freeze(next);
@@ -63,7 +63,7 @@ export function createArtifactBrowserState(ApiError: FileFailureConstructor) {
     signal: AbortSignal,
   ): ArtifactBrowserRequest {
     assertOpen();
-    if (signal.aborted) throw new ApiError('cancelled', 'cancelled', '产物浏览请求等待已取消');
+    if (signal.aborted) throw new ApiError('cancelled', 'cancelled', '已停止等待文件浏览。');
     request.abort();
     request = new AbortController();
     const context = Object.freeze({
@@ -96,14 +96,14 @@ export function createArtifactBrowserState(ApiError: FileFailureConstructor) {
     beginPage(signal: AbortSignal) {
       assertOpen();
       if (!state.selection || !state.metadata)
-        throw new ApiError('protocol', 'artifact_not_selected', '请先选择并读取产物元数据');
+        throw new ApiError('protocol', 'artifact_not_selected', '请先打开文件。');
       if (state.metadata.mediaType !== 'application/zip')
-        throw new ApiError('protocol', 'artifact_not_archive', '当前产物不是 ZIP 容器');
+        throw new ApiError('protocol', 'artifact_not_archive', '请打开 ZIP 文件后再查看内容。');
       return begin(state.selection, 'entries', signal);
     },
     beginRemoval(id: string, signal: AbortSignal) {
       assertOpen();
-      if (signal.aborted) throw new ApiError('cancelled', 'cancelled', '产物删除请求等待已取消');
+      if (signal.aborted) throw new ApiError('cancelled', 'cancelled', '已停止等待文件删除。');
       request.abort();
       request = new AbortController();
       const context = Object.freeze({
@@ -118,7 +118,7 @@ export function createArtifactBrowserState(ApiError: FileFailureConstructor) {
     },
     beginUpload(signal: AbortSignal) {
       assertOpen();
-      if (signal.aborted) throw new ApiError('cancelled', 'cancelled', '产物上传请求等待已取消');
+      if (signal.aborted) throw new ApiError('cancelled', 'cancelled', '已停止等待文件上传。');
       request.abort();
       request = new AbortController();
       const context = Object.freeze({
@@ -133,7 +133,7 @@ export function createArtifactBrowserState(ApiError: FileFailureConstructor) {
     },
     beginDownload(id: string, signal: AbortSignal) {
       assertOpen();
-      if (signal.aborted) throw new ApiError('cancelled', 'cancelled', '产物下载请求等待已取消');
+      if (signal.aborted) throw new ApiError('cancelled', 'cancelled', '已停止等待文件下载。');
       request.abort();
       request = new AbortController();
       const context = Object.freeze({

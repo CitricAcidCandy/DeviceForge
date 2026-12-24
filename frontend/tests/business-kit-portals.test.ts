@@ -104,6 +104,8 @@ const parser = registerHooks({
     };
   },
 });
+// 预览与独立插件可能先加载模块，安装宿主后才首次渲染。
+await import('../plugins/business-kit/src/react/select-field.tsx');
 const { installPublicUi } = await import('../src/app/public-ui.ts');
 const releasePublicUi = installPublicUi();
 const ui = (() => { const value = globalThis.__DEVICEFORGE_HOST_UI__; assert.ok(value); return value; })();

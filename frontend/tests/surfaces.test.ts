@@ -13,7 +13,7 @@ const browser = new JSDOM('<!doctype html><html><body></body></html>', {
 Object.defineProperty(browser.window, 'innerWidth', { configurable: true, value: 1280 });
 Object.defineProperty(browser.window, 'innerHeight', { configurable: true, value: 820 });
 const globals: Readonly<Record<string, unknown>> = {
-  ResizeObserver: class { observe() {} disconnect() {} },
+  ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
   PointerEvent: browser.window.PointerEvent,
   window: browser.window, document: browser.window.document, navigator: browser.window.navigator,
   Element: browser.window.Element, HTMLElement: browser.window.HTMLElement, Node: browser.window.Node,
@@ -46,7 +46,9 @@ const loader = registerHooks({
 
 const { createSurfaceRegistry } = await import('../src/plugins/surfaces/controller.ts');
 const {
-  chooseCell, freeCells, moveWithin, preferenceFor, placeInCell, resizeWithin, workspaceBounds,
+  chooseCell, clampFreeRect, freeCells, moveFree, moveWithin, placeInCell, placeInFreeBounds,
+  preferenceFor, preferenceForFree, resizeFree, resizeWithin, TITLEBAR_HEIGHT, TITLEBAR_VISIBLE_X,
+  validPreference, workspaceBounds,
 } = await import('../src/plugins/surfaces/geometry.ts');
 const { evaluateConditions } = await import('../src/plugins/surfaces/model.ts');
 type SurfaceAccess = import('../src/plugin-sdk/index.ts').SurfaceAccess;
@@ -295,6 +297,17 @@ test('宿主呈现真实 DOM：工具栏、非模态浮窗、视图挂载、布�
   const phoneBox = phone.getBoundingClientRect();
   assert.deepEqual([phoneBox.left, phoneBox.top, phoneBox.width, phoneBox.height], [470, 60, 300, 600]);
   const windowId = windowElement!.getAttribute('data-surface-window')!;
+  // 后出现的参数面板也要避让；移除后恢复位置，不重挂内容或写入偏好。
+  const popup = document.createElement('div');
+  popup.dataset.surfaceProtected = '';
+  fakeRect(popup, 780, 20, 480, 760);
+  await act(async () => { bounds.append(popup); });
+  const shifted = registry.getWindow(windowId)!.rect!;
+  assert.ok(shifted.x + shifted.width <= phoneBox.left - 8);
+  await act(async () => popup.remove());
+  assert.deepEqual(registry.getWindow(windowId)!.rect, rect);
+  assert.equal(mounted, 1);
+  assert.equal(storage.data.size, 0);
   // 模拟预览不写盘，完成后才保存，并且只写该工具的一条记录。
   registry.beginWindowInteraction(windowId);
   await act(async () => registry.previewWindowRect(windowId, { ...rect, x: rect.x - 20, y: rect.y + 10 }));
@@ -345,6 +358,39 @@ test('宿主呈现真实 DOM：工具栏、非模态浮窗、视图挂载、布�
 });
 
 
+test('新画布直接显示工具标题，同键旧入口只在新贡献撤销后接管', async () => {
+  const { legacySurfaceAliases } = await import('../src/app/composition/legacy-surface-aliases.ts');
+  const registry = createSurfaceRegistry({ aliases: legacySurfaceAliases });
+  const host = registry.access(owner(registry, 'deviceforge_device_views'));
+  const addon = registry.access(owner(registry, 'addon'));
+  const surface = { id: 'deviceforge_device_views.canvas-tools', version: '1' };
+  const anchor = document.createElement('div');
+  anchor.setAttribute('data-device-canvas-surface', '');
+  document.body.append(anchor);
+  try {
+    host.define!({ ...surface, title: '画布工具', accepts: [{ kind: 'action', dataSchema: true }],
+      contextSchema: true, features: [...host.features] });
+    const tool = { kind: 'action' as const, key: 'lua', title: 'Lua 快捷指令', icon: 'terminal', data: {}, run() {} };
+    addon.contribute({ ...tool, id: 'addon.old', surface: { id: 'deviceforge_devices.canvas-tools', version: '1' } });
+    const current = addon.contribute({ ...tool, id: 'addon.current', surface, priority: 10 });
+    await act(async () => { host.present(surface, { anchor, signal: new AbortController().signal, context: {} }); });
+    const check = (id: string) => {
+      const buttons = anchor.querySelectorAll('[data-surface-contribution]');
+      assert.equal(anchor.querySelector('select'), null);
+      assert.equal(buttons.length, 1);
+      assert.equal(buttons[0]?.getAttribute('data-surface-contribution'), id);
+      assert.equal(buttons[0]?.textContent, tool.title);
+      assert.equal(buttons[0]?.querySelector('span')?.firstChild?.textContent, 'Lua');
+    };
+    check('addon.current');
+    await act(async () => { await current.dispose(); });
+    check('addon.old');
+  } finally {
+    await act(async () => { registry.dispose(); });
+    anchor.remove();
+  }
+});
+
 test('业务所有者控制挂载，旧引用等待并共享新目录，菜单选择回落后保留用户偏好', async () => {
   const storage = new MemoryStorage();
   const from = { id: 'host.old-tools', version: '1' }, to = { id: 'demo.tools', version: '1' };
@@ -384,6 +430,51 @@ test('业务所有者控制挂载，旧引用等待并共享新目录，菜单�
   assert.equal(host.list(from)[0]?.state, 'waiting');
   await act(async () => { registry.dispose(); });
   anchor.remove();
+});
+
+test('标签和内嵌可混排浮窗：独立入口不占内容行，不误挂载，撤销随当前呈现释放', async () => {
+  const registry = createSurfaceRegistry({ storage: null, mountView: async ({ view, targetElement }) => {
+    targetElement.textContent = view.viewId;
+    return { release() {}, setTarget() {} };
+  } });
+  registry.setViewAvailability(() => true);
+  const host = registry.access(owner(registry, 'demo'));
+  const addon = registry.access(owner(registry, 'addon'));
+  const surface = { id: 'demo.panels', version: '1' };
+  host.define!({ ...surface, title: '附加面板', accepts: [{ kind: 'view', dataSchema: true }],
+    contextSchema: true, features: [...host.features] });
+  addon.contribute({ kind: 'view', surface, data: null, id: 'addon.float', title: '浮窗',
+    view: { pluginId: 'addon', viewId: 'float' }, presentation: { mode: 'floating' } });
+  const scope = document.createElement('div');
+  scope.dataset.surfaceScope = '';
+  const outlet = document.createElement('div'), anchor = document.createElement('div');
+  outlet.dataset.surfaceFloatingOutlet = '';
+  scope.append(outlet, anchor);
+  document.body.append(scope);
+  for (const layout of ['tabs', 'inline'] as const) {
+    const signal = new AbortController();
+    await act(async () => { host.present(surface, { layout, anchor, context: {}, signal: signal.signal }); });
+    await flush();
+    assert.equal(anchor.querySelector('[data-surface-layout], [data-surface-toolbar]'), null);
+    assert.equal(registry.allWindows().length, 0);
+    const trigger = outlet.querySelector<HTMLButtonElement>('[data-surface-contribution="addon.float"]')!;
+    await act(async () => trigger.click());
+    assert.equal(document.querySelector('[data-host-surface-window] [data-surface-content]')?.textContent, 'float');
+    assert.equal(document.querySelectorAll('[data-surface-resize]').length, 8);
+    let remove!: () => void;
+    await act(async () => {
+      remove = addon.contribute({ kind: 'view', surface, data: null, id: 'addon.body', title: '普通视图',
+        view: { pluginId: 'addon', viewId: 'body' } }).dispose;
+    });
+    assert.equal(anchor.querySelectorAll('[data-surface-embedded]').length, 1);
+    assert.equal(anchor.querySelectorAll('[role=tab]').length, layout === 'tabs' ? 1 : 0);
+    assert.equal(outlet.querySelector('button'), trigger);
+    await act(async () => { remove(); signal.abort(); });
+    assert.equal(outlet.childElementCount, 0);
+    assert.equal(registry.allWindows().length, 0);
+  }
+  await act(async () => registry.dispose());
+  scope.remove();
 });
 
 test('内嵌、标签和只读覆盖层按视图生命周期切换目标，撤销后释放', async () => {
@@ -460,6 +551,21 @@ test('公开示例早于文件插件加载，真实工作区在切换产物、�
     await runtime.webPlugins.load('deviceforge_files');
     await render('first.txt'); await flush();
     assert.equal(node.querySelector('[data-extension-summary]')?.textContent, 'first.txt · text/plain');
+    // 直接加载仓库已有的原始 v2 JS，未增加定位注册或修改示例产物。
+    const directory = (await host.plugins!.list()).find(item => item.pluginId === plugin.id);
+    const entry = directory?.locations.find(item => item.surface === ref.id);
+    assert.ok(entry?.available);
+    const embedded = node.querySelector<HTMLElement>('[data-surface-embedded] > div')!;
+    embedded.getClientRects = () => [embedded.getBoundingClientRect()] as unknown as DOMRectList;
+    let scrolled = false;
+    embedded.scrollIntoView = () => { scrolled = true; };
+    let pending!: ReturnType<NonNullable<typeof host.navigation>['reveal']>;
+    await act(async () => {
+      pending = host.navigation!.reveal({ pluginId: plugin.id, locationId: entry.locationId });
+      await new Promise(resolve => setTimeout(resolve, 15));
+    });
+    assert.equal((await pending).code, 'revealed');
+    assert.equal(scrolled, true);
     await render('next.txt'); await flush();
     assert.equal(node.querySelectorAll('[data-extension-summary]').length, 1);
     assert.equal(node.querySelector('[data-extension-summary]')?.textContent, 'next.txt · text/plain');
@@ -523,5 +629,154 @@ test('三级公开示例倒序安装，中间插件撤销与重载只影响下�
   } finally {
     await act(async () => { signal.abort(); await runtime.dispose(); });
     node.remove();
+  }
+});
+
+test('自由布局几何：忽略避让区、支持边界外停靠并保证标题栏可找回与偏好往返', () => {
+  const bounds = workspaceBounds({ width: 1000, height: 700 }, { x: 20, y: 20, width: 960, height: 660 });
+  const initial = placeInFreeBounds(bounds, { width: 320, height: 360 }, 'top-right', 8, 8);
+  assert.equal(initial.width, 320);
+  assert.equal(initial.height, 360);
+  // 向右下方拖出边界很远：标题栏仍必须在 bounds 内可抓回。
+  const farRightBottom = moveFree(initial, bounds, 5000, 5000);
+  assert.equal(farRightBottom.x, bounds.x + bounds.width - TITLEBAR_VISIBLE_X);
+  assert.equal(farRightBottom.y, bounds.y + bounds.height - TITLEBAR_HEIGHT);
+  // 向左上方拖出边界很远：顶边不越出 bounds.y，右部至少留出 TITLEBAR_VISIBLE_X。
+  const farLeftTop = moveFree(initial, bounds, -5000, -5000);
+  assert.equal(farLeftTop.x, bounds.x - initial.width + TITLEBAR_VISIBLE_X);
+  assert.equal(farLeftTop.y, bounds.y);
+  // 偏好往返（含负偏移）以及旧偏好无 mode 兼容。
+  const pref = preferenceForFree(bounds, farRightBottom);
+  assert.equal(pref.mode, 'free');
+  assert.deepEqual(validPreference(pref), pref);
+  assert.deepEqual(placeInFreeBounds(bounds, { width: pref.width, height: pref.height }, pref.anchor, pref.dx, pref.dy), farRightBottom);
+  assert.equal(validPreference({ ...pref, mode: 'invalid' }), null);
+  assert.equal(validPreference({ version: 1, anchor: 'top-right', dx: 8, dy: 8, width: 320, height: 360 })?.mode, undefined);
+  // 自由缩放：北边不能越出顶部且不挤动底边，西边向左扩大不挤动右边。
+  const resizedN = resizeFree(initial, bounds, 'n', 0, -5000, { width: 220, height: 140 }, { width: 600, height: 600 });
+  assert.equal(resizedN.y, bounds.y);
+  assert.equal(resizedN.y + resizedN.height, initial.y + initial.height);
+  const resizedW = resizeFree(initial, bounds, 'w', -100, 0, { width: 220, height: 140 }, { width: 600, height: 600 });
+  assert.equal(resizedW.x + resizedW.width, initial.x + initial.width);
+  assert.equal(resizedW.width, initial.width + 100);
+  // 视口骤缩后 clampFreeRect 仍保证标题栏可找回。
+  const tinyBounds = { x: 10, y: 10, width: 200, height: 120 };
+  const recovered = clampFreeRect(farRightBottom, tinyBounds);
+  assert.ok(recovered.y >= tinyBounds.y && recovered.y <= tinyBounds.y + tinyBounds.height - TITLEBAR_HEIGHT);
+  assert.ok(recovered.x + recovered.width > tinyBounds.x && recovered.x < tinyBounds.x + tinyBounds.width);
+});
+
+test('全局浮窗自由布局：留白不足可一键打开并停在投屏上，拖动不透传触控也不改变投屏，恢复默认回到避让', async () => {
+  const storage = new MemoryStorage();
+  const registry = createSurfaceRegistry({
+    storage, storagePrefix: 'test-free-layout',
+    mountView: async ({ targetElement }) => {
+      const child = document.createElement('div');
+      child.textContent = 'free view';
+      targetElement.append(child);
+      return { release() { child.remove(); }, setTarget() {} };
+    },
+  });
+  registry.defineHostSurface({
+    id: 'host.free-tools', version: '1', title: '自由浮窗测试',
+    accepts: [{ kind: 'view', dataSchema: true }],
+    contextSchema: { type: 'object' },
+    features: ['surface.presentation.floating@1'],
+  });
+  document.body.innerHTML = '<main data-product-workspace><div id="bounds"><div id="phone"></div><div id="anchor"></div></div></main>';
+  const bounds = document.querySelector<HTMLElement>('#bounds')!;
+  const phone = document.querySelector<HTMLElement>('#phone')!;
+  const anchor = document.querySelector<HTMLElement>('#anchor')!;
+  // 手机投屏几乎占满整个活动区，留白不足以放下 220×160 的浮窗。
+  fakeRect(bounds, 20, 20, 480, 620);
+  fakeRect(phone, 40, 40, 440, 580);
+  fakeRect(anchor, 360, 24, 120, 40);
+  let phonePointerEvents = 0;
+  for (const type of ['pointerdown', 'pointermove', 'pointerup']) {
+    phone.addEventListener(type, () => { phonePointerEvents++; });
+  }
+  const signal = new AbortController();
+  const access = registry.access(owner(registry, 'acme.free', 1, signal.signal));
+  access.contribute({
+    id: 'acme.free.panel', surface: { id: 'host.free-tools', version: '1' },
+    kind: 'view', title: '调试面板', data: {}, view: { pluginId: 'acme.free', viewId: 'panel' },
+    presentation: { suggestedSize: { width: 300, height: 320 }, minimumSize: { width: 220, height: 160 }, resizable: true, fit: 'scroll' },
+  });
+  registry.setViewAvailability(() => true);
+  let presentation: ReturnType<SurfaceAccess['present']> | null = null;
+  try {
+    await act(async () => {
+      presentation = access.present({ id: 'host.free-tools', version: '1' }, {
+        anchor, bounds, context: {}, protectedRegions: [phone], signal: signal.signal,
+      });
+    });
+    await flush();
+    const trigger = anchor.querySelector<HTMLButtonElement>('[data-surface-contribution="acme.free.panel"]')!;
+    // 默认避让模式下留白不足会暂时收起，并给出“自由布局打开”按钮。
+    await act(async () => { trigger.click(); });
+    await flush();
+    const openFreeBtn = anchor.querySelector<HTMLButtonElement>('[data-surface-open-free]');
+    assert.ok(openFreeBtn, '留白不足时应提供自由布局打开入口');
+    assert.equal(document.querySelector<HTMLElement>('[data-host-surface-window]')!.hidden, true);
+    // 一键切换为自由布局打开：窗口立即显示在投屏上方，不改变投屏几何。
+    await act(async () => { openFreeBtn!.click(); });
+    await flush();
+    const winEl = document.querySelector<HTMLElement>('[data-host-surface-window]')!;
+    const windowId = winEl.getAttribute('data-surface-window')!;
+    assert.equal(winEl.hidden, false);
+    assert.equal(winEl.getAttribute('data-surface-layout-mode'), 'free');
+    const phoneBoxBefore = phone.getBoundingClientRect();
+    // 真实指针拖动标题栏停到投屏正中：拖动期间存在防透传遮罩，松手后持久化，手机零触控且位置尺寸不变。
+    const titlebar = winEl.querySelector<HTMLElement>('[data-surface-titlebar]')!;
+    const rectBeforeDrag = registry.getWindow(windowId)!.rect!;
+    const makePointer = (type: string, clientX: number, clientY: number) => {
+      const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, clientY });
+      Object.defineProperty(event, 'isPrimary', { value: true });
+      Object.defineProperty(event, 'pointerId', { value: 7 });
+      return event;
+    };
+    await act(async () => {
+      titlebar.dispatchEvent(makePointer('pointerdown', rectBeforeDrag.x + 40, rectBeforeDrag.y + 20));
+    });
+    assert.equal(Boolean(document.querySelector('[data-surface-interaction-shield]')), true, '拖动期间应挂载防透传交互遮罩');
+    await act(async () => {
+      window.dispatchEvent(makePointer('pointermove', rectBeforeDrag.x - 40, rectBeforeDrag.y + 80));
+    });
+    await act(async () => {
+      window.dispatchEvent(makePointer('pointerup', rectBeforeDrag.x - 40, rectBeforeDrag.y + 80));
+    });
+    await flush();
+    assert.equal(Boolean(document.querySelector('[data-surface-interaction-shield]')), false);
+    assert.equal(phonePointerEvents, 0);
+    const rectAfterDrag = registry.getWindow(windowId)!.rect!;
+    assert.equal(rectAfterDrag.x, rectBeforeDrag.x - 80);
+    assert.equal(rectAfterDrag.y, rectBeforeDrag.y + 60);
+    // 确认浮窗确实停在投屏矩形上，且投屏本身未变。
+    const phoneBoxAfter = phone.getBoundingClientRect();
+    assert.deepEqual(
+      [phoneBoxAfter.left, phoneBoxAfter.top, phoneBoxAfter.width, phoneBoxAfter.height],
+      [phoneBoxBefore.left, phoneBoxBefore.top, phoneBoxBefore.width, phoneBoxBefore.height],
+    );
+    assert.ok(rectAfterDrag.x < phoneBoxAfter.right && rectAfterDrag.x + rectAfterDrag.width > phoneBoxAfter.left);
+    assert.ok(rectAfterDrag.y < phoneBoxAfter.bottom && rectAfterDrag.y + rectAfterDrag.height > phoneBoxAfter.top);
+    // 关闭再重开，直接恢复为自由布局与停靠位置。
+    await act(async () => { winEl.querySelector<HTMLButtonElement>('[aria-label="关闭工具窗"]')!.click(); });
+    await flush();
+    await act(async () => { trigger.click(); });
+    await flush();
+    const reopened = document.querySelector<HTMLElement>('[data-host-surface-window]')!;
+    assert.equal(reopened.hidden, false);
+    assert.equal(reopened.getAttribute('data-surface-layout-mode'), 'free');
+    const reopenedRect = registry.getWindow(reopened.getAttribute('data-surface-window')!)!.rect!;
+    assert.deepEqual(reopenedRect, rectAfterDrag);
+    // 点击“恢复默认布局”清除自由布局偏好并退回避让模式。
+    await act(async () => { reopened.querySelector<HTMLButtonElement>('[aria-label="恢复默认布局"]')!.click(); });
+    await flush();
+    assert.equal(storage.data.size, 0);
+    assert.equal(reopened.getAttribute('data-surface-layout-mode'), 'avoid');
+    assert.equal(reopened.hidden, true);
+  } finally {
+    await act(async () => { presentation?.dispose(); registry.dispose(); });
+    await flush();
   }
 });

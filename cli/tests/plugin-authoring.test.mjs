@@ -52,6 +52,7 @@ test('单一清单继承身份与版本，生成完整市场默认值并拒绝�
     [value.id, value.version, value.name, value.description]);
   assert.deepEqual(market.categories, ['function']);
   assert.deepEqual(market.applies_to, ['deviceforge']);
+  assert.ok(!Object.hasOwn(market.details, 'classification'));
   assert.equal(market.supports_mcp, 'none');
   for (const patch of [
     { manifest_version: 2 }, { id: '../x' }, { components: [] }, { version: '^1.0.0' },
@@ -63,6 +64,34 @@ test('单一清单继承身份与版本，生成完整市场默认值并拒绝�
   const repeated = declaration();
   repeated.components[0].plugin = { id: 'duplicate' };
   assert.throws(() => normalizeManifest(repeated), /重复声明/);
+});
+
+test('三维分类逐维去重，保留首次拼写、显式空数组和旧市场字段', () => {
+  const market = { categories: ['integration'], applies_to: ['desktop'], details: { help: '说明' },
+    classification: { projects: [' Demo ', 'demo', '另一个'], categories: ['Demo', ' 调试 '], scopes: [] } };
+  const output = marketMetadata(normalizeManifest({ ...declaration(), market }));
+  assert.deepEqual(output.details, { help: '说明', classification: {
+    projects: ['Demo', '另一个'], categories: ['Demo', '调试'], scopes: [],
+  } });
+  assert.ok(!Object.hasOwn(output, 'classification'));
+  assert.deepEqual(output.categories, market.categories);
+  assert.deepEqual(output.applies_to, market.applies_to);
+  assert.deepEqual(marketMetadata({ ...declaration(), market: { classification: {} } }).details, {});
+});
+
+test('分类各维度最多 16 项，trim 后最多 100 UTF-8 字节，拒绝控制字符和错误类型', () => {
+  const parse = (classification) => normalizeManifest({ ...declaration(), market: { classification } });
+  const limit = '测'.repeat(33) + 'x';
+  const names = Array.from({ length: 16 }, (_, i) => String(i));
+  for (const invalid of [null, [], 'demo', { unknown: [] }]) assert.throws(() => parse(invalid), /classification/);
+  for (const key of ['projects', 'scopes', 'categories']) {
+    const valid = parse({ [key]: [' ' + limit + ' ', ...names.slice(1)] });
+    assert.deepEqual(marketMetadata(valid).details.classification, { [key]: [limit, ...names.slice(1)] });
+    for (const items of [null, 'demo', [false], ['   '], [limit + 'x'], ['a\nb'], ['\tx'],
+      ['a' + String.fromCharCode(133)], [...names, 'extra']]) {
+      assert.throws(() => parse({ [key]: items }), new RegExp('classification[.]' + key));
+    }
+  }
 });
 
 test('市场所有公开字段可声明，身份和资源摘要保持自动派生', () => {
@@ -109,6 +138,63 @@ test('配置声明补生效策略，允许必填输入缺省并拒绝非法配�
   }
 });
 
+test('浏览器与服务器按组件校验共享配置订阅，拒绝重复 ID 和非法声明', () => {
+  for (const kind of ['browser', 'server']) {
+    const normalize = (config_subscriptions) => normalizeManifest(declaration([{
+      kind, files: ['index.js'], plugin: { config_subscriptions },
+      entrypoints: { any: { runtime: kind === 'browser' ? 'browser' : 'node', path: 'index.js' } },
+    }])).components[0].plugin.config_subscriptions;
+    const minimal = { id: 'team.devices' };
+    assert.deepEqual(normalize([]), []);
+    const input = [minimal, { id: 'wildcard', version: '*' }, { id: 'A-2', version: '1.2.3', array_merge: 'replace' },
+      { id: 'other', version: '^1.0.0', array_merge: 'append' }];
+    const result = normalize(input);
+    assert.deepEqual(result, input);
+    assert.notEqual(result[0], minimal);
+    for (const invalid of [null, {}, [null], [{}], [minimal, minimal]])
+      assert.throws(() => normalize(invalid), /config_subscriptions/);
+    for (const patch of [
+      { id: '../private' }, { id: 'x'.repeat(100) }, { version: '' }, { version: 'latest' },
+      { version: '>=1.0.0,' }, { version: '1 || 2' }, { version: '1.0.0 - 2.0.0' }, { version: '>=1 <2' },
+      { required: 1 }, { auto_update: 'false' }, { allow_local_override: null },
+      { protected_fields: 'host' }, { protected_fields: ['host', 'host'] }, { protected_fields: [' '] },
+      { array_merge: 'merge' }, { array_merge: 'key:' }, { array_merge: 'key:a/b' },
+      { schema_version: 0 }, { schema_version: 1.5 }, { schema: [] }, { defaults: 'invalid' },
+      { source: 'file:///local' }, { source: 'https://user@market.test' }, { source: 'https://market.test/?x' },
+      { source: 'https://market.test/#fragment' }, { unknown: true },
+    ]) assert.throws(() => normalize([{ ...minimal, ...patch }]), /config_subscriptions\[0\]/);
+  }
+});
+
+test('同一配置可跨组件订阅，打包保留各自声明，浏览器入口以清单为准', async () => fixture(async (root) => {
+  const shared = { id: 'team.devices', version: '>=1.0.0, <2.0.0', required: true, auto_update: false,
+    allow_local_override: true, protected_fields: ['host'], array_merge: 'key:id', schema_version: 2,
+    schema: { type: 'object', properties: { devices: { type: 'array' } } },
+    defaults: { devices: [{ id: 'local' }] }, source: 'https://market.test/base' };
+  const value = declaration([
+    { kind: 'browser', files: ['index.js'], entrypoints: { any: { runtime: 'browser', path: 'index.js' } },
+      plugin: { config_subscriptions: [shared], configuration: { version: 1, schema: { type: 'object' }, defaults: {} } } },
+    { kind: 'server', files: ['server.mjs'], entrypoints: { any: { runtime: 'node', path: 'server.mjs' } },
+      plugin: { config_subscriptions: [shared, { id: 'server.only' }] } },
+  ]);
+  const source = join(root, 'manifest.json'), destination = join(root, 'output');
+  await writeFile(source, JSON.stringify(value));
+  await writeFile(join(root, 'index.js'), 'export default {config_subscriptions:[]};');
+  await writeFile(join(root, 'server.mjs'), 'export default {};');
+  await packPlugin({ source, destination });
+  for (const { kind, plugin } of value.components) {
+    const pkgRoot = join(root, kind);
+    await unpack(join(destination, `components/example.${kind}.tgz`), pkgRoot);
+    const manifest = await json(join(pkgRoot, 'plugin.json'));
+    assert.deepEqual(manifest.config_subscriptions, plugin.config_subscriptions);
+    if (kind === 'browser') {
+      const runtime = (await import(pathToFileURL(join(pkgRoot, '.deviceforge-entry.js')).href)).default;
+      assert.deepEqual(runtime.config_subscriptions, manifest.config_subscriptions);
+      assert.deepEqual(runtime.configuration, manifest.configuration);
+    }
+  }
+}));
+
 test('配置仅在开发清单维护，生成包声明与浏览器实际入口共享相同配置', async () => fixture(async (root) => {
   const value = declaration();
   value.components[0].plugin = { configuration: { version: 1,
@@ -129,6 +215,7 @@ test('配置仅在开发清单维护，生成包声明与浏览器实际入口�
 test('浏览器单清单生成身份工厂、组件包、离线闭包和可直接发布的市场资料', async () => fixture(async (root) => {
   const source = join(root, 'manifest.json'), destination = join(root, 'output');
   const value = declaration();
+  value.market = { classification: { projects: [' Demo ', 'demo'], scopes: ['桌面'], categories: ['调试'] } };
   await writeFile(source, JSON.stringify(value));
   await writeFile(join(root, 'index.js'), 'export default ({id}) => ({panels:[], contributions:{commands:[{id:id+".hello",title:"问候",execute:async()=>({data:"你好",logId:null})}]}});');
   const report = await packPlugin({ source, destination });
@@ -153,6 +240,10 @@ test('浏览器单清单生成身份工厂、组件包、离线闭包和可直�
   assert.equal(variant.size, bytes.length);
   const offline = await archiveMembers(report.archive, 'zip');
   assert.deepEqual([...offline.keys()].sort(), ['market.json', 'release.json', variant.path].sort());
+  const expected = { projects: ['Demo'], scopes: ['桌面'], categories: ['调试'] };
+  const { entry } = await planPublication({ directory: destination, server: 'http://resource.test' });
+  for (const metadata of [await json(join(pkgRoot, 'market.json')), await json(join(destination, 'market.json')),
+    JSON.parse(offline.get('market.json')), entry]) assert.deepEqual(metadata.details.classification, expected);
   const plan = await runAuthoring(parseOptions(['plugin', 'plan', destination, '--server', 'http://127.0.0.1:7040']));
   assert.equal(plan.remote_written, false);
   assert.equal(plan.source.release_id, value.id);

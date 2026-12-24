@@ -87,7 +87,7 @@ async function fixture(id = '12345678-1234-1234-1234-123456789abc', holdRemoval 
   root.dataset.deviceforgeGeneration = '17';
   root.dataset.deviceforgeExtension = `workspace.files.${id}.1`;
   await act(async () => { releaseChild = hostUi().mountReact(root, createElement(FilesView, { browser, documentRef: document })); });
-  const label = [...root.querySelectorAll('label')].find((element) => element.textContent === '产物 ID'); assert.ok(label);
+  const label = [...root.querySelectorAll('label')].find((element) => element.textContent === '文件 ID'); assert.ok(label);
   const input = document.getElementById(label.htmlFor); assert.ok(input instanceof page.window.HTMLInputElement);
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(page.window.HTMLInputElement.prototype, 'value')?.set;
@@ -96,7 +96,7 @@ async function fixture(id = '12345678-1234-1234-1234-123456789abc', holdRemoval 
   return {
     root, parent, input, id, metadata, removes, metadataReads, completed, browser,
     async open(focus = true) {
-      const trigger = button(root, '删除产物');
+      const trigger = button(root, '删除文件');
       if (focus) trigger.focus();
       await act(async () => { trigger.click(); });
       return trigger;
@@ -114,6 +114,8 @@ test('文件删除弹窗Escape返回原按钮并约束模态焦点，取消保�
   try {
     const trigger = await f.open();
     const dialog = dialogs()[0]; assert.ok(dialog);
+    assert.ok(dialog.textContent?.includes(f.id) && dialog.textContent.includes(f.metadata.filename));
+    assert.match(dialog.textContent, /正在使用.*拒绝删除.*设备上的文件会保留/);
     await press(document.activeElement ?? dialog, 'Escape');
     assert.equal(dialog.isConnected, false, 'Escape必须关闭当前删除确认');
     assert.equal(document.activeElement, trigger, '关闭应把焦点还给原删除按钮');
@@ -243,7 +245,7 @@ async function registeredFixture(options: { initialVisible?: boolean; hideDuring
   document.body.append(root);
   let release: Dispose | undefined;
   await act(async () => { release = await resolved.definition.mount(root, context, instance); });
-  const label = [...root.querySelectorAll('label')].find((element) => element.textContent === '产物 ID');
+  const label = [...root.querySelectorAll('label')].find((element) => element.textContent === '文件 ID');
   assert.ok(label);
   const input = document.getElementById(label.htmlFor);
   assert.ok(input instanceof page.window.HTMLInputElement);
@@ -258,7 +260,7 @@ async function registeredFixture(options: { initialVisible?: boolean; hideDuring
       await act(async () => { button(root, '打开文件').click(); });
       assert.ok(root.textContent?.includes(metadata.filename));
     },
-    async open() { await act(async () => { button(root, '删除产物').click(); }); },
+    async open() { await act(async () => { button(root, '删除文件').click(); }); },
     async visible(visible: boolean) { await act(async () => { ui.setVisible(FILES_INSTANCE_ID, visible); }); },
     async dispose() {
       await act(async () => {
@@ -280,7 +282,7 @@ test('文件实例可见性：隐藏只关闭所属删除确认，恢复保留�
     await first.select(); await second.select();
     assert.equal(first.root.querySelector('input[type=file]'), null);
     assert.doesNotMatch(first.root.textContent ?? '', /下载原文件/);
-    assert.match(first.root.querySelector('[role=status]')?.textContent ?? '', /已打开产物.*visibility-metadata/);
+    assert.match(first.root.querySelector('[role=status]')?.textContent ?? '', /已打开文件.*visibility-metadata/);
     const firstSection = first.root.querySelector('section'); assert.ok(firstSection);
     const secondSection = second.root.querySelector('section'); assert.ok(secondSection);
     const firstInput = first.input, secondInput = second.input;
@@ -297,12 +299,12 @@ test('文件实例可见性：隐藏只关闭所属删除确认，恢复保留�
     await first.open();
     assert.ok(dialogs().length === 1 && otherDialog.isConnected, '隐藏时旧删除入口不能重新打开确认');
     assert.ok(document.activeElement === otherFocus, '隐藏入口不能抢走另一实例焦点');
-    assert.ok(firstSection.isConnected && first.root.querySelector('input[placeholder="任务结果中的 UUID"]') === firstInput);
+    assert.ok(firstSection.isConnected && first.root.querySelector('input[placeholder="粘贴任务结果中的文件 ID"]') === firstInput);
     assert.ok(firstInput.value === first.metadata.id && first.root.textContent?.includes(first.metadata.filename));
     await first.visible(true);
     assert.ok(!ownDialog.isConnected && dialogs().length === 1, '恢复显示不能重新打开旧确认');
-    assert.ok(first.root.querySelector('section') === firstSection && first.root.querySelector('input[placeholder="任务结果中的 UUID"]') === firstInput);
-    assert.ok(second.root.querySelector('section') === secondSection && second.root.querySelector('input[placeholder="任务结果中的 UUID"]') === secondInput);
+    assert.ok(first.root.querySelector('section') === firstSection && first.root.querySelector('input[placeholder="粘贴任务结果中的文件 ID"]') === firstInput);
+    assert.ok(second.root.querySelector('section') === secondSection && second.root.querySelector('input[placeholder="粘贴任务结果中的文件 ID"]') === secondInput);
     assert.ok(secondInput.value === second.metadata.id && otherDialog.isConnected);
     assert.deepEqual(first.requests, [`GET /api/v2/artifacts/${first.metadata.id}`]);
     assert.deepEqual(second.requests, [`GET /api/v2/artifacts/${second.metadata.id}`]);
@@ -320,7 +322,7 @@ test('文件实例可见性：初始隐藏和登记前变化按最新快照呈�
       assert.ok(dialogs().length === 0);
       assert.deepEqual(current.requests, []);
       await current.visible(true);
-      assert.ok(!section.hidden && current.root.querySelector('input[placeholder="任务结果中的 UUID"]') === input);
+      assert.ok(!section.hidden && current.root.querySelector('input[placeholder="粘贴任务结果中的文件 ID"]') === input);
       assert.ok(dialogs().length === 0 && input.value === '');
       assert.deepEqual(current.requests, [], '显示不是自动重新读取或业务操作');
     } finally { await current.dispose(); }
@@ -335,13 +337,14 @@ test('删除仅在明确确认时提交当前产物一次，等待中的重复�
     assert.deepEqual(f.removes, []);
     const confirm = button(dialog, '确认删除');
     await act(async () => { confirm.click(); });
-    assert.match(f.root.querySelector('[role=status]')?.textContent ?? '', /删除产物…/);
+    assert.match(f.root.querySelector('[role=status]')?.textContent ?? '', /删除文件…/);
     assert.deepEqual(f.removes, [f.id]);
     await act(async () => { confirm.click(); });
     assert.deepEqual(f.removes, [f.id], '确认回执尚未返回时不得重放删除');
     assert.equal(dialogs().length, 0);
     await act(async () => { f.completed.resolve(); });
     assert.equal(f.browser.snapshot().metadata, null);
+    assert.doesNotMatch(f.root.textContent ?? '', /本次浏览记录/);
     assert.match(f.root.querySelector('[role=status]')?.textContent ?? '', /已删除.*remove-log/);
     assert.deepEqual(f.removes, [f.id]);
     assert.equal(f.input.value, f.id, '结果确认后仍保留来源输入草稿');

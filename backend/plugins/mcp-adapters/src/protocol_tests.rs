@@ -254,6 +254,7 @@ fn index_only_exposes_search_and_execute_and_uses_snapshot_revision() {
     let mut p = Plugin::start("index");
     p.request(1, 42, true, "tools/list", json!({}));
     let list = p.result(1);
+    assert!(list["ttlMs"].as_u64().unwrap() > 0);
     let names: Vec<_> = list["tools"]
         .as_array()
         .unwrap()
@@ -281,6 +282,7 @@ fn index_only_exposes_search_and_execute_and_uses_snapshot_revision() {
     );
     p.reply(3, seq, json!({"ok":true}));
     assert_eq!(p.result(3)["structuredContent"]["ok"], true);
+    let large = json!({"data":"中文".repeat(1500),"end":"末尾"});
     for (id, view, expected) in [
         (6, json!({"detail":"full"}), json!({"detail":"full"})),
         (7, json!({"limit":3}), json!({"limit":3, "max_chars":8000})),
@@ -293,15 +295,51 @@ fn index_only_exposes_search_and_execute_and_uses_snapshot_revision() {
             "invoke",
             json!({"name":name,"arguments":input["arguments"],"revision":42,"result":expected}),
         );
-        p.reply(id, seq, json!({"ok":true}));
-        assert_eq!(p.result(id)["structuredContent"]["ok"], true);
+        p.reply(id, seq, large.clone());
+        let response = p.result(id);
+        assert_eq!(response["structuredContent"], large);
+        let text = response["content"][0]["text"].as_str().unwrap();
+        if id == 6 {
+            assert_eq!(serde_json::from_str::<Value>(text).unwrap(), large);
+        } else {
+            assert!(text.len() < 768 && !text.contains('�'));
+        }
     }
     p.call(4, 43, false, "deviceforge.execute", input);
     let seq = p.rpc(4, "catalog", json!({"summary":true}));
     p.reply(4, seq, json!({"revision":43,"tools":[tool(0)]}));
-    assert_eq!(p.result(4)["isError"], true);
+    let failed = p.result(4);
+    assert_eq!(failed["isError"], true);
+    assert_eq!(failed["structuredContent"]["code"], "invalid_input");
+    assert!(failed["content"].to_string().contains("deviceforge.search"));
     p.call(5, 43, false, name, json!({}));
     assert_eq!(p.result(5)["isError"], true);
+}
+
+#[test]
+fn index_explicit_schema_is_complete_in_text() {
+    let mut p = Plugin::start("index");
+    let name = "deviceforge.ui_snapshot";
+    p.call(
+        1,
+        42,
+        false,
+        "deviceforge.search",
+        json!({"id":name,"view":"schema"}),
+    );
+    let seq = p.rpc(1, "catalog", json!({"summary":true}));
+    p.reply(
+        1,
+        seq,
+        json!({"revision":42,"tools":[{"name":name,"inputSchema":{}}]}),
+    );
+    let seq = p.rpc(1, "describe", json!({"name":name,"revision":42}));
+    let schema = json!({"type":"object","description":"参数".repeat(3000)});
+    p.reply(1, seq, json!({"inputSchema":schema}));
+    let result = p.result(1);
+    let text: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(text, result["structuredContent"]);
+    assert_eq!(text["inputSchema"], schema);
 }
 
 #[test]

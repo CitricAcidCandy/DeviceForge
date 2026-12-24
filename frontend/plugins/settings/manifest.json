@@ -3,7 +3,7 @@
   "id": "deviceforge_settings",
   "version": "0.1.1",
   "name": "设置",
-  "description": "通过公开契约管理连接、主题和配置，保留冲突草稿与未确认任务。",
+  "description": "管理服务器连接、主题、插件市场地址和工具配置。",
   "market": {
     "categories": ["function", "ui"],
     "visibility": "internal",

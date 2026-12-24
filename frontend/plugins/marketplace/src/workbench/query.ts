@@ -4,12 +4,16 @@ import type { MarketplaceQuery } from '../model/index.ts';
 export function marketplaceQuery(value: Readonly<Record<string, unknown>>): MarketplaceQuery {
   const { kind, supports_mcp: mcp, restart_policy: restart } = value;
   return {
+    ...(typeof value.id === 'string' && value.id ? { id: value.id } : {}),
     ...(kind === 'plugin' || kind === 'tool' || kind === 'config' || kind === 'distribution' || kind === 'resource' ? { kind } : {}),
     ...(mcp === 'none' || mcp === 'client' || mcp === 'server' || mcp === 'both' ? { supports_mcp: mcp } : {}),
     ...(restart === 'none' || restart === 'browser_refresh' || restart === 'plugin_reload' || restart === 'service_restart' || restart === 'device_restart' ? { restart_policy: restart } : {}),
     ...(typeof value.supports_agent === 'boolean' ? { supports_agent: value.supports_agent } : {}),
     ...(typeof value.q === 'string' && value.q ? { q: value.q } : {}),
     ...(typeof value.category === 'string' && value.category ? { category: value.category } : {}),
+    ...(typeof value.project === 'string' && value.project ? { project: value.project } : {}),
+    ...(typeof value.scope === 'string' && value.scope ? { scope: value.scope } : {}),
+    ...(typeof value.function_category === 'string' && value.function_category ? { function_category: value.function_category } : {}),
     ...(typeof value.applies_to === 'string' && value.applies_to ? { applies_to: value.applies_to } : {}),
     ...(typeof value.platform === 'string' && value.platform ? { platform: value.platform } : {}),
     ...(typeof value.architecture === 'string' && value.architecture ? { architecture: value.architecture } : {}),

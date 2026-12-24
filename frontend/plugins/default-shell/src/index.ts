@@ -1,4 +1,5 @@
 import type { WebPlugin } from '@deviceforge/plugin-sdk';
+import { registerHeaderControls } from './header-controls.ts';
 
 interface PluginIdentity { readonly id: string; readonly version: string; readonly apiVersion: 2 }
 /** 身份与版本由单一manifest的打包入口注入。 */
@@ -9,6 +10,7 @@ export default function createDefaultShell(identity: PluginIdentity): WebPlugin 
       const ui = context.ui, points = context.extensions?.points;
       if (!ui?.mount || !points) throw new Error('默认工作区需要公开工作区挂载与扩展点能力');
       const panels = { id: identity.id + '.workspace-panels', version: '1' };
+      registerHeaderControls(context);
       context.onDispose(ui.register({
         views: [{
           id: `${identity.id}.root`, title: '默认工作区', provides: ['host.shell'],
@@ -20,9 +22,9 @@ export default function createDefaultShell(identity: PluginIdentity): WebPlugin 
       if (surfaces?.define && surfaces.features.includes('surface.layouts@1')) {
         const definition = surfaces.define({
           ...panels, title: '工作区附加面板',
-          description: '当前页面下方的标签视图。使用 pageId 条件限定适用页面。',
+          description: '页面下方的标签视图或顶栏打开的浮窗。使用 pageId 条件限定适用页面。',
           accepts: [{ kind: 'view', dataSchema: true }],
-          features: surfaces.features.filter(feature => !feature.startsWith('surface.presentation.')),
+          features: [...surfaces.features],
           contextSchema: { type: 'object', required: ['pageId', 'workspaceId'], additionalProperties: false,
             properties: { pageId: identifier, workspaceId: identifier } },
         });
@@ -35,7 +37,8 @@ export default function createDefaultShell(identity: PluginIdentity): WebPlugin 
             type: 'object', additionalProperties: false,
             required: region === 'page' ? ['pluginId', 'viewId', 'pageId'] : ['pluginId', 'viewId'],
             properties: { pluginId: identifier, viewId: identifier, pageId: identifier,
-              ...(region === 'header' ? { placement: { type: 'string', enum: ['context', 'tools', 'primary'] } } : {}) },
+              ...(region === 'header' ? { title: { type: 'string', minLength: 1, maxLength: 80 },
+                placement: { type: 'string', enum: ['context', 'tools', 'primary'] } } : {}) },
           },
         }));
       }

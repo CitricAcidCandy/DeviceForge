@@ -6,6 +6,12 @@
 
 [StudioControls](StudioControls/index.tsx) 提供 `StudioTab` 一级页签、`StudioSegments` 斜切单选筛选、`StudioStatus` 状态点、`StudioSearch` 搜索框、`StudioTag` 标签、`StudioIcon` 线性图标和 `StudioPrimaryButton` 主操作。Radix 页签使用 [StudioTabsTrigger](Tabs/index.tsx)，与 `StudioSegments` 共用斜切样式。只读标签用浅色，状态用圆点和文字，实底保留给主操作和选中的分段。新增风格化控件优先复用公共库，业务判断放在调用方。
 
+## 交互反馈
+
+常规操作复用 `Button`，自定义外观用 [Pressable](Pressable/index.tsx)。两者支持 `asChild`，不增加 DOM 层。表单内的非提交操作要显式写 `type="button"`。选项、输入和勾选标记复用同目录的 `feedback` 样式。
+
+插件沿用宿主组件或在已有节点上设置 `data-feedback`。普通按键用 `press`，整张可点的卡片用 `card`，临时面板用 `panel`，原生 details 的菜单内容用 `popup`。静态卡片、拖动区域和投屏画面不加位移。Radix 浮层保留 `data-slot` 和 `data-state`，由宿主样式控制开合及减少动态效果。关闭时交给 Radix 卸载，避免提前移除内容。
+
 ## 公开入口与私有实现
 
 components/index.ts 显式汇总公开组件及类型。业务消费者可使用汇总入口或具体具名组件入口；组件内部必须按具体入口导入兄弟组件，不回引根汇总文件，避免循环依赖。FormField 目录保留原 Field 导出名称。目录可按实际复杂度增加 types.ts、hooks.ts、style.module.css 和 components/ 私有子组件；私有文件不加入根汇总入口，不创建空文件。

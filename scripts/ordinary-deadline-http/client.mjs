@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import { createClient } from '../device-provider/client.mjs';
+import { fullMcpUrl } from '../mcp-endpoint.mjs';
 
 // 每次公开请求独立保存诊断，避免两项长任务并行时覆盖首次失败。
 export function clientFor(base, report, { mcp } = {}) {
   const mcpBase = mcp ? new URL(mcp) : new URL('/mcp', base);
   assert.equal(mcpBase.pathname, '/mcp');
-  assert.ok(!mcpBase.username && !mcpBase.password && !mcpBase.search && !mcpBase.hash);
+  assert.ok(['http:', 'https:'].includes(mcpBase.protocol));
+  assert.ok(!mcpBase.username && !mcpBase.password && !mcpBase.hash);
   const logIds = new Set();
   const requests = (report.requests ??= []);
   const invoke = async (name, args, context = {}) => {
     const local = {};
-    const endpoint = ['tool', 'tools'].includes(name) ? mcpBase.origin : base;
-    const client = createClient(endpoint, local);
+    const client = createClient(base, local, { mcp: mcpBase });
     const pending = {
       client_method: name,
       started_at: new Date().toISOString(),
@@ -51,7 +52,7 @@ export function clientFor(base, report, { mcp } = {}) {
   });
   return {
     base,
-    mcp: mcpBase.href,
+    mcp: fullMcpUrl(mcpBase),
     logIds,
     scope: scoped,
     ...scoped({}),

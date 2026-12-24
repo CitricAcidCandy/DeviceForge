@@ -10,7 +10,7 @@ use apk_plugin_sdk::{ARTIFACT_PROTOCOL_VERSION, Manifest, PROTOCOL_VERSION, Requ
 use async_trait::async_trait;
 use serde_json::Value;
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -29,6 +29,8 @@ mod services;
 pub struct ProcessPlugin {
     services: apk_domain::services::ServiceAccess,
     manifest: Manifest,
+    config_subscriptions: Vec<Value>,
+    shared_configs: Option<PathBuf>,
     metadata: Option<apk_domain::plugins::PluginDisplayMetadata>,
     artifacts: Option<Arc<dyn ArtifactStore>>,
     unresolved: Arc<AtomicBool>,
@@ -106,6 +108,8 @@ impl ProcessPlugin {
         Ok(Self {
             services,
             manifest,
+            config_subscriptions: Vec::new(),
+            shared_configs: None,
             metadata: None,
             artifacts: None,
             unresolved: Arc::new(AtomicBool::new(false)),
@@ -118,6 +122,20 @@ impl ProcessPlugin {
     }
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+    pub(crate) fn with_config_subscriptions(
+        mut self,
+        declarations: Vec<Value>,
+        user_home: Option<&Path>,
+    ) -> Self {
+        // 不接受清单提供的路径，也不能让无声明的新代插件继承旧代的快照。
+        self.shared_configs = user_home.filter(|_| !declarations.is_empty()).map(|home| {
+            home.join("shared-configs")
+                .join("snapshots")
+                .join(format!("{}.json", self.manifest.id))
+        });
+        self.config_subscriptions = declarations;
+        self
     }
     pub fn with_metadata(
         mut self,
@@ -184,8 +202,10 @@ fn load_inner(
         if bytes.len() > 64 * 1024 {
             return Err(Error::Invalid("插件清单超过 64 KiB".into()));
         }
-        let manifest = serde_json::from_slice(&bytes).map_err(|e| Error::Invalid(e.to_string()))?;
-        let mut plugin = ProcessPlugin::new(manifest)?;
+        let runtime: crate::plugin_catalog::ServerManifest = serde_json::from_slice(&bytes)
+            .map_err(|_| Error::Invalid("插件清单不符合公开协议".into()))?;
+        let mut plugin = ProcessPlugin::new(runtime.manifest)?
+            .with_config_subscriptions(runtime.config_subscriptions, None);
         plugin.metadata = crate::plugin_catalog::metadata::read(
             &path,
             &plugin.manifest.id,
@@ -220,6 +240,9 @@ impl Executor for ProcessPlugin {
         self.invoke(operation, input, cancel, id, context, Some(services))
             .instrument(span)
             .await
+    }
+    fn config_subscriptions(&self) -> &[Value] {
+        &self.config_subscriptions
     }
     fn plugin_metadata(&self) -> Option<apk_domain::plugins::PluginDisplayMetadata> {
         self.metadata.clone()
@@ -399,6 +422,7 @@ impl ProcessPlugin {
                 timeout: Duration::from_secs(3600),
                 deadline: context.deadline,
                 configuration: configuration.as_deref(),
+                shared_configs: self.shared_configs.as_deref(),
                 resources: resources.as_deref(),
             };
             if self.manifest.protocol_version == SERVICE_PROTOCOL_VERSION {

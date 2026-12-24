@@ -1,4 +1,8 @@
 //! 一个 Index 对应一次 catalog 快照。ID 始终是宿主注册的工具名。
+mod response;
+pub use response::{error_response, response, wants_full_text};
+
+use crate::schema_slice::{SchemaView, apply_view_to_entry};
 use crate::search_engine::{self, MatchTier, RankScore};
 use rmcp::model::{Tool, ToolAnnotations};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -12,7 +16,7 @@ const PAGE_SIZE: usize = 10;
 const STALE: &str = "工具目录已变化，请重新搜索";
 const INVALID_CURSOR: &str = "游标无效，请保持查询条件或重新搜索";
 
-pub const INSTRUCTIONS: &str = "用 deviceforge.search 查工具，已知 id 可直接用 deviceforge.execute。确认影响范围，任务需查终态。结果有 result_id 时按需调用 deviceforge.read_result 续读，勿重复提交。";
+pub const INSTRUCTIONS: &str = r#"未知工具用 deviceforge.search {"query":"关键词"}；已知 id 跳过搜索。看当前工作台直接 deviceforge.execute {"id":"deviceforge.ui_snapshot","arguments":{}}。写前确认范围；任务用 deviceforge.get_job 查终态。续读将 next 原样传给 execute，勿重复提交。纯文本需全文时指定 result.detail=full。"#;
 
 pub fn tools() -> Vec<Tool> {
     let id = json!({"type":"string", "minLength":1});
@@ -48,7 +52,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool::new(
             SEARCH,
-            "搜索工具(中英/同义词)，每页10条。传 id 查详情，支持 view/action 切片。",
+            r#"query 搜索；{"id":"工具ID","view":"usage"} 查参。"#,
             search.as_object().unwrap().clone(),
         )
         .with_annotations(
@@ -58,7 +62,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::new(
             EXECUTE,
-            "按 id 和 arguments 执行。默认约 8000 字符，超出返回摘要。result 可选字段、分页和预算，detail=full 请求原文。",
+            r#"看当前工作台：{"id":"deviceforge.ui_snapshot","arguments":{}}。全文 result.detail=full。"#,
             execute.as_object().unwrap().clone(),
         )
         .with_annotations(
@@ -86,20 +90,12 @@ struct Search {
     revision: Option<u64>,
 }
 
-pub(crate) fn parse_view_options(
-    input: &Value,
-) -> (Option<crate::schema_slice::SchemaView>, Option<String>) {
-    let view = input
-        .get("view")
-        .and_then(Value::as_str)
-        .and_then(|v| crate::schema_slice::SchemaView::parse(v).ok());
-    let action = input
-        .get("action")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    (view, action)
+impl Search {
+    fn wants_schema(&self) -> bool {
+        self.include_schema.unwrap_or(self.id.is_some())
+            || self.view.is_some()
+            || self.action.is_some()
+    }
 }
 
 #[derive(Deserialize)]
@@ -263,12 +259,80 @@ impl Index {
         Ok((call.id, Value::Object(call.arguments), result))
     }
 
+    /// Resolve at most one schema, using the same catalog revision as this index.
+    /// The callback receives the registered ID and returns a serialized MCP Tool.
+    pub async fn search_with<F, Fut>(&self, input: Value, describe: F) -> Result<Value, String>
+    where
+        F: FnOnce(String) -> Fut,
+        Fut: Future<Output = Result<Value, String>>,
+    {
+        self.search_with_errors(input, describe, std::convert::identity)
+            .await
+    }
+
+    // Adapter RPC errors carry a code: only map local validation errors.
+    pub(super) async fn search_with_errors<F, Fut, E>(
+        &self,
+        input: Value,
+        describe: F,
+        invalid: impl FnOnce(String) -> E,
+    ) -> Result<Value, E>
+    where
+        F: FnOnce(String) -> Fut,
+        Fut: Future<Output = Result<Value, E>>,
+    {
+        let (search, view, mut result) = self.prepare_search(input).map_err(invalid)?;
+        if search.categories || !search.wants_schema() {
+            return Ok(result);
+        }
+        // Other descriptions may mention the exact ID (especially get_job).
+        // Enrich only that hit; don't lose the other matches or describe a later page.
+        let entry = if search.id.is_some() {
+            &mut result
+        } else if result["total"] == 1
+            || (result["matchMode"] == "exact"
+                && search.cursor.is_none()
+                && result["tools"][0]["id"] == search.query.trim())
+        {
+            &mut result["tools"][0]
+        } else {
+            return Ok(result);
+        };
+        let id = entry["id"].as_str().expect("rendered tool ID");
+        let mut detail = describe(id.to_owned()).await?;
+        for key in [
+            "title",
+            "description",
+            "inputSchema",
+            "outputSchema",
+            "annotations",
+        ] {
+            if let Some(value) = detail.get_mut(key) {
+                entry[key] = value.take();
+            }
+        }
+        apply_view_to_entry(entry, view, search.action.as_deref());
+        Ok(result)
+    }
+
     pub fn search(&self, input: Value) -> Result<Value, String> {
+        self.prepare_search(input).map(|(_, _, result)| result)
+    }
+
+    fn prepare_search(&self, input: Value) -> Result<(Search, Option<SchemaView>, Value), String> {
         let search: Search = decode(input)?;
         self.check_revision(search.revision)?;
-        if let Some(view) = &search.view {
-            crate::schema_slice::SchemaView::parse(view)?;
-        }
+        let view = search
+            .view
+            .as_deref()
+            .map(SchemaView::parse)
+            .transpose()?
+            .or_else(|| (search.include_schema == Some(true)).then_some(SchemaView::Schema));
+        let result = self.search_page(&search)?;
+        Ok((search, view, result))
+    }
+
+    fn search_page(&self, search: &Search) -> Result<Value, String> {
         if let Some(action) = &search.action
             && action.trim().is_empty()
         {
@@ -282,10 +346,7 @@ impl Index {
             {
                 return Err("按 id 查详情时不能同时筛选或翻页".into());
             }
-            let want_schema = search.include_schema.unwrap_or(true)
-                || search.view.is_some()
-                || search.action.is_some();
-            let mut detail = self.lookup(id)?.render(true, want_schema);
+            let mut detail = self.lookup(id)?.render(true, search.wants_schema());
             detail["revision"] = json!(self.revision);
             return Ok(detail);
         }
@@ -296,9 +357,7 @@ impl Index {
         }
         let prepared = search_engine::PreparedQuery::new(&search.query);
         let terms = &prepared.terms;
-        let schema = search.include_schema.unwrap_or(false)
-            || search.view.is_some()
-            || search.action.is_some();
+        let schema = search.wants_schema();
         let mut all_matches: Vec<(RankScore, &Entry)> = self
             .entries
             .values()
@@ -375,7 +434,8 @@ impl Index {
                 .take(5)
                 .map(|(c, n)| json!({"category": c, "count": n}))
                 .collect();
-            result["hint"] = json!("未找到匹配工具；可按 suggestedCategories 筛选或更换中英文关键词。");
+            result["hint"] =
+                json!("未找到匹配工具；可按 suggestedCategories 筛选或更换中英文关键词。");
         }
         result["tools"] = all_matches[range]
             .iter()
@@ -555,5 +615,35 @@ mod tests {
         ] {
             assert!(index.target(invalid).is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn resolves_only_requested_schemas_and_keeps_incidental_matches() {
+        let id = "deviceforge.get_job";
+        let index = Index::new(
+            3,
+            &[
+                tool(id, "任务"),
+                tool("other", "任务用 deviceforge.get_job 查询"),
+            ],
+        );
+        for input in [
+            json!({"query":"任务","view":"schema"}),
+            json!({"id":id,"includeSchema":false}),
+            json!({"categories":true}),
+            json!({"query":id}),
+        ] {
+            index
+                .search_with(input, |_| async { panic!("unexpected describe") })
+                .await
+                .unwrap();
+        }
+        let page = index.search_with(json!({"query":id,"view":"usage"}), |name| async move {
+            assert_eq!(name, id);
+            Ok(json!({"inputSchema":{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}}))
+        }).await.unwrap();
+        assert_eq!(page["total"], 2);
+        assert_eq!(page["tools"][0]["minimalCall"], json!({"id":"<string>"}));
+        assert!(page["tools"][1].get("inputSchema").is_none());
     }
 }

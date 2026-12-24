@@ -4,6 +4,7 @@ import type { WorkspaceFloatingView, WorkspaceOverlayView, WorkspaceLayoutNode }
 import type { ShellController, ShellState } from './controller.ts';
 import type { MountPool } from './mount-pool.ts';
 import type { Placement } from './layout.ts';
+import { useLocationTarget } from './navigation.ts';
 import { instancesIn } from './layout.ts';
 import { floatingPosition } from './floating.ts';
 import type { FloatingArea } from './floating.ts';
@@ -40,18 +41,18 @@ export function ViewContent({ instanceId, pool, state }: Pick<ViewProps, 'pool' 
   const failed = status.state === 'failed' || !!attachmentError;
   const stateLabel = instance?.state === 'ready'
     ? failed ? '视图暂时无法显示' : '正在打开视图'
-    : instance?.reason === 'owner_inactive' ? '视图所属插件已停用' : '等待视图提供者';
-  const detail = attachmentError ?? status.error ?? '布局位置已保留。启用对应插件后可重新打开，不会自动重放任务或写入。';
+    : instance?.reason === 'owner_inactive' ? '视图所属插件已停用' : '正在等待插件加载';
+  const detail = attachmentError ?? status.error ?? (instance?.state === 'ready' ? '' : '已保留此位置。请在插件市场检查对应插件是否已启用。');
   return <div className="relative h-full min-h-0 min-w-0">
     <div ref={target} className={ready ? 'h-full min-h-0 min-w-0 overflow-auto' : 'absolute inset-0 opacity-0 pointer-events-none'} />
     {!ready && <div className="flex h-full min-h-0 flex-col items-center gap-3 overflow-y-auto px-6 py-6 text-center">
       <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-studio-action-soft text-lg text-studio-action-ink" aria-hidden="true">◇</span>
       <p role={failed ? 'alert' : 'status'} aria-label={stateLabel}
         className="text-sm font-semibold text-ink">{stateLabel}</p>
-      <p role="note" aria-label={`视图技术详情：${detail}`}
-        className="max-w-sm break-words text-xs leading-6 text-body">{detail}</p>
+      {detail && <p role="note" aria-label={`视图技术详情：${detail}`}
+        className="max-w-sm break-words text-xs leading-6 text-body">{detail}</p>}
       {instance?.state === 'ready' && failed && <button type="button"
-        aria-label="重新打开视图"
+        data-feedback="press" aria-label="重新打开视图"
         className="rounded-lg border border-hairline bg-card px-3 py-2 text-xs text-primary focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => { void pool.drop(instanceId).then(() => setRetry((value) => value + 1)); }}>重新打开视图</button>}
     </div>}
@@ -62,8 +63,9 @@ export function ViewFrame(props: ViewProps & { readonly instanceId: string; read
   const actions = useRef<HTMLDetailsElement>(null);
   const instance = state.model.instances.find((view) => view.instanceId === instanceId);
   const view = state.model.catalog.views.find((entry) => entry.id === instance?.provider?.viewId && entry.pluginId === instance.provider.pluginId);
+  const bind = useLocationTarget(view && `view:${view.id}`, view?.pluginId);
   if (props.framed === false) {
-    return <section data-shell-instance={instanceId} className="h-full min-h-0 min-w-0 overflow-hidden">
+    return <section ref={bind} data-shell-instance={instanceId} className="h-full min-h-0 min-w-0 overflow-hidden">
       <ViewContent key={instanceId} instanceId={instanceId} pool={props.pool} state={state} />
     </section>;
   }
@@ -83,7 +85,7 @@ export function ViewFrame(props: ViewProps & { readonly instanceId: string; read
         }
       }}>
         <summary aria-label={`${view?.title ?? '视图'}更多操作`} className="flex h-7 w-7 cursor-pointer list-none items-center justify-center rounded text-base text-body hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring">⋯</summary>
-        <div className="absolute right-0 top-8 z-[120] w-40 rounded-lg border border-hairline bg-card p-1 shadow-lg">
+        <div data-feedback="popup" className="absolute right-0 top-8 z-[120] w-40 rounded-lg border border-hairline bg-card p-1 shadow-lg">
           <button type="button" onClick={() => { closeActions(); onReplace(instanceId); }} className="w-full rounded px-3 py-2 text-left text-xs text-primary hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring" aria-label={`更换${view?.title ?? '视图'}提供者`}>更换提供者</button>
           <button type="button" onClick={() => { closeActions(); onClose(instanceId); }} className="w-full rounded px-3 py-2 text-left text-xs text-body hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring" aria-label={`关闭${view?.title ?? '视图'}`}>关闭视图</button>
         </div>

@@ -30,7 +30,8 @@ test('单任务扩展面跟随清单身份，只注册操作与结果各自允�
     [actions, '1', [{ kind: 'action', dataSchema: true }]], [result, '1', [{ kind: 'view', dataSchema: true }]],
   ]);
   for (const definition of definitions) {
-    assert.deepEqual(definition.features, features);
+    assert.deepEqual(definition.features, definition.id === actions ? features
+      : [...features, 'surface.presentation.floating@1', 'surface.presentation.content-fit@1']);
     assert.deepEqual(definition.contextSchema, {
       type: 'object', additionalProperties: false, required: ['jobId', 'operation', 'status'],
       properties: { jobId: { type: 'string' }, operation: { type: 'string' }, status: { type: 'string' } },

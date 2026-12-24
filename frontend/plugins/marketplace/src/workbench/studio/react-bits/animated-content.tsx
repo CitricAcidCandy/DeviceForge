@@ -1,16 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { gsap } from 'gsap';
 
+function shellReduced() {
+  return typeof document !== 'undefined' && !!document.querySelector('[data-navigation-collapsed].reduce-motion');
+}
+
 export function useReducedMotion() {
   const [reduced, setReduced] = useState(() => typeof window === 'undefined'
-    || !window.matchMedia || window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    || !window.matchMedia || shellReduced() || window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   useEffect(() => {
     const query = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     if (!query) return;
-    const update = () => setReduced(query.matches);
+    const update = () => setReduced(query.matches || shellReduced());
     update();
     query.addEventListener?.('change', update);
-    return () => query.removeEventListener?.('change', update);
+    window.addEventListener('deviceforge:motionchange', update);
+    return () => {
+      query.removeEventListener?.('change', update);
+      window.removeEventListener('deviceforge:motionchange', update);
+    };
   }, []);
   return reduced;
 }

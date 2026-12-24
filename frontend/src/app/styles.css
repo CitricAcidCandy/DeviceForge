@@ -1405,20 +1405,123 @@ summary {
     margin-top: 10px;
   }
 }
+/* 插件可用 data-feedback 接入宿主反馈，无需依赖新的 SDK。低优先级让业务动效优先。 */
+@layer components {
+  /* 宿主和 business-kit 共享 Radix 插槽。开关用不同的动画名，让 Presence 等待退出。 */
+  dialog[data-device-dialog][open] {
+    @apply animate-in fade-in-0;
+    animation-duration: 150ms;
+    animation-timing-function: ease-out;
+    &[data-device-dialog='right'] { @apply slide-in-from-right-4; }
+    &[data-device-dialog='center'] { @apply zoom-in-98; }
+    &::backdrop {
+      @apply animate-in fade-in-0;
+      animation-duration: 120ms;
+    }
+  }
+  :is([data-slot='dialog-overlay'], [data-slot='sheet-overlay'], [data-slot='dialog-content'],
+      [data-slot='sheet-content'], [data-slot='dropdown-menu-content'],
+      [data-slot='dropdown-menu-sub-content'], [data-slot='select-content']) {
+    &[data-state='open'] {
+      @apply animate-in;
+      animation-duration: 200ms;
+      animation-timing-function: cubic-bezier(.16, 1, .3, 1);
+    }
+    &[data-state='closed'] {
+      @apply animate-out;
+      animation-duration: 140ms;
+      animation-timing-function: ease-in;
+    }
+  }
+  :is([data-slot='dialog-overlay'], [data-slot='sheet-overlay'], [data-slot='dialog-content']) {
+    @apply fade-in-0 fade-out-0;
+  }
+  [data-slot='dialog-content'] { @apply zoom-in-98 zoom-out-98; }
+  :is([data-slot='dropdown-menu-content'], [data-slot='dropdown-menu-sub-content'], [data-slot='select-content']) {
+    @apply fade-in-0 fade-out-0 zoom-in-95 zoom-out-95;
+    transform-origin: var(--radix-dropdown-menu-content-transform-origin, var(--radix-select-content-transform-origin, center));
+    &[data-state='open'] { animation-duration: 150ms; }
+    &[data-state='closed'] { animation-duration: 100ms; }
+  }
+  [data-slot='tooltip-content']:not([data-state='closed']) {
+    @apply animate-in fade-in-0 zoom-in-95;
+    transform-origin: var(--radix-tooltip-content-transform-origin);
+    animation-duration: 100ms;
+  }
+  :where([data-navigation-collapsed], [data-slot='dialog-content'], [data-slot='sheet-content'])
+    :where(button:not([data-slot], [data-feedback]), summary, select, input, textarea) {
+    transition: color 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out,
+      box-shadow 150ms ease-out, opacity 120ms ease-out;
+  }
+  :where([data-navigation-collapsed], [data-slot='dialog-content'], [data-slot='sheet-content'])
+    :where(button:not([data-slot], [data-feedback], [aria-pressed], [role='tab'], .touch-none, [draggable='true']), summary):not(:disabled, [aria-disabled='true'], [aria-busy='true']):active {
+    opacity: .72;
+  }
+  [data-feedback='press'] {
+    transition-property: color, background-color, border-color, box-shadow, opacity, scale;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+  }
+  :where([data-feedback='press'], [data-slot='dialog-close'], [data-slot='sheet-close']):not(:disabled, [disabled], [aria-disabled='true'], [aria-busy='true'], [data-disabled]):active {
+    scale: var(--press-scale, .97);
+    transition-duration: 75ms;
+  }
+  :where([data-slot='dialog-close'], [data-slot='sheet-close']) {
+    transition: opacity 150ms ease-out, scale 150ms ease-out;
+  }
+  [data-slot='studio-tab'][aria-pressed='true'] > span::before {
+    transform-origin: left;
+    animation: studio-underline 180ms ease-out;
+  }
+  [data-feedback='card'] {
+    transition: background-color 150ms ease-out, border-color 150ms ease-out,
+      box-shadow 180ms ease-out, translate 150ms ease-out;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    [data-feedback='card']:not(:disabled, [aria-disabled='true'], [aria-busy='true']):hover {
+      translate: 0 var(--card-lift, -2px);
+      box-shadow: var(--shadow-card);
+    }
+  }
+  [data-feedback='card']:not(:disabled, [aria-disabled='true'], [aria-busy='true']):active {
+    translate: 0 0;
+    transition-duration: 75ms;
+  }
+  :where([data-feedback='panel'], details[open] > [data-feedback='popup']) {
+    animation: surface-enter 160ms ease-out;
+  }
+}
+@keyframes studio-underline {
+  from { transform: scaleX(.15); opacity: 0; }
+}
+@keyframes surface-enter {
+  from { opacity: 0; transform: translateY(3px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  :root { --press-scale: 1; --card-lift: 0px; }
   *,
   *::before,
-  *::after {
+  *::after,
+  dialog::backdrop {
     scroll-behavior: auto !important;
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }
-.reduce-motion *,
-.reduce-motion *::before,
-.reduce-motion *::after {
+/* Radix Portal 和消息提示挂在 body 下，需和工作区共享“减少动态效果”。 */
+:root:has([data-navigation-collapsed].reduce-motion) { --press-scale: 1; --card-lift: 0px; }
+:is(.reduce-motion, :root:has([data-navigation-collapsed].reduce-motion)),
+:is(.reduce-motion, :root:has([data-navigation-collapsed].reduce-motion)) *,
+:is(.reduce-motion, :root:has([data-navigation-collapsed].reduce-motion)) *::before,
+:is(.reduce-motion, :root:has([data-navigation-collapsed].reduce-motion)) *::after,
+:is(.reduce-motion, :root:has([data-navigation-collapsed].reduce-motion)) dialog::backdrop {
   scroll-behavior: auto !important;
+  animation-delay: 0s !important;
+  transition-delay: 0s !important;
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;

@@ -86,13 +86,13 @@ export function DeviceList({ services, devices, archive, onChosen, discovery }: 
       <h3 className="text-sm font-medium text-muted-foreground">{archive ? '选择在线 Android 设备' : '选择在线设备'}</h3>
       <Button variant="ghost" size="sm" className="min-h-9! gap-1.5 rounded-lg" disabled={discovery.pending}
         onClick={() => { setSelectionFailed(false); discovery.discover(); }}>
-        <RefreshCw className={`size-4 ${discovery.pending ? 'animate-spin' : ''}`} aria-hidden />刷新设备
+        <RefreshCw className={`size-4 ${discovery.pending ? 'motion-safe:animate-spin' : ''}`} aria-hidden />刷新设备
       </Button>
     </div>
     <div className="flex max-h-[54dvh] flex-col gap-2 overflow-y-auto overscroll-contain" aria-busy={discovery.pending}>
       {online.map(({ device: { reference, model }, platform }) => {
         const current = deviceKey(reference) === deviceKey(devices.selection);
-        return <button key={deviceKey(reference)} type="button" aria-pressed={current}
+        return <button data-feedback="card" key={deviceKey(reference)} type="button" aria-pressed={current}
           aria-label={`选择设备 ${model || reference.localId}，${reference.localId}`}
           className="group flex w-full shrink-0 items-center gap-3 rounded-xl bg-studio-action-soft/75 p-3 text-left outline-none hover:bg-studio-selected focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:bg-studio-lime/30"
           onClick={() => {
@@ -104,7 +104,7 @@ export function DeviceList({ services, devices, archive, onChosen, discovery }: 
             }
             onChosen();
           }}>
-          <span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-card group-aria-pressed:bg-studio-black group-aria-pressed:text-studio-lime">
+          <span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-card group-aria-pressed:bg-studio-black group-aria-pressed:text-studio-selected">
             <Smartphone className="size-5" aria-hidden />
           </span>
           <span className="min-w-0 flex-1">
@@ -115,7 +115,7 @@ export function DeviceList({ services, devices, archive, onChosen, discovery }: 
         </button>;
       })}
       {!online.length && <div role="status" className="flex flex-col items-center gap-2 rounded-xl bg-studio-action-soft/55 px-4 py-8 text-center">
-        <span className="mb-2 grid size-12 place-items-center rounded-2xl bg-studio-black text-studio-lime"><Smartphone aria-hidden /></span>
+        <span className="mb-2 grid size-12 place-items-center rounded-2xl bg-studio-black text-studio-selected"><Smartphone aria-hidden /></span>
         <strong className="text-base">{discovery.pending ? '正在发现设备…' : unauthorized ? '设备等待授权' : '暂无在线设备'}</strong>
         {!discovery.pending && <span className="text-sm text-muted-foreground">{unauthorized ? '请在手机上允许调试，然后刷新设备。' : '连接设备后，点击「刷新设备」。'}</span>}
       </div>}

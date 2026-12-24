@@ -246,6 +246,25 @@ impl Registry {
         }
         claim()
     }
+    pub(crate) fn config_subscriptions(&self) -> BTreeMap<String, Vec<serde_json::Value>> {
+        // 仅在读锁内截取活跃代次；调用执行器及复制声明时不阻塞插件变更。
+        let active: Vec<_> = self
+            .0
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .owners
+            .values()
+            .filter(|owner| !owner.draining.load(Ordering::Acquire))
+            .cloned()
+            .collect();
+        active
+            .into_iter()
+            .filter_map(|owner| {
+                let declarations = owner.executor.config_subscriptions();
+                (!declarations.is_empty()).then(|| (owner.info.id.clone(), declarations.to_vec()))
+            })
+            .collect()
+    }
     pub fn plugins(&self) -> Vec<PluginInfo> {
         self.0
             .read()
@@ -566,11 +585,14 @@ mod tests {
         })
         .unwrap()
     }
-    struct DescribedEcho(&'static str);
+    struct DescribedEcho(&'static str, Vec<Value>);
     #[async_trait]
     impl Executor for DescribedEcho {
         fn operations(&self) -> Vec<Operation> {
             Echo.operations()
+        }
+        fn config_subscriptions(&self) -> &[Value] {
+            &self.1
         }
         fn plugin_metadata(&self) -> Option<PluginDisplayMetadata> {
             Some(PluginDisplayMetadata {
@@ -600,7 +622,7 @@ mod tests {
         let described = Prepared::new(PluginContribution {
             id: "test".into(),
             version: "1".into(),
-            executor: Arc::new(DescribedEcho("回显工具")),
+            executor: Arc::new(DescribedEcho("回显工具", vec![])),
         })
         .unwrap();
         let loaded = registry.publish(described).unwrap();
@@ -616,6 +638,29 @@ mod tests {
         assert_eq!(unloaded.metadata.as_ref().unwrap().name, "回显工具");
         registry.publish(prepared()).unwrap();
         assert!(registry.plugins()[0].metadata.is_none());
+    }
+
+    #[test]
+    fn config_subscriptions_follow_publication_and_first_detach() {
+        let registry = Registry::new(vec![]).unwrap();
+        let mut changes = registry.subscribe();
+        let declarations = vec![serde_json::json!({"id":"team.demo"})];
+        let plugin = Prepared::new(PluginContribution {
+            id: "test".into(),
+            version: "1".into(),
+            executor: Arc::new(DescribedEcho("回显工具", declarations.clone())),
+        })
+        .unwrap();
+        registry.publish(plugin).unwrap();
+        assert!(changes.has_changed().unwrap());
+        changes.borrow_and_update();
+        assert_eq!(registry.config_subscriptions()["test"], declarations);
+        let owner = registry.detach("test").unwrap();
+        assert!(changes.has_changed().unwrap());
+        assert!(registry.config_subscriptions().is_empty());
+        registry.finish(&owner).unwrap();
+        registry.publish(prepared()).unwrap();
+        assert!(registry.config_subscriptions().is_empty());
     }
 
     #[test]

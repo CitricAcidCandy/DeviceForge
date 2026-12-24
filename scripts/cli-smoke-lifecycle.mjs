@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fullMcpUrl } from './mcp-endpoint.mjs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -25,7 +26,7 @@ export async function verifyLiveInstallation({
     return { response, body };
   }
   async function rpc(name, arguments_) {
-    const response = await fetch(mcp, {
+    const response = await fetch(fullMcpUrl(mcp), {
       method: 'POST',
       signal: AbortSignal.timeout(10000),
       headers: { ...headers, accept: 'application/json, text/event-stream', origin: base },

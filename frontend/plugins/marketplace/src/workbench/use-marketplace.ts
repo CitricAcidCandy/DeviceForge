@@ -8,7 +8,8 @@ import {
   installBlock, installedPackage, localInstallationEntry, localPackageEntry, localServerEntry, newerVersion, pluginKind,
 } from './presentation.ts';
 import { isReleaseEntry, marketInstallationSource, ownedInstallationComponents, type PluginInstallation } from './installations.ts';
-import { useInstalledMetadata } from './use-installed-metadata.ts';
+import { collectCatalog, useInstalledMetadata } from './use-installed-metadata.ts';
+import { installedIdentity } from './studio/installed-catalogue.ts';
 import { installationBrowserStatus } from './browser-state.ts';
 
 export interface EnabledOperation {
@@ -32,8 +33,10 @@ function waitForEnabled<T>(task: Promise<T>, signal: AbortSignal): Promise<T> {
 export function useMarketplace(services: MarketplaceServices, active: boolean, installedTab: boolean, localInstalledSearch = false) {
   const [query, setQuery] = useState<MarketplaceQuery>({ limit: 24 });
   const [catalog, setCatalog] = useState<MarketplaceSnapshot>({ entries: [], total: 0, offset: 0, limit: 24 });
+  const [showInstalled, setShowInstalled] = useState(false);
   const [loading, setLoading] = useState(true), [error, setError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
+  const [classificationOptions, setClassificationOptions] = useState<import('./classification.ts').PluginClassification>();
   const [cleanupResult, setCleanupResult] = useState<{ readonly data: unknown; readonly logId: string | null; readonly dryRun: boolean } | null>(null);
   const [enabledOperations, setEnabledOperations] = useState<ReadonlyMap<string, EnabledOperation>>(new Map());
   const enabledSequences = useRef(new Map<string, number>());
@@ -60,21 +63,27 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
   const metadata = useInstalledMetadata(services.marketplace, active && (installedTab || canCheckUpdates), generation);
   const owned = ownedInstallationComponents(installations);
   const browseInstalledLocally = installedTab && localInstalledSearch;
+  const localPages = (!query.kind || query.kind === 'plugin') && (canCheckUpdates || state.serverPlugins.length > 0 || !!state.browser?.bundled.length);
+  // 本地翻页只变更展示范围，沿用同一批查询结果。
+  const requestKey = JSON.stringify(localPages ? { ...query, offset: undefined } : query);
   useEffect(() => {
     if (!active) { action.cancel(); return; }
     if (browseInstalledLocally) { setLoading(false); return; }
     const controller = new AbortController(), signal = AbortSignal.any([controller.signal, services.context.signal]);
     setLoading(true); setError(null);
-    setCatalog({ entries: [], total: 0, offset: query.offset ?? 0, limit: query.limit ?? 24 });
+    const request: MarketplaceQuery = JSON.parse(requestKey);
+    setCatalog({ entries: [], total: 0, offset: request.offset ?? 0, limit: request.limit ?? 24 });
     const timer = setTimeout(() => {
-      void services.marketplace.search(query, signal).then((value) => {
-        if (!signal.aborted) setCatalog(value);
+      const search = localPages ? collectCatalog(services.marketplace, request, signal) : services.marketplace.search(request, signal);
+      void search.then((value) => {
+        if (!signal.aborted) { setCatalog(value); setClassificationOptions(value.classifications); }
       }).catch((reason: unknown) => {
         if (!signal.aborted) setError(reason instanceof Error ? reason.message : '市场加载失败');
       }).finally(() => { if (!signal.aborted) setLoading(false); });
     }, 200);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [services, active, query, source, generation, browseInstalledLocally]);
+  }, [services, active, requestKey, localPages, source, generation, browseInstalledLocally]);
+  useEffect(() => { setClassificationOptions(undefined); }, [source]);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
@@ -182,7 +191,7 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
     }, { pending: '正在校验并安装插件…', success: isReleaseEntry(entry) ? '安装调用完成，请核对安装与本客户端状态' : '插件包已安装，请在已安装列表核对状态并启用' });
   }
   const bestMetadata = (id: string, test: (entry: MarketplaceEntry) => boolean) =>
-    [...metadata.entries, ...catalog.entries].filter((entry) => entry.id === id && test(entry))
+    [...catalog.entries, ...metadata.entries].filter((entry) => entry.id === id && test(entry))
       .reduce<MarketplaceEntry | null>((best, item) => !best || newerVersion(item.version, best.version) ? item : best, null);
   const localEntries = packages.filter((pkg) => !owned.has(`${pkg.kind}:${pkg.id}`)).map((pkg) => {
     const remote = bestMetadata(pkg.id, (entry) => pluginKind(entry) === pkg.kind);
@@ -213,10 +222,24 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
         details: { plugin_kind: 'browser', bundled: true, ...(entry.error ? { bundled_error: entry.error } : {}) },
       },
     }));
+  const installedEntries = [...bundledEntries, ...releaseEntries, ...localEntries, ...builtinEntries];
+  const localVersions = new Map(installedEntries.map(item => [installedIdentity(item.entry), item.installed.version]));
+  const visible = localPages && state.known && !showInstalled ? catalog.entries.filter(entry => {
+    if (entry.kind !== 'plugin') return true;
+    const current = localVersions.get(installedIdentity(entry));
+    return !current || newerVersion(entry.version, current);
+  }) : catalog.entries;
+  const limit = query.limit ?? 24;
+  const offset = Math.min(query.offset ?? 0, Math.max(0, Math.ceil(visible.length / limit) - 1) * limit);
+  const discovery = localPages ? { ...catalog, offset, limit, total: visible.length, entries: visible.slice(offset, offset + limit) } : catalog;
   return {
-    query, setQuery, catalog, loading, error, packages, installations, installationClients: clients,
-    installationProgress,
-    installedEntries: [...bundledEntries, ...releaseEntries, ...localEntries, ...builtinEntries],
+    query, setQuery, catalog: discovery, classificationOptions, loading, error, packages, installations, installationClients: clients,
+    showInstalled, hiddenInstalled: catalog.entries.length - visible.length,
+    toggleInstalledVisibility() {
+      setShowInstalled(current => !current);
+      setQuery(current => ({ ...current, offset: 0 }));
+    },
+    installationProgress, installedEntries,
     directoryKnown: state.known, directoryPending: state.pending,
     installationBrowserStatus(installation: PluginInstallation) {
       return installationBrowserStatus(installation,

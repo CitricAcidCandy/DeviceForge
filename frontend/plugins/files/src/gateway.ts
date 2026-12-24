@@ -8,7 +8,7 @@ export function createPublicFileBrowser(context: HostContext) {
   const artifacts = context.artifacts;
   const request = async (path: string, method: 'GET' | 'DELETE', signal: AbortSignal) => {
     if (!transport)
-      throw new FileError('protocol', 'transport_unavailable', '宿主未提供公开通信能力');
+      throw new FileError('protocol', 'transport_unavailable', '暂时无法连接文件服务器。');
     return transport.request({ path, method }, signal);
   };
   const browser = createFileBrowser({
