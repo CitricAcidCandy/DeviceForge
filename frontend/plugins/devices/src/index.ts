@@ -63,6 +63,8 @@ export default function createDevicesPlugin(
       });
       if (actions) context.onDispose(actions.dispose);
       const controls = createWorkbenchControls(context);
+      const releasePresenter = controls.registerPresenter();
+      if (releasePresenter) context.onDispose(releasePresenter);
       migrateDeviceAppProvider(ui);
       ui.register({
         workspaces: [{ id: DEVICES_WORKSPACE_ID, title: '设备工作区', defaultLayout: DEFAULT_DEVICE_LAYOUT }],

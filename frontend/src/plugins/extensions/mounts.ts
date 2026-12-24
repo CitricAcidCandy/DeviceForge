@@ -57,6 +57,7 @@ export function createExtensionMounts(timeouts: LifecycleTimeouts = defaultTimeo
         (late) => { if (typeof late === 'function') scope.track(late); });
       if (typeof release !== 'function') throw new Error('组件或模块挂载必须返回释放函数');
       scope.track(release);
+      scope.context.navigation?.bind(root, ('slot' in entry.contribution ? 'component:' : 'page:') + id);
       ensureOwner(entry.owner);
       if (scope.context.signal.aborted || !available())
         throw new HostError('cancelled', 'mount_revoked', '扩展挂载已撤销');

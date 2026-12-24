@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { ShellHost, useHeaderTarget } from './navigation.ts';
 import type { RefObject } from 'react';
 import type { ShellState } from './controller.ts';
 import { HeaderIcon, NavigationIcon } from './studio-icons.tsx';
@@ -17,6 +18,11 @@ export function PageSearch({ pages, navigate, input }: {
   readonly navigate: (route: string) => void;
   readonly input: RefObject<HTMLInputElement | null>;
 }) {
+  const host = useContext(ShellHost);
+  const bindSearch = useHeaderTarget('search');
+  useLayoutEffect(() => bindSearch(input.current), [bindSearch, input]);
+  const shortcuts = host?.shortcuts;
+  const [showShortcut, setShowShortcut] = useState(!shortcuts);
   const listId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -26,7 +32,24 @@ export function PageSearch({ pages, navigate, input }: {
   const index = matches.findIndex((page) => page.id === active);
   useEffect(() => {
     const field = input.current;
-    if (!field) return;
+    if (!field || host?.signal.aborted) return;
+    if (shortcuts) {
+      const register = (id: string, keys: string) => shortcuts.register({
+        id, keys, priority: -100, preventDefault: true,
+        allowInInput: false, allowInModal: false,
+        handler() {
+          if (!field.isConnected || field.closest('[hidden], [inert]')) return;
+          field.focus();
+          field.select();
+        },
+      });
+      const handle = register('deviceforge_shell.page-search', 'Ctrl+K');
+      const meta = register('deviceforge_shell.page-search-meta', 'Meta+K');
+      setShowShortcut(handle.status().state === 'active');
+      const stop = handle.subscribe(status => setShowShortcut(status.state === 'active'));
+      return () => { void stop(); void handle.dispose(); void meta.dispose(); };
+    }
+    setShowShortcut(true);
     const document = field.ownerDocument;
     const focus = (event: KeyboardEvent) => {
       if (!field.isConnected || field.closest('[hidden], [inert]') || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
@@ -38,7 +61,7 @@ export function PageSearch({ pages, navigate, input }: {
     };
     document.addEventListener('keydown', focus);
     return () => document.removeEventListener('keydown', focus);
-  }, [input]);
+  }, [input, shortcuts, host]);
   useLayoutEffect(() => {
     const popup = panel.current, anchor = input.current?.form;
     const window = anchor?.ownerDocument.defaultView;
@@ -85,7 +108,7 @@ export function PageSearch({ pages, navigate, input }: {
     if (page) choose(page.route);
     else { input.current?.focus(); setOpen(true); }
   }}>
-    <button type="submit" aria-label="执行页面搜索" title="搜索页面（Ctrl K）" className="grid size-6 place-items-center rounded focus-visible:ring-2 focus-visible:ring-ring"
+    <button type="submit" aria-label="执行页面搜索" title={showShortcut ? '搜索页面（Ctrl K）' : '搜索页面'} className="grid size-6 place-items-center rounded focus-visible:ring-2 focus-visible:ring-ring"
       onMouseDown={(event) => event.preventDefault()}><HeaderIcon name="search" /></button>
     <input type="search" ref={input} role="combobox" aria-controls={open ? listId : undefined} aria-expanded={open} aria-autocomplete="list"
       aria-activedescendant={open && index >= 0 ? `${listId}-${index}` : undefined} autoComplete="off" spellCheck={false}
@@ -105,7 +128,7 @@ export function PageSearch({ pages, navigate, input }: {
         const next = event.key === 'ArrowDown' ? index + 1 : index < 0 ? -1 : index - 1;
         setActive(matches.at(next % matches.length)?.id ?? null);
       }} />
-    <kbd className="shrink-0 rounded border border-border bg-card px-1.5 font-mono text-studio-meta text-muted-foreground">Ctrl K</kbd>
+    {showShortcut && <kbd className="shrink-0 rounded border border-border bg-card px-1.5 font-mono text-studio-meta text-muted-foreground">Ctrl K</kbd>}
     {open && <div ref={panel} popover="manual" className="fixed inset-auto z-50 m-0 overflow-y-auto overscroll-contain rounded-xl border bg-popover p-1.5 text-foreground shadow-pop">
       <div role="listbox" aria-label="可用页面" id={listId}>
         {matches.map((page, position) => <div key={page.id} id={`${listId}-${position}`} role="option" aria-selected={position === index}

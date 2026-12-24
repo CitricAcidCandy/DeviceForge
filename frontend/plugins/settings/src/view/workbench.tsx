@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Blocks, CodeXml, Palette, Server, SlidersHorizontal, Store } from 'lucide-react';
 import type { WorkspaceViewContext } from '@deviceforge/plugin-sdk';
 import type { SettingsServices } from '../services.ts';
@@ -48,6 +48,7 @@ export function SettingsWorkbench({ services, instance }: { readonly services: S
     read: () => instance?.snapshot().visible ?? true,
   }), [instance]);
   const visible = useSyncExternalStore(visibilitySource.subscribe, visibilitySource.read, visibilitySource.read);
+  const showExtensions = useCallback(() => { setCompactOpen(false); setTask('plugins'); }, []);
   const content = useSettingsArrival(visible, task);
   useLayoutEffect(() => {
     if (!visible) { setCompactOpen(false); return; }
@@ -110,7 +111,7 @@ export function SettingsWorkbench({ services, instance }: { readonly services: S
                 : id === 'mcp' ? <McpSettings context={services.context} baseUrl={verified ? connection.confirmed?.baseUrl ?? null : null} visible={visible && task === id} onServer={() => setTask('server')} />
                   : id === 'tools' ? <ToolSettings services={services} visible={visible && task === id} />
                     : id === 'appearance' ? <AppearanceSettings services={services} visible={visible && task === id} />
-                      : <SettingsExtensions context={services.context} pointId={services.sectionsId} workspaceId={services.workspaceId} />}
+                      : <SettingsExtensions onReveal={showExtensions} context={services.context} pointId={services.sectionsId} workspaceId={services.workspaceId} />}
           </div>
         </section>)}
       </div>

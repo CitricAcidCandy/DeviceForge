@@ -254,3 +254,7 @@ import { Button, mountReact } from 'deviceforge-host';
 ## 新版共享依赖
 
 新发布优先使用 v2 和统一 dependencies，详细字段通过本指南工具查询 `dependencies` 主题。本篇格式 1 的工具全量闭包为旧兼容描述；v2 的 capabilities 和 catalog 标记均使用 2。市场来源只上传其自身固定归档，官方 HTTPS 来源有独立摘要，不强制内嵌全部工具。用户一次安装先发现后端本机环境及整个用户根仓库，只有缺失必需项自动下载；依赖面板负责重试和可选补装。全量 npm 包中的随附插件 ZIP 可携带已核验的市场工具归档，官方外链工具按需下载。
+
+## 应用级能力依赖
+
+浏览器 API v2，使用 npm install -D https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.4.1/deviceforge-plugin-sdk-0.4.1.tgz 。被定位的旧插件不需要升级、重装或重新打包。

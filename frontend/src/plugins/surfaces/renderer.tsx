@@ -5,6 +5,7 @@ import {
   Activity, Box, Command, Crosshair, List, Minimize2, Puzzle, RotateCcw, Search,
   SlidersHorizontal, Terminal, Wrench, X, Zap,
 } from 'lucide-react';
+import { registerNavigationDock } from '../navigation.ts';
 import type { SurfaceContributionInfo } from '../../plugin-sdk/index.ts';
 import { moveWithin, resizeWithin } from './geometry.ts';
 import type { Rect, ResizeDirection } from './geometry.ts';
@@ -87,6 +88,22 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
   const all = controller.contributionsFor(presentationId);
   const items = all.filter((item) => item.state === 'active');
   const suppressed = all.filter((item) => item.state === 'suppressed').length;
+  const embedded = useRef(new Map<string, HTMLElement>());
+
+  useLayoutEffect(() => registerNavigationDock(controller, (request, present) => {
+    if (!presentation || !presentation.anchor.isConnected ||
+        presentation.anchor.closest('[hidden],[inert]')) return null;
+    const index = items.findIndex(item => item.provider.pluginId === request.pluginId &&
+      request.locationId === 'surface:' + presentation.surface.id + ':' + item.id);
+    if (index < 0) return null;
+    const item = items[index]!;
+    if (presentation.layout === 'tabs') {
+      if (selected !== item.id) { if (present) setSelected(item.id); return null; }
+    } else if (presentation.layout === 'menu' || ((presentation.layout === 'toolbar' && items.length > 6 && index >= 5))) {
+      if (!menuOpen) { if (present) setMenuOpen(true); return null; }
+    }
+    return buttons.current.get(item.id) ?? embedded.current.get(item.id) ?? null;
+  }), [controller, presentation, items, menuOpen, selected]);
 
   useEffect(() => {
     const release = controller.registerDockFocus(presentationId, (contributionId) => {
@@ -187,7 +204,7 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
       <div {...(layout === 'tabs' ? { role: 'tabpanel', id: presentationId + '-panel',
         'aria-labelledby': presentationId + '-tab-' + items.indexOf(active) } : {})}>
         {(layout === 'tabs' ? [active] : items).map(item => <EmbeddedView key={item.id + ':' + item.provider.generation}
-          controller={controller} presentationId={presentationId} contributionId={item.id} overlay={overlay} />)}
+          controller={controller} presentationId={presentationId} contributionId={item.id} overlay={overlay} embedded={embedded.current} />)}
       </div>
     </div>;
   }
@@ -289,7 +306,8 @@ function SurfaceDock({ controller, presentationId }: { controller: SurfaceContro
   );
 }
 
-function EmbeddedView({ controller, presentationId, contributionId, overlay }: {
+function EmbeddedView({ controller, presentationId, contributionId, overlay, embedded }: {
+  embedded: Map<string, HTMLElement>;
   controller: SurfaceController; presentationId: string; contributionId: string; overlay: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -310,10 +328,12 @@ function EmbeddedView({ controller, presentationId, contributionId, overlay }: {
       const current = controller.embeddedView(presentationId, contributionId);
       if (cancellation.signal.aborted || !current || current.error || current.identity !== identity) return release(lease);
       binding.current = { lease, signature: current.signature };
+      embedded.set(contributionId, element);
       if (current.signature !== view.signature) lease.setTarget(current.target);
     }).catch(() => { if (!cancellation.signal.aborted) setError('扩展视图加载失败'); });
     return () => {
       cancellation.abort();
+      embedded.delete(contributionId);
       if (binding.current) void release(binding.current.lease);
       binding.current = null;
       element.remove();

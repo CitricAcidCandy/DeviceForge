@@ -763,7 +763,7 @@ export function DeviceScreen({
     context: canvasBinding?.context ?? services.context,
     canvasId: canvasBinding?.canvasId ?? 'unbound',
     reference: canvasRef ?? { providerId: '', generation: '', localId: '' },
-    active: Boolean(studio && canvasBinding && canvasRef && active),
+    active: Boolean(canvasBinding && canvasRef && active),
     mode: canvasMode,
     streaming: status === 'streaming',
     input: () => {
@@ -791,7 +791,7 @@ export function DeviceScreen({
     },
   });
   // 工具窗内交互、关闭、切页不会重置 zoom，但确保打开 paramsOpen 时不影响播放器和会话。
-  const enableCanvasTools = Boolean(studio && canvasBinding && canvasRef);
+  const enableCanvasTools = Boolean(canvasBinding && canvasRef);
   const [dependencyHint, setDependencyHint] = useState<string[]>([]);
   const dependencyId = active && (studio?.panelOpen || paramsOpen) && displayedPane === 'params' && pluginBlocked && !action.pending
     ? mirroringIssue?.dependencyId : undefined;
@@ -1252,7 +1252,7 @@ export function DeviceScreen({
         {studio && <>
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-studio-stage" />
           <div className="pointer-events-none absolute inset-x-6 top-6 z-10 flex items-start justify-between gap-2 @max-[680px]/device-screen:inset-x-3 @max-[680px]/device-screen:top-2">
-            <div ref={quickControlsRef} className="pointer-events-none flex min-w-0 flex-col items-start gap-2">
+            <div ref={quickControlsRef} data-canvas-quick-controls="" className="pointer-events-none flex min-w-0 flex-col items-start gap-2">
               {status === 'streaming' ? (
                 <button
                   type="button"
@@ -1444,6 +1444,7 @@ export function DeviceScreen({
                 <div
                   role="dialog"
                   aria-label="投屏参数面板"
+                  data-surface-protected=""
                   className="absolute right-0 top-full z-30 mt-2 flex max-h-[min(80vh,620px)] w-[336px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-hairline bg-card shadow-lg"
                 >
                   <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 [scrollbar-width:thin]">
@@ -1537,7 +1538,7 @@ export function DeviceScreen({
           )}
         </MediaFrame>
         {showSessionControls && (
-          <p className="media-keyboard-hint" aria-live="polite">
+          <p className="media-keyboard-hint" data-surface-protected="" aria-live="polite">
             {mediaKeyboard.focused
               ? '画面已聚焦，可用键盘操作'
               : controlReady
@@ -1574,7 +1575,14 @@ export function DeviceScreen({
               setParamsOpen(true);
             }} />
         </> : <>
-        <p className="media-stage-readout pointer-events-none absolute left-5 top-1.5 z-[3] m-0 max-w-[calc(100%-40px)] overflow-hidden text-ellipsis whitespace-nowrap font-mono text-[0.8125rem] tracking-[0.04em] text-[var(--text-ghost)] @max-[1024px]/device-screen:left-[62px] @max-[1024px]/device-screen:max-w-[calc(100%-74px)]">{stageReadout}</p>
+        <div className="pointer-events-none absolute inset-x-5 top-0 z-[3] flex h-7 items-center justify-between gap-2 @max-[1024px]/device-screen:left-[62px]">
+          <div className="min-w-0">
+            <p className="media-stage-readout m-0 truncate font-mono text-[0.8125rem] tracking-[0.04em] text-[var(--text-ghost)]">{stageReadout}</p>
+          </div>
+          {enableCanvasTools && <div className="pointer-events-auto shrink-0">
+            <div data-canvas-toolbar="" className="flex items-center gap-1 [&_button]:h-7">{canvasTools.buttons}</div>
+          </div>}
+        </div>
         <div className="media-stage-dock">
           <Button size="sm" variant="ghost" disabled={!canScreenshot || action.pending} onClick={shoot}>
             <Camera aria-hidden="true" />

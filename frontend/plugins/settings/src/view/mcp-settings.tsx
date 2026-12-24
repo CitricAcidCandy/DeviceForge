@@ -94,7 +94,11 @@ export function McpSettings({ context, baseUrl, visible, onServer }: {
             <h4 className={cn('break-words text-[14px] font-semibold leading-6', !tool.title && 'break-all font-mono')}>{tool.title ?? tool.name}</h4>
             {tool.title && <code className="mt-0.5 block break-all text-[12px] leading-5 text-muted-foreground">{tool.name}</code>}
           </div>
-          <button type="button" disabled={!visible} aria-expanded={expanded === tool.name} aria-controls={`${addressId}-${encodeURIComponent(tool.name)}`} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 text-[13px] text-primary transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none" onClick={() => setExpanded((previous) => previous === tool.name ? null : tool.name)}>输入契约<ChevronDown aria-hidden="true" className={cn('size-4 transition-transform duration-200 motion-reduce:transition-none', expanded === tool.name && 'rotate-180')} /></button>
+          <button type="button" disabled={!visible} aria-expanded={expanded === tool.name} aria-controls={`${addressId}-${encodeURIComponent(tool.name)}`} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 text-[13px] text-primary transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none" onClick={(event) => {
+            // 收起时原文会先被卸载，需在它离开 DOM 前把焦点交还触发器。
+            if (expanded === tool.name) event.currentTarget.focus({ preventScroll: true });
+            setExpanded((previous) => previous === tool.name ? null : tool.name);
+          }}>输入契约<ChevronDown aria-hidden="true" className={cn('size-4 transition-transform duration-200 motion-reduce:transition-none', expanded === tool.name && 'rotate-180')} /></button>
         </div>
         {tool.description && <p className="mt-2 whitespace-pre-wrap break-words text-[13px] leading-6">{tool.description}</p>}
         <SettingsReveal id={`${addressId}-${encodeURIComponent(tool.name)}`} label={`${tool.name} 输入契约`} open={expanded === tool.name} active={visible}>

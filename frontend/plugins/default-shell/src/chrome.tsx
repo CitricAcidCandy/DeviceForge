@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode, RefObject } from 'react';
+import { useHeaderTarget, useLocationTarget } from './navigation.ts';
+import type { ComponentPropsWithoutRef, ReactNode, RefObject } from 'react';
 import type { ShellState } from './controller.ts';
 import type { ShellConnection } from './connection.ts';
 import type { ShellFacts } from './facts-rules.ts';
@@ -11,6 +12,11 @@ import { ForgeMark, HeaderIcon, NavigationIcon } from './studio-icons.tsx';
 import { SheetTrigger } from '@deviceforge/business-kit/sheet';
 
 export { NavigationIcon };
+
+function SidebarButton({ page, ...props }: ComponentPropsWithoutRef<'button'> & { page: ShellState['pages'][number] }) {
+  const bind = useLocationTarget(`sidebar:${page.id}`, page.pluginId);
+  return <button ref={bind} {...props} />;
+}
 
 export function ShellNavigationLinks({ state, compact, navigate, children, drawer = false }: {
   readonly state: ShellState;
@@ -25,10 +31,10 @@ export function ShellNavigationLinks({ state, compact, navigate, children, drawe
     {groups.map((group) => <div key={group} className="border-t border-studio-divider pt-2 first:border-t-0 first:pt-0">
       <h2 title={group} className={compact ? 'sr-only' : 'truncate px-3 pb-1 text-[12px] font-medium tracking-wide text-studio-muted'}>{group}</h2>
       <div className="space-y-0.5">{pages.filter((page) => (page.navigation?.group ?? '插件') === group).map((page) =>
-        <button type="button" key={page.id} title={page.title} aria-current={normalizeRoute(page.route) === state.route ? 'page' : undefined}
+        <SidebarButton page={page} type="button" key={page.id} title={page.title} aria-current={normalizeRoute(page.route) === state.route ? 'page' : undefined}
           onClick={() => navigate(page.route)} className={`flex h-[42px] w-full min-w-0 items-center gap-3 rounded-lg text-left text-[14px] transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-studio-white motion-reduce:transition-none ${compact ? 'justify-center' : 'px-3'} ${normalizeRoute(page.route) === state.route ? 'bg-studio-divider text-studio-white font-semibold [&>svg]:text-studio-lime' : 'font-medium text-studio-white hover:bg-studio-divider'}`}>
           <NavigationIcon name={page.navigation?.icon} /><span className={compact ? 'sr-only' : 'min-w-0 truncate'}>{page.title}</span>
-        </button>)}</div>
+        </SidebarButton>)}</div>
     </div>)}
     {children}
   </nav>;
@@ -68,7 +74,7 @@ export function ShellHeader({ state, compact, focused, reduced, onCollapse, onFo
   readonly mobile?: boolean;
 }) {
   const fallbackInput = useRef<HTMLInputElement>(null);
-  const navigationTrigger = <button type="button" aria-label={mobile ? '打开导航' : compact ? '展开侧边导航' : '折叠侧边导航'}
+  const navigationTrigger = <button ref={useHeaderTarget('navigation')} type="button" aria-label={mobile ? '打开导航' : compact ? '展开侧边导航' : '折叠侧边导航'}
     {...(!mobile ? { onClick: onCollapse, 'aria-controls': 'workspace-sidebar', 'aria-expanded': !compact } : {})}
     className="flex size-9 shrink-0 items-center justify-center rounded-lg text-body hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring @max-[768px]/default-shell:size-11">
     {mobile ? <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 6h18 M3 12h18 M3 18h18" /></svg>
@@ -85,7 +91,7 @@ export function ShellHeader({ state, compact, focused, reduced, onCollapse, onFo
     <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 text-[14px] text-body @max-[768px]/default-shell:gap-px @max-[768px]/default-shell:[&>button]:min-h-11 @max-[768px]/default-shell:[&>button]:min-w-11">
       {!mobile && <PageSearch input={searchInput ?? fallbackInput} pages={state.pages} navigate={navigate} />}
       {tools}
-      <button type="button" onClick={onFocus} aria-pressed={focused} title={focused ? '退出专注' : '专注'} className="flex h-[38px] min-w-[84px] items-center justify-center gap-2 rounded-lg bg-studio-action-soft px-3 font-medium hover:bg-studio-selected aria-pressed:bg-studio-selected aria-pressed:text-ink focus-visible:ring-2 focus-visible:ring-ring">
+      <button ref={useHeaderTarget('focus')} type="button" onClick={onFocus} aria-pressed={focused} title={focused ? '退出专注' : '专注'} className="flex h-[38px] min-w-[84px] items-center justify-center gap-2 rounded-lg bg-studio-action-soft px-3 font-medium hover:bg-studio-selected aria-pressed:bg-studio-selected aria-pressed:text-ink focus-visible:ring-2 focus-visible:ring-ring">
         <HeaderIcon name="focus" />
         {focused ? '退出专注' : '专注'}</button>
       <MoreSettings reduced={reduced} onReduced={onReduced} onRefresh={onRefresh} navigate={navigate} />

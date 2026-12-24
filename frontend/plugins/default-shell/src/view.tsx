@@ -1,3 +1,4 @@
+import { useLocationTarget } from './navigation.ts';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, PointerEvent } from 'react';
 import type { WorkspaceFloatingView, WorkspaceOverlayView, WorkspaceLayoutNode } from '@deviceforge/plugin-sdk';
@@ -62,8 +63,9 @@ export function ViewFrame(props: ViewProps & { readonly instanceId: string; read
   const actions = useRef<HTMLDetailsElement>(null);
   const instance = state.model.instances.find((view) => view.instanceId === instanceId);
   const view = state.model.catalog.views.find((entry) => entry.id === instance?.provider?.viewId && entry.pluginId === instance.provider.pluginId);
+  const bind = useLocationTarget(view && `view:${view.id}`, view?.pluginId);
   if (props.framed === false) {
-    return <section data-shell-instance={instanceId} className="h-full min-h-0 min-w-0 overflow-hidden">
+    return <section ref={bind} data-shell-instance={instanceId} className="h-full min-h-0 min-w-0 overflow-hidden">
       <ViewContent key={instanceId} instanceId={instanceId} pool={props.pool} state={state} />
     </section>;
   }

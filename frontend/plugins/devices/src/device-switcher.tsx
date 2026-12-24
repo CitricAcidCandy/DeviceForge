@@ -3,7 +3,7 @@ import type { Ref } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { DeviceRef, DeviceSnapshot, HostContext, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
 import { DeviceEntryActions } from './device-entry-actions.tsx';
-import { deviceIdentity, sameDevice } from './contracts.ts';
+import { DEVICE_DIRECTORY_VIEW_ID, deviceIdentity, sameDevice } from './contracts.ts';
 import { HeaderIcon, headerRows, stateCaption } from './header-presentation.tsx';
 import type { WorkbenchControls } from './workbench-controls.ts';
 import type { DirectoryObservation } from './directory-observation.ts';
@@ -99,7 +99,11 @@ export function DeviceSwitcher({ context, devices, reference, controls, instance
       if (!sent && !instance.signal.aborted && request === attempt.current) setFailure(title);
     });
   }
-  return <section aria-label={initial ? '可选设备' : '切换设备'} aria-hidden={!expanded} inert={!expanded}
+  return <section ref={element => {
+    if (!element || !expanded || !context.navigation || context.signal.aborted || instance.signal.aborted) return;
+    const release = context.navigation.bind(element, 'view:' + DEVICE_DIRECTORY_VIEW_ID);
+    return () => { void release(); };
+  }} aria-label={initial ? '可选设备' : '切换设备'} aria-hidden={!expanded} inert={!expanded}
     onKeyDown={(event) => {
       if (expanded && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) {
         event.preventDefault(); event.stopPropagation(); dismiss();

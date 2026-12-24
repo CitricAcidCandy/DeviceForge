@@ -102,13 +102,18 @@ export function createWorkspaceMounts(options: WorkspaceMountOptions) {
     const id = `workspace.${instanceId}.${snapshot.generation}`;
     const contribution: ComponentContribution = {
       id, title: resolved.definition.title, slot: snapshot.workspaceId,
-      mount(root, context) {
+      async mount(root, context) {
         // 中间挂载根也传递可用尺寸，避免百分比高度退回内容高度。
         root.classList.add('h-full', 'min-h-0', 'min-w-0', 'w-full');
         root.dataset.deviceforgeWorkspaceInstance = instanceId;
         root.dataset.deviceforgeWorkspaceView = resolved.definition.id;
         root.dataset.deviceforgeWorkspaceGeneration = String(snapshot.generation);
-        return (options.decorateMount?.(resolved.definition.mount) ?? resolved.definition.mount)(root, context, resolved.instance);
+        const release = await (options.decorateMount?.(resolved.definition.mount) ?? resolved.definition.mount)(root, context, resolved.instance);
+        if (!context.signal.aborted) {
+          context.navigation?.bind(root, 'view:' + resolved.definition.id);
+          context.navigation?.bind(root, 'page:' + resolved.definition.id);
+        }
+        return release;
       },
     };
     const entry: Owned<ComponentContribution> = {

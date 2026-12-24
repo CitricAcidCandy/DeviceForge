@@ -1,5 +1,6 @@
 import { hostUi } from '@deviceforge/plugin-sdk';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { samplingControl } from './sampling-control.ts';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Activity, Cpu, History, Image, MemoryStick, Play, Smartphone } from 'lucide-react';
 const { Button } = hostUi();
@@ -813,17 +814,23 @@ export function PerformancePage({ services }: { services: PerformanceServices })
   const rootCompatible = reference?.providerId === 'android-device';
   const allowArchive = !devices.selection || rootCompatible;
   const source = allowArchive ? mode : 'session';
+  const bindSampling = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    const dispose = services.context.navigation?.bindControl?.(button, samplingControl.id);
+    if (dispose) return () => { void dispose(); };
+  }, [services]);
   const modes = (
         <div role="group" aria-label="采集方式" className="flex shrink-0 items-center gap-8">
           {(
             [
-              ['session', '持续采样'],
+              ['session', samplingControl.title],
               ['archive', '归档录制'],
             ] as const
           ).filter(([value]) => value === 'session' || allowArchive).map(([value, label]) => (
             <button
               key={value}
               type="button"
+              ref={value === 'session' ? bindSampling : undefined}
               aria-pressed={source === value}
               onClick={() => setSource(value)}
               className={modeTabClass}

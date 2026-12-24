@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { presentView, resolvePresentation, ShellHost } from './navigation.ts';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { HostContext, SurfaceRef } from '@deviceforge/plugin-sdk';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@deviceforge/business-kit/sheet';
 import type { ShellController } from './controller.ts';
@@ -68,13 +69,35 @@ export function Shell({ context, controller, pool, panels }: {
     window.addEventListener('hashchange', changed);
     return () => window.removeEventListener('hashchange', changed);
   }, [controller]);
-  function navigate(route: string) {
+  const navigate = useCallback((route: string) => {
     controller.navigate(route);
     const window = root.current?.ownerDocument.defaultView;
     const destination = controller.snapshot().route;
     if (window && normalizeRoute(window.location.hash) !== destination) window.location.hash = destination;
-  }
+  }, [controller]);
+  useLayoutEffect(() => {
+    if (context.signal.aborted) return;
+    const release = context.navigation?.registerPresenter((request, signal) => {
+      if (signal.aborted || context.signal.aborted) return;
+      const { sidebar, footer, route } = resolvePresentation(context, controller.snapshot(), request);
+      if (route && normalizeRoute(route) !== controller.snapshot().route) navigate(route);
+      if (request.locationId === `view:${request.entryId}`) presentView(controller, request);
+      if (sidebar || footer || (request.surface === 'control' && request.pluginId === 'deviceforge_shell' &&
+          request.entryId === 'navigation')) setFocused(false);
+      if (sidebar && !mobile) setCollapsed(false);
+      setDrawerOpen(!!sidebar && mobile);
+    });
+    return () => { void release?.(); };
+  }, [context, controller, mobile, navigate]);
   const page = state.current;
+  const pageId = page?.page.id, pluginId = page?.page.pluginId, workspaceId = page?.page.workspaceId;
+  const main = useCallback((target: HTMLElement | null) => {
+    if (!target || !pageId || !pluginId || !state.available || !context.navigation || context.signal.aborted) return;
+    // 有挂载函数的页面等待工作区真实视图完成；不能把空白的外框当作已挂载。
+    const unbindPage = page?.page.viewId ? undefined : context.navigation.bind(target, `page:${pageId}`, pluginId);
+    const unbindWorkspace = workspaceId ? context.navigation.bind(target, `workspace:${workspaceId}`, pluginId) : undefined;
+    return () => { void unbindPage?.(); void unbindWorkspace?.(); };
+  }, [context, pageId, page?.page.viewId, pluginId, workspaceId, state.available]);
   const layout = page ? state.model.layouts.find((entry) => entry.workspaceId === page.workspaceId)?.layout : null;
   const ids = layout ? [...instancesIn(layout.root), ...layout.floating.map((view) => view.instanceId), ...layout.overlays.map((view) => view.instanceId)] : [];
   const compactContent = state.compact && state.compactView !== null;
@@ -82,7 +105,7 @@ export function Shell({ context, controller, pool, panels }: {
   const viewProps = { state, controller, pool, editing: false, framed: false, onReplace: () => {}, onClose: () => {} };
   const cleanupErrors = pool.cleanupSnapshot();
   const compact = collapsed ?? state.compact;
-  return <Sheet open={mobile && drawerOpen} onOpenChange={setDrawerOpen}>
+  return <ShellHost.Provider value={context}><Sheet open={mobile && drawerOpen} onOpenChange={setDrawerOpen}>
   <div ref={root} data-navigation-collapsed={compact} data-navigation-mobile={mobile} data-focused={focused}
     className={`@container/default-shell grid h-full min-h-0 min-w-0 w-full grid-rows-[fit-content(28%)_minmax(0,1fr)_fit-content(20%)] overflow-hidden text-ink ${focused || mobile ? 'grid-cols-[0px_minmax(0,1fr)]' : compact ? 'grid-cols-[64px_minmax(0,1fr)]' : 'grid-cols-[212px_minmax(0,1fr)]'} ${reduced ? '[&_*]:animate-none [&_*]:transition-none' : ''}`}>
     {!mobile && <ShellNavigation state={state} compact={compact} hidden={focused} navigate={navigate}>
@@ -95,7 +118,7 @@ export function Shell({ context, controller, pool, panels }: {
       onReduced={() => setReduced((value) => !value)} onRefresh={() => { void connection.refresh(); facts.refresh(); }} navigate={navigate}>
       <ChromeAddons context={context} region="header" pool={pool} state={state} />
     </ShellHeader>
-    <main id="workplane" tabIndex={-1} data-product-workspace className="col-start-2 flex min-h-0 min-w-0 flex-col overflow-hidden bg-card">
+    <main ref={main} id="workplane" tabIndex={-1} data-product-workspace className="col-start-2 flex min-h-0 min-w-0 flex-col overflow-hidden bg-card">
       {page && !state.available && <p role="status" className="shrink-0 border-b border-warning/25 bg-warning/10 px-4 py-3 text-xs leading-6 text-warning">页面提供者当前不可用。已有草稿保留，其他独立功能仍可使用。</p>}
       {state.notice && <p role="status" className="shrink-0 px-4 py-2 text-xs text-body">{state.notice}</p>}
       {state.routeConflicts.length > 0 && <p role="alert" className="max-h-[20%] shrink-0 overflow-auto border-b border-warning/25 bg-warning/10 px-4 py-3 text-xs leading-6 text-warning">页面地址冲突：{state.routeConflicts.join('、')}。请在平台恢复入口核对提供者，已有草稿保留。</p>}
@@ -137,5 +160,5 @@ export function Shell({ context, controller, pool, panels }: {
       <ChromeAddons context={context} region="sidebar" pool={pool} state={state} />
     </ShellNavigationLinks>
   </SheetContent>}
-  </Sheet>;
+  </Sheet></ShellHost.Provider>;
 }

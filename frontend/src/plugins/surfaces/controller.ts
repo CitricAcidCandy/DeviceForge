@@ -1,3 +1,4 @@
+import { surfaceScopes } from '../application-scope.ts';
 import type {
   Dispose, JsonValue, SurfaceAccess, SurfaceActionInput, SurfaceContribution, SurfaceContributionHandle,
   SurfaceContributionInfo, SurfaceDefinition, SurfaceDefinitionHandle, SurfaceLayout,
@@ -692,7 +693,7 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
   function access(owner: SurfaceOwner): SurfaceAccess {
     const ensure = () => ensureOwner(owner);
     const tracked = (cleanup: () => void) => ownerTracked(owner, cleanup);
-    return Object.freeze<SurfaceAccess>({
+    const scoped = Object.freeze<SurfaceAccess>({
       version: 1,
       features: ALL_SURFACE_FEATURES,
       catalog() {
@@ -773,6 +774,8 @@ export function createSurfaceRegistry(options: SurfaceRegistryOptions = {}) {
         return tracked(() => { listeners.delete(guarded); });
       },
     });
+    surfaceScopes.set(scoped, (signal, track) => access({ ...owner, signal: AbortSignal.any([owner.signal, signal]), track }));
+    return scoped;
   }
 
   const controller = {

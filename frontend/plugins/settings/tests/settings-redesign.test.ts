@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import type { HostContext, HostResult, JsonValue } from '@deviceforge/plugin-sdk';
 import { registerCompositionStartupImports } from '../../../tests/composition-startup-imports.ts';
 
-async function fixture(mcpDirectory: JsonValue[] = []) {
+async function fixture(mcpDirectory: JsonValue[] = [], application: Pick<HostContext, 'navigation' | 'extensions'> = {}) {
   const imports = registerCompositionStartupImports();
   const page = new JSDOM('<!doctype html><html><body><main></main></body></html>', { url: 'http://unit.test/', pretendToBeVisual: true });
   const w = page.window;
@@ -34,7 +34,7 @@ async function fixture(mcpDirectory: JsonValue[] = []) {
   let mcpFailure = false;
   let address = 'http://127.0.0.1:7031', market = 'http://127.0.0.1:7040';
   const context: HostContext = {
-    apiVersion: 2, signal: controller.signal, onDispose: (release) => release,
+    apiVersion: 2, signal: controller.signal, onDispose: (release) => release, ...application,
     listOperations: async () => ({ data: [], logId: null }), subscribeOperations: () => () => {},
     submit: async () => { throw new Error('本单元不得提交配置'); },
     getJob: async () => { throw new Error('连接不得查询配置任务'); },
@@ -87,6 +87,43 @@ async function fixture(mcpDirectory: JsonValue[] = []) {
     },
   };
 }
+
+test('仅匹配提供者的有效导航展开设置扩展，卸载解绑', async () => {
+  type Nav = NonNullable<HostContext['navigation']>;
+  let present!: Parameters<Nav['registerPresenter']>[0];
+  const targets = new Map<string, HTMLElement>();
+  const value = await fixture([], {
+    extensions: { points: {
+      list: () => [{ id: 'example.options', state: 'active', mode: 'append',
+        provider: { pluginId: 'example', generation: 1 }, data: { title: '示例选项' } }],
+      subscribe: () => () => {},
+    } } as unknown as NonNullable<HostContext['extensions']>,
+    navigation: {
+      version: 1, reveal: async () => ({ ok: false, code: 'unavailable' }),
+      registerPresenter(callback) { present = callback; return () => {}; },
+      bind(node, id, owner) {
+        const key = owner + '/' + id;
+        targets.set(key, node);
+        return () => { targets.delete(key); };
+      },
+    },
+  });
+  try {
+    await value.render();
+    const request = { pluginId: 'example', entryId: 'example.options', surface: 'settings', locationId: 'point:example.options' };
+    const target = targets.get('example/' + request.locationId);
+    assert.ok(target);
+    assert.ok(target.closest('[hidden]'));
+    await act(async () => {
+      await present(request, AbortSignal.abort());
+      await present({ ...request, pluginId: 'other' }, new AbortController().signal);
+    });
+    assert.ok(target.closest('[hidden]'));
+    await act(async () => { await present(request, new AbortController().signal); });
+    assert.equal(target.closest('[hidden], [inert]'), null);
+  } finally { await value.dispose(); }
+  assert.equal(targets.size, 0);
+});
 
 test('新工作台首次即见服务器输入，六项任务独立且分类往返保留候选', async () => {
   const value = await fixture();

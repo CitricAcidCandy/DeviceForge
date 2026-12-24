@@ -105,12 +105,58 @@ pub(crate) fn get(input: Value) -> Result<Value> {
             "用空 DEVICEFORGE_USER_DIR、无预装工具的后端验证 ZIP 和市场首装。核对任务终态、ready、实际入口与功能，验证失败后重试、再次安装复用和手动配置保留。仅重新检测不会下载。"
         ]);
     }
+    if response["target"] != "backend"
+        && matches!(
+            response["topic"].as_str(),
+            Some("sdk" | "examples" | "validation")
+        )
+    {
+        let notes = response
+            .as_object_mut()
+            .unwrap()
+            .entry("runtime_notes")
+            .or_insert_with(|| json!([]));
+        notes
+            .as_array_mut()
+            .unwrap()
+            .push(json!(deviceforge_plugin_guide::frontend::PLUGIN_FINDER));
+    }
     Ok(response)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finder_notes_are_scoped_to_browser_topics() {
+        for target in ["frontend", "fullstack", "backend"] {
+            for topic in ["sdk", "examples", "validation", "overview"] {
+                let result = get(json!({"target":target,"topic":topic})).unwrap();
+                let notes = result["runtime_notes"].to_string();
+                for term in [
+                    "capabilities.application",
+                    "shortcut_status",
+                    "last_reveal",
+                    "registerControl",
+                    "bindControl",
+                    "targetType",
+                    "highlightState",
+                    "deviceforge.execute",
+                    "result.detail=full",
+                    "multiple_locations",
+                    "registerPresenter",
+                    "debug_invoke",
+                ] {
+                    assert_eq!(
+                        notes.contains(term),
+                        target != "backend" && topic != "overview",
+                        "{target}/{topic}: {term}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn all_authoring_targets_explain_delivery_and_clean_install() {

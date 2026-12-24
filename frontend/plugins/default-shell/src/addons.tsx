@@ -51,6 +51,10 @@ function ChromeAddon({ context, entry, region, pool, state }: {
   const instance = snapshot.instances.find((item) => item.instanceId === id);
   const provider = viewReference(entry.payload) ?? viewReference(entry.data);
   const providerId = provider?.pluginId, viewId = provider?.viewId;
+  const data = entry.data;
+  const title = data && typeof data === 'object' && !Array.isArray(data) && typeof data.title === 'string'
+    ? data.title.trim() : '';
+  const label = title || snapshot.catalog.views.find(view => view.pluginId === providerId && view.id === viewId)?.title;
   useEffect(() => {
     const ui = context.ui;
     if (!ui || !providerId || !viewId) { setError('扩展视图引用无效'); return; }
@@ -72,6 +76,14 @@ function ChromeAddon({ context, entry, region, pool, state }: {
   }, [id, instance?.generation, instance?.state, pool]);
   const status = id ? pool.status(id) : null;
   const message = error ?? status?.error;
+  useLayoutEffect(() => {
+    const node = target.current, navigation = context.navigation;
+    if (!node || !navigation || context.signal.aborted || message || status?.state !== 'ready') return;
+    const point = navigation.bind(node, `point:${entry.id}`, entry.provider.pluginId);
+    const view = viewId && providerId === entry.provider.pluginId
+      ? navigation.bind(node, `view:${viewId}`, providerId) : undefined;
+    return () => { void view?.(); void point(); };
+  }, [context, entry.id, entry.provider.pluginId, message, providerId, status?.state, viewId]);
   return <div className="min-w-0 max-w-full" aria-label={`扩展来源 ${entry.provider.pluginId}`}>
     {message && <div className="wrap-anywhere text-xs text-warning" role="status">{message}
       {id && instance?.state === 'ready' && <button type="button" className="ml-2 rounded border border-hairline px-2 py-1 text-primary hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring"
@@ -82,6 +94,6 @@ function ChromeAddon({ context, entry, region, pool, state }: {
           } catch (failure) { setError(failure instanceof Error ? failure.message : '扩展暂时无法显示'); }
         }}>重新打开扩展</button>}
     </div>}
-    <div ref={target} hidden={!!message} className="min-h-0 min-w-0 max-w-full" />
+    <div ref={target} role={label ? 'group' : undefined} aria-label={label} hidden={!!message} className="min-h-0 min-w-0 max-w-full" />
   </div>;
 }

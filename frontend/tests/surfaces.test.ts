@@ -460,6 +460,21 @@ test('公开示例早于文件插件加载，真实工作区在切换产物、�
     await runtime.webPlugins.load('deviceforge_files');
     await render('first.txt'); await flush();
     assert.equal(node.querySelector('[data-extension-summary]')?.textContent, 'first.txt · text/plain');
+    // 直接加载仓库已有的原始 v2 JS，未增加定位注册或修改示例产物。
+    const directory = (await host.plugins!.list()).find(item => item.pluginId === plugin.id);
+    const entry = directory?.locations.find(item => item.surface === ref.id);
+    assert.ok(entry?.available);
+    const embedded = node.querySelector<HTMLElement>('[data-surface-embedded] > div')!;
+    embedded.getClientRects = () => [embedded.getBoundingClientRect()] as unknown as DOMRectList;
+    let scrolled = false;
+    embedded.scrollIntoView = () => { scrolled = true; };
+    let pending!: ReturnType<NonNullable<typeof host.navigation>['reveal']>;
+    await act(async () => {
+      pending = host.navigation!.reveal({ pluginId: plugin.id, locationId: entry.locationId });
+      await new Promise(resolve => setTimeout(resolve, 15));
+    });
+    assert.equal((await pending).code, 'revealed');
+    assert.equal(scrolled, true);
     await render('next.txt'); await flush();
     assert.equal(node.querySelectorAll('[data-extension-summary]').length, 1);
     assert.equal(node.querySelector('[data-extension-summary]')?.textContent, 'next.txt · text/plain');

@@ -199,6 +199,9 @@ export function createPlatformRuntime(options: PlatformRuntimeOptions) {
   host.context.onDispose(realtime.dispose);
   let developerTools: ReturnType<typeof createDeveloperToolsHost> | null = null;
   const webPlugins = createPluginManager({
+    isPlatformContainer: (id: string): boolean => browserPackages.bundled.has(id) ||
+      !!context.extensions?.points?.catalog().contributions.some(entry => entry.point.id === 'host.shell' &&
+        entry.selected && entry.state === 'active' && entry.provider.pluginId === id),
     host: context,
     hostForPlugin(id) {
       const release = releaseSources.get(id);
@@ -275,6 +278,9 @@ export function createPlatformRuntime(options: PlatformRuntimeOptions) {
     disableBrowser: browserPackages.disable,
     forgetBrowser: browserPackages.forget,
   });
+  const serverDirectoryChanged = () => context.extensions?.emitEvent('host.server-plugins.changed', {});
+  host.context.onDispose(serverPlugins.subscribe(serverDirectoryChanged));
+  host.context.onDispose(pluginPackages.subscribe('server', serverDirectoryChanged));
   async function prepareReleaseBrowser(installation: PluginInstallation, component: InstallationComponent, signal: AbortSignal) {
       if (component.revision !== installation.revision) throw new Error('浏览器组件修订与功能安装修订不一致');
       if (!component.entryUrl) throw new Error('浏览器组件缺少不可变入口地址');

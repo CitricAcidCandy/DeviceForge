@@ -15,6 +15,7 @@ import { createExtensionRegistry } from './extensions/registry.ts';
 import type { ExtensionRegistry } from './extensions/registry.ts';
 import { createExtensionMounts } from './extensions/mounts.ts';
 import { createWorkspaceMounts } from './workspace-mounts.ts';
+import { createApplicationAccess } from './application-access.ts';
 import { awaitLifecycle, createKeyedQueue, lifecycleTimeouts } from './lifecycle.ts';
 import type { LifecycleTimeouts } from './lifecycle.ts';
 
@@ -48,6 +49,7 @@ interface Runtime {
   readonly notifyReady: () => void;
 }
 export interface ManagerOptions {
+  readonly isPlatformContainer?: (id: string) => boolean;
   readonly decorateWorkspaceMount?: (mount: WorkspaceMount) => WorkspaceMount;
   readonly timeouts?: Partial<LifecycleTimeouts>;
   readonly host: HostContext;
@@ -87,6 +89,14 @@ export function createPluginManager(options: ManagerOptions) {
   const mounts = createExtensionMounts(timeouts);
   const sources = new Map<string, TrustedRegistration>();
   const running = new Map<string, Runtime>();
+  const diagnosticSnapshot = () => [...running.values()].map(({ id, generation, state, plugin, panels }) => ({
+    id, generation, state, version: plugin?.version ?? null,
+    panels: (plugin?.panels ?? []).map(panel => ({ id: panel.id, title: panel.title, mounted: panels.has(panel.id) })),
+  }));
+  const application = createApplicationAccess(registry.surfaces, diagnosticSnapshot, id => {
+    const runtime = running.get(id);
+    return runtime && { generation: runtime.generation, signal: runtime.scope.context.signal };
+  }, options.isPlatformContainer ?? (() => false));
   const workspaceMounts = createWorkspaceMounts({
     registry: registry.workspaces,
     timeouts,
@@ -241,6 +251,7 @@ export function createPluginManager(options: ManagerOptions) {
         true,
         plugin.version,
       );
+      runtime.context = application.attach(id, runtime.context);
       if (plugin.contributions)
         runtime.scope.track(
           registry.register(
@@ -299,6 +310,7 @@ export function createPluginManager(options: ManagerOptions) {
         Date.now() + timeouts.mountMs, '面板挂载', (late) => { if (typeof late === 'function') scope.track(late); });
       if (typeof release !== 'function') throw new Error('面板挂载必须返回释放函数');
       scope.track(release);
+      scope.context.navigation?.bind(root, 'panel:' + panelId);
       active(runtime);
       if (scope.context.signal.aborted)
         throw new HostError('cancelled', 'panel_unmounted', '面板已撤销');
@@ -505,13 +517,8 @@ export function createPluginManager(options: ManagerOptions) {
     },
     snapshot: (): readonly PluginSnapshot[] =>
       [...running.values()].map(({ id, generation, state }) => ({ id, generation, state })),
-    diagnosticSnapshot: () => [...running.values()].map((runtime) => ({
-      id: runtime.id, generation: runtime.generation, state: runtime.state,
-      version: runtime.plugin?.version ?? null,
-      panels: (runtime.plugin?.panels ?? []).map((panel) => ({
-        id: panel.id, title: panel.title, mounted: runtime.panels.has(panel.id),
-      })),
-    })),
+    diagnosticSnapshot,
+    applicationDiagnostics: application.diagnostics,
     // 每个插件仅保留最近一条清理诊断；成功新代不会抹掉旧故障，也不受其封锁。
     cleanupSnapshot: (): readonly CleanupDiagnostic[] => [...cleanupFailures.values()],
     workspaceCleanupSnapshot: workspaceMounts.cleanupSnapshot,
@@ -528,7 +535,7 @@ export function createPluginManager(options: ManagerOptions) {
           }
         }
         sources.clear();
-        for (const release of [releaseWorkspaceRenderer, workspaceMounts.dispose]) {
+        for (const release of [application.dispose, releaseWorkspaceRenderer, workspaceMounts.dispose]) {
           try { await release(); }
           catch (error) { failures.push(error); }
         }

@@ -97,7 +97,7 @@ export function StudioDock({ active, studio, silver, keys, apps, launcherOpen, l
   const menuAction = (label: string, action: string, Icon: typeof Plus) => <DropdownMenuItem onSelect={() => {
     if (moreRef.current) invoke(moreRef.current, action);
   }}><Icon />{label}</DropdownMenuItem>;
-  return <TooltipProvider><div ref={bar} data-studio-dock={active || undefined} role="group" aria-label="画布操作"
+  return <TooltipProvider><div ref={bar} data-studio-dock={active || undefined} data-surface-protected="" role="group" aria-label="画布操作"
     style={{ gridTemplateColumns: `1fr minmax(0,${navigationWidth}px) 1fr` }}
     className={`absolute left-1/2 z-10 grid h-[42px] w-[calc(100%-16px)] max-w-[708px] -translate-x-1/2 items-center rounded-full text-studio-black ${silver ? 'bg-white' : 'bg-studio-action-soft'} ${studio.actionTarget ? 'bottom-8 @max-[680px]/device-screen:bottom-[9px]' : 'bottom-24'}`}>
     {notice && <button type="button" className="absolute bottom-full left-1/2 mb-1 -translate-x-1/2 rounded-lg bg-card px-2 py-1 text-xs" onClick={() => setNotice('')}><span role="status">{notice}</span> ×</button>}

@@ -1,6 +1,7 @@
 import { HostError } from '../plugin-sdk/index.ts';
 import type { Dispose, ExtensionAccess, HostContext, HostResult } from '../plugin-sdk/index.ts';
 import { scopedDeviceAccess } from './device-access.ts';
+import { childApplicationAccess, surfaceScopes } from './application-scope.ts';
 import { scopedArtifactAccess } from './artifact-access.ts';
 import { scopedTaskHistoryAccess } from './task-history-access.ts';
 import { scopedThemeAccess } from './theme-access.ts';
@@ -88,8 +89,10 @@ export function createPluginScope(host: HostContext): PluginScope {
     return result;
   }
   const upstream = host.extensions;
+  const surfaces = upstream?.surfaces && surfaceScopes.get(upstream.surfaces)?.(controller.signal, track);
   const extensions: ExtensionAccess | undefined = upstream
     ? Object.freeze<ExtensionAccess>({
+        ...(surfaces ? { surfaces } : {}),
         ...(upstream.points ? { points: scopedPointAccess(upstream.points, controller.signal, track) } : {}),
         catalog: () => {
           current();
@@ -149,6 +152,7 @@ export function createPluginScope(host: HostContext): PluginScope {
   const data = scopedDataAccess(host.data, controller.signal, track);
   const onCleanup = scopedCleanupRegistration(host.onCleanup, controller.signal, track);
   const context = Object.freeze<HostContext>({
+    ...childApplicationAccess(host, controller.signal, track),
     apiVersion: 2,
     signal: controller.signal,
     listOperations: (signal) => call((current) => host.listOperations(current), signal),
