@@ -8,6 +8,16 @@
 
 ### 接入与调用
 
+配套下载：[SDK 与组件库 0.2.0 联合发行](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/tag/business-kit-v0.2.0)。版本号 0.2.0 指组件库，浏览器 SDK 为 0.4.2。
+
+从同一次 SDK 完整发行的 manifest.json 查 compatibility.browser_packages，按 SHA256SUMS.txt 核对附件并将以下三个 TGZ 放进插件工程的 vendor/。以组件库 0.2.0 这一批为例：
+
+```sh
+npm install -D ./vendor/deviceforge-plugin-sdk-0.4.2.tgz ./vendor/deviceforge-contracts-0.1.1.tgz ./vendor/deviceforge-business-kit-0.2.0.tgz
+```
+
+已有其他版本时按实际清单统一替换，避免混用。使用 React 19.3 配套类型，示例图标需直接依赖 lucide-react。组件库不是可安装到市场的插件，也不随单独的 plugin-sdk 包提供。React 实现与声明来自组件库，主题和样式来自宿主；CSS 更新需配套宿主。无需检出宿主仓库。
+
 使用与目标宿主配套、实际包含下列导出的 `@deviceforge/business-kit` 开发包。先检查本地包的 exports、声明和宿主样式，不假定旧包、公共 registry 或 `hostUi()` 已提供同名控件。插件只从公开子路径具名导入，不引用宿主源码。缺少导出时应升级配套包或使用 SDK 已有基础控件；静态导入缺失不能靠运行时判空补救。
 
 ```tsx

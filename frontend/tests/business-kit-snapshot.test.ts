@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import { registerHooks } from 'node:module';
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
 import { join, relative, resolve, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { act, createElement, Fragment, StrictMode, useLayoutEffect } from 'react';
@@ -12,14 +12,15 @@ import type { SnapshotSource } from '../plugins/business-kit/src/react/index.tsx
 
 const packageDirectory = process.env['DEVICEFORGE_SNAPSHOT_PACKAGE_DIRECTORY'];
 let releaseImports: () => void = () => {};
-let packageRoot: string | null = null, temporary: string | null = null;
+const testRoot = import.meta.dirname;
+let temporary: string | null = null;
 const packages: { readonly name: string; readonly bytes: number; readonly sha256: string }[] = [];
 after(async () => {
   releaseImports();
-  if (temporary && packageRoot) {
-    const path = resolve(temporary), offset = relative(packageRoot, path);
+  if (temporary) {
+    const path = resolve(temporary), offset = relative(testRoot, path);
     assert.ok(offset && !isAbsolute(offset) && !offset.startsWith('..') && offset.startsWith('.snapshot-unit-'),
-      '只回收本次归档单元在明确制品目录内创建的独占临时目录');
+      '只回收本次归档单元在测试目录内创建的独占临时目录');
     await rm(path, { recursive: true, force: true });
   }
 });
@@ -32,14 +33,19 @@ function publicHooks(value: unknown): value is PublicHooks {
 }
 let loaded: unknown;
 if (packageDirectory) {
-  packageRoot = await realpath(packageDirectory);
-  temporary = await mkdtemp(join(packageRoot, '.snapshot-unit-'));
+  const packageRoot = await realpath(packageDirectory);
+  // 交付目录可能只读或自带另一份 React。让解包后的 peer 依赖与测试渲染器同源。
+  temporary = await mkdtemp(join(testRoot, '.snapshot-unit-'));
   const issuedImports = new Map<string, string>();
+  const names = await readdir(packageRoot);
   for (const name of ['plugin-sdk', 'business-kit']) {
-    const archive = join(packageRoot, `deviceforge-${name}-0.1.0.tgz`);
+    const matches = names.filter(file => file.startsWith(`deviceforge-${name}-`) && file.endsWith('.tgz'));
+    assert.equal(matches.length, 1, `交付目录必须有唯一的 ${name} 开发包`);
+    const archive = join(packageRoot, matches[0]!);
     const content = await readFile(archive);
     const unpacked = await unpackPublicPackage(archive, join(temporary, name));
     assert.equal(unpacked.name, `@deviceforge/${name}`);
+    assert.equal(matches[0], `deviceforge-${name}-${unpacked.version}.tgz`);
     packages.push({ name: unpacked.name, bytes: content.length, sha256: hash(content) });
     for (const [specifier, file] of Object.entries(unpacked.imports))
       issuedImports.set(specifier, pathToFileURL(file).href);

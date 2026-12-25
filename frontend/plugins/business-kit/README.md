@@ -14,12 +14,12 @@
 
 采用 architecture-first／Hybrid：保持既有业务规则，先将业务实现从宿主集中装配拆出，再用直接单元验证取消、代次和未知结果。任务、操作和产物类型均以公开 SDK 为唯一模型，不维护第二份生成 HTTP DTO。原任务封套按未知值校验，产物映射到 SDK 的 camelCase 字段后才向业务层交付。
 
-此目录提供独立开发的公开包出口。现已生成 `dist` 中的 ESM、严格声明和本地 `deviceforge-business-kit-0.1.0.tgz`；归档移除开发路径条件，保留共享 React、SDK 与普通语言依赖，不内联宿主实现。它是开发依赖包，不是可直接导入市场的插件安装包，也未发布 registry。
+此目录提供独立开发的公开包出口。现已生成 `dist` 中的 ESM、严格声明和本地 `deviceforge-business-kit-0.2.0.tgz`；归档移除开发路径条件，保留共享 React、SDK 与普通语言依赖，不内联宿主实现。它是开发依赖包，不是可直接导入市场的插件安装包，也未发布 registry。
 
-在独立工程中，将实际交付的 SDK 与辅助包 TGZ 放入工程 `vendor/`，先按清单安装普通依赖，再同时安装这两个明确本地输入：
+在独立工程中，将实际交付的 SDK 与辅助包 TGZ 放入工程 `vendor/`，先按清单安装普通依赖，再同时安装这三个配套输入：
 
 ```powershell
-npm install --ignore-scripts --no-audit --no-fund .\vendor\deviceforge-plugin-sdk-0.1.0.tgz .\vendor\deviceforge-business-kit-0.1.0.tgz
+npm install --ignore-scripts --no-audit --no-fund .\vendor\deviceforge-contracts-0.1.1.tgz .\vendor\deviceforge-plugin-sdk-0.4.2.tgz .\vendor\deviceforge-business-kit-0.2.0.tgz
 if ($LASTEXITCODE -ne 0) { throw '本地公开依赖安装失败' }
 ```
 

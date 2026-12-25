@@ -161,6 +161,8 @@ mod tests {
                 );
                 assert_eq!(notes.contains("@deviceforge/business-kit/react"), full);
                 assert_eq!(notes.contains("WorkbenchButton"), full);
+                assert_eq!(notes.contains("compatibility.browser_packages"), full);
+                assert_eq!(notes.contains("deviceforge-business-kit-"), full);
                 if browser && topic == "validation" {
                     assert!(notes.contains("dependency_files"));
                 }
