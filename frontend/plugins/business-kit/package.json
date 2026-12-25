@@ -87,5 +87,5 @@
     "@deviceforge/plugin-sdk": "file:../../sdk-artifacts/deviceforge-plugin-sdk-0.4.3.tgz",
     "@deviceforge/contracts": "https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/contracts-v0.1.1/deviceforge-contracts-0.1.1.tgz"
   },
-  "version": "0.2.0"
+  "version": "0.2.1"
 }
