@@ -225,7 +225,12 @@ test('真实后端使用管理员相对绑定，缺少 Index 时明确拒绝，W
   }
 });
 
-// 真实启动用例使用统一重建后的 runtime。
+// 以下用例断言插件列表为空、市场零连接。使用同一发行包中的真实二进制，
+// 只隔离首装流程；上面的冷启动测试仍使用原始随附清单。
+async function unbundledRuntime() {
+  return { ...(await loadRuntime()), bundledPlugins: [] };
+}
+
 for (const ip of ['127.0.0.1', '0.0.0.0']) {
   test(`免令牌 ${ip === '127.0.0.1' ? '回环' : '局域网'} 启动支持 HTTP/MCP 并正常退出`, async () => {
     const directory = await mkdtemp(join(tmpdir(), 'deviceforge-start-open-'));
@@ -247,6 +252,7 @@ for (const ip of ['127.0.0.1', '0.0.0.0']) {
       {
         signal: controller.signal,
         environment,
+        runtime: await unbundledRuntime(),
         onReady: (message) => {
           announced = true;
           notify(message);
@@ -337,7 +343,7 @@ test('市场未提供 HTTP 服务时宿主仍可启动，退出后保留独立�
   });
   let running;
   try {
-    const runtime = await loadRuntime();
+    const runtime = await unbundledRuntime();
     running = start(
       {
         ip: '127.0.0.1',
