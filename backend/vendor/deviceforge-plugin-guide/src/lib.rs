@@ -1,7 +1,7 @@
 //! 公开插件开发知识的编译期正文；不读取运行时路径、环境变量或网络。
 
 /// 知识版本独立于浏览器SDK、任务协议和离线包格式。
-pub const GUIDE_VERSION: u32 = 10;
+pub const GUIDE_VERSION: u32 = 11;
 
 /// 浏览器插件的八个公开主题。
 pub mod frontend {
@@ -45,22 +45,69 @@ mod tests {
 
     #[test]
     fn control_navigation_and_diagnostics_are_documented() {
-        assert_eq!(super::GUIDE_VERSION, 10);
+        assert_eq!(super::GUIDE_VERSION, 11);
         for content in [frontend::SDK, frontend::PLUGIN_FINDER] {
             for term in [
                 "registerControl",
                 "bindControl",
                 "parentLocationId",
                 "controlType",
+                "registerFeature",
+                "sources?: readonly",
+                "source?: 'point' | 'operation' | 'declared'",
+                "必须给出精确 version",
+                "定义者必须是锚点所属插件",
+                "贡献处于 active",
+                "/api/v2/plugins",
+                "loaded 服务器组件的 operations[]",
+                "同提供者同目标主动声明优先",
+                "publicAnchor",
+                "availability",
+                "invalidateControls",
+                "anchorId",
+                "targetLocationId",
+                "packageId",
+                "components",
+                "deviceforge_devices/device.name",
+                "ApkTool 应用名 deviceforge_device_views/application.name",
+                "应用列表真实列 deviceforge_device_apps/application.name",
             ] {
                 assert!(content.contains(term), "缺少 {term}");
             }
         }
+        for content in [
+            frontend::SDK,
+            frontend::EXAMPLES,
+            frontend::VALIDATION,
+            frontend::PLUGIN_FINDER,
+        ] {
+            for term in [
+                "ApkTool 原包",
+                "deviceforge_devices.profiles",
+                "plugin.apktool_package_names.resolve",
+            ] {
+                assert!(content.contains(term), "缺少 {term}");
+            }
+        }
+        assert!(!frontend::EXAMPLES.contains("find-app-name"));
         for content in [frontend::VALIDATION, frontend::PLUGIN_FINDER] {
             for term in [
                 "deviceforge.execute",
                 r#""result":{"detail":"full"}"#,
                 "last_reveal",
+                "context.plugins.list()",
+                "capabilities.application.feature_links",
+                "capabilities.application.anchors",
+                "last_reveal.feature",
+                "不执行任务",
+                "只显示 declared",
+                "target_not_installed",
+                "target_disabled",
+                "target_not_loaded",
+                "anchor_not_found",
+                "missing_context",
+                "no_data",
+                "not_mounted",
                 "targetType",
                 "path",
                 "mounted",

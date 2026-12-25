@@ -90,8 +90,17 @@ export async function inventory(context: HostContext, readRuntime?: () => readon
     plugin.enabled = null;
     plugin.status = 'installed';
   }
+  // 只索引已加载组件在服务端目录中实际提供的操作，不猜测 ID 前缀，不向搜索方透传操作列表。
+  const operationOwners = new Map<string, string | null>();
   for (const row of servers ?? []) {
     const plugin = get(row);
+    if (row.state === 'loaded' && !row.cleanup_failed && Array.isArray(row.operations)) {
+      for (const operation of row.operations) {
+        if (!identifier(operation)) continue;
+        const previous = operationOwners.get(operation);
+        operationOwners.set(operation, previous === undefined || previous === plugin.pluginId ? plugin.pluginId : null);
+      }
+    }
     metadata(plugin, object(row.metadata));
     plugin.version = version(row.version);
     if (['loaded', 'unloaded', 'draining'].includes(String(row.state))) {
@@ -104,8 +113,13 @@ export async function inventory(context: HostContext, readRuntime?: () => readon
   for (const release of installations) {
     const client = clients.get(release.id);
     const phase = client && client.revision === release.revision ? client.phase : null;
-    for (const row of [release, ...rows(release.components)]) {
+    const members = rows(release.components);
+    const components = members.flatMap(({ kind, id }) =>
+      kind === 'browser' || kind === 'server' ? [{ kind: kind as 'browser' | 'server', pluginId: String(id) }] : []);
+    for (const row of [release, ...members]) {
       const plugin = get(row);
+      plugin.packageId = String(release.id);
+      plugin.components = components.map(component => ({ ...component }));
       installed.add(plugin.pluginId);
       metadata(plugin, release);
       plugin.version = version(row.version) || version(release.version);
@@ -136,5 +150,5 @@ export async function inventory(context: HostContext, readRuntime?: () => readon
     for (const panel of rows(row.panels)) panels.push({ pluginId: plugin.pluginId, generation: row.generation,
       id: String(panel.id), title: display(panel.title) || String(panel.id) });
   }
-  return { plugins, generations, panels };
+  return { plugins, generations, panels, operationOwners };
 }

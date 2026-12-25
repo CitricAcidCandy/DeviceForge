@@ -10,6 +10,28 @@ export function createApplicationAccess(controller: object, readRuntime: () => r
   const input = typeof document !== 'undefined' && typeof document.addEventListener === 'function'
     ? createGlobalInput(document) : null;
   const reports = new Map<string, () => { last_reveal: RevealResult | null }>();
+  const directories = new Map<string, PluginDirectoryAccess>();
+  async function inspect(id: string) {
+    const directory = directories.get(id);
+    if (!directory) return null;
+    const plugins = await directory.list();
+    if (directories.get(id) !== directory) return null;
+    const anchors = [], feature_links = [];
+    for (const plugin of plugins) {
+      for (const location of plugin.locations) {
+        const { feature, anchorId, locationId, available, reason, title, path, controlType } = location;
+        if (!feature && !anchorId) continue;
+        const { pluginId, packageId, components } = plugin;
+        const base = { pluginId, title, locationId, path, available, reason,
+          ...(packageId && { packageId }), ...(components && { components }), ...(controlType && { controlType }) };
+        if (anchorId) anchors.push({ ...base, anchorId, mounted: navigation.mounted(pluginId, locationId) });
+        if (feature) feature_links.push({ ...base, ...feature, keywords: location.keywords ?? [],
+          resolved: !!feature.targetLocationId, mounted: !!feature.targetLocationId &&
+            navigation.mounted(feature.targetPluginId, feature.targetLocationId) });
+      }
+    }
+    return { ...reports.get(id)?.(), anchors, feature_links };
+  }
   function attach(id: string, context: HostContext): HostContext {
     const directory = createPluginDirectory(context, readRuntime, navigation.isAlias, navigation.controls);
     let last: RevealResult | null = null;
@@ -36,15 +58,19 @@ export function createApplicationAccess(controller: object, readRuntime: () => r
       };
     });
     const access = create(context.signal, context.onDispose);
+    directories.set(id, directory.plugins);
     reports.set(id, () => ({
+      features: 1,
       shortcuts: access.shortcuts?.version ?? 0, overlays: access.overlays?.version ?? 0,
       plugins: access.plugins?.version ?? 0, navigation: access.navigation?.version ?? 0,
       controls: typeof access.navigation?.registerControl === 'function' ? 1 : 0,
       shortcut_status: access.shortcuts?.list() ?? [], last_reveal: last ? { ...last } : null,
     }));
-    context.onDispose(() => { reports.delete(id); });
+    context.onDispose(() => {
+      if (directories.get(id) === directory.plugins) { directories.delete(id); reports.delete(id); }
+    });
     return Object.freeze({ ...context, ...access });
   }
-  return { attach, diagnostics: (id: string) => reports.get(id)?.() ?? null,
-    dispose() { navigation.dispose(); reports.clear(); return input?.dispose(); } };
+  return { attach, inspect, diagnostics: (id: string) => reports.get(id)?.() ?? null,
+    dispose() { navigation.dispose(); reports.clear(); directories.clear(); return input?.dispose(); } };
 }

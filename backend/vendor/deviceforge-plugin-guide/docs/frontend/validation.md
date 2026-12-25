@@ -286,3 +286,11 @@ export default function createPlugin({ id, version, apiVersion }: Identity): Web
 在 deviceforge.debug_inspect 的 capabilities.application 检查四项能力版本、shortcut_status 和 last_reveal。切页验证 Mod+K、输入框及输入法让行；打开模态后确认投屏无转发。验证多入口、缺设备、禁用、等待中卸载、旧代失效，确认定位不执行目标命令。
 
 检查 capabilities.application.last_reveal：核对 ok、code、locationId，用 targetType 和 path 确认目标，用 mounted 确认是否挂载。highlightState 为 pending（等待）、playing（播放中）、finished（完成）、cancelled（已取消）、lost（目标丢失）或 disabled（未启用）。定位成功不等于动画已完成；等待或播放中可再次 inspect，不能仅凭 code=revealed 判定高亮完成。分别验证折叠区展开、跨子作用域挂载、取消、移除节点及关闭高亮，确认不触发业务操作。
+
+## 跨插件定位验收
+
+先用 await context.plugins.list() 查看提供者的 locations 与目标公开 anchorId，再通过 deviceforge.debug_inspect 查询 capabilities.application.feature_links（功能与目标的关联）和 capabilities.application.anchors（公开锚点）。用目录原样返回的提供者 pluginId、locationId 定位后，再查 capabilities.application.last_reveal 的 feature 字段（last_reveal.feature），核对 providerPluginId、targetPluginId、controlId 与目录一致，结合 ok、code 和 highlightState 判断结果。目录查询不代表定位成功。
+
+分别验证目标未安装 target_not_installed、已禁用 target_disabled、未加载 target_not_loaded、缺少公开锚点 anchor_not_found、缺上下文 missing_context、无数据 no_data、节点未挂载 not_mounted。显示实际原因；恢复条件并通知变化后重新读目录再定位，不自动触发目标业务。
+
+零适配验证：保持 ApkTool 原包不变。从目录与 debug_inspect 的 feature_links 核对 source、提供者和目标，成功定位后核对 last_reveal.feature。设备名称解析 deviceforge_devices.profiles@1 应归 active 贡献浏览器组件；应用名称解析 plugin.apktool_package_names.resolve 应归 loaded 服务器组件，定位不执行任务。分别用非公开控件、错误定义者、缺失或错误版本、非 active 贡献、未加载组件和仅前缀匹配的操作验证不生成对应自动关联。相同提供者和目标另有声明时只显示 declared，撤销声明后恢复仍匹配的自动关联。

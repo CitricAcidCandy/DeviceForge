@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -31,16 +31,25 @@ async function publicGuideSource() {
     const packages = metadata.packages.filter((entry) => entry.name === 'deviceforge-plugin-guide');
     assert.equal(packages.length, 1, '必须消费唯一公开指南库');
     const packageInfo = packages[0];
-    const source = packageInfo.source?.match(
-      /^git\+https:\/\/github\.com\/CitricAcidCandy\/DeviceForge-SDK\.git\?rev=([a-f0-9]{40})#([a-f0-9]{40})$/,
-    );
-    assert.ok(source, '指南必须来自公开 Git 仓库并固定完整修订');
-    assert.equal(source[1], source[2], '请求修订与锁定修订必须一致');
-    const directory = dirname(packageInfo.manifest_path);
+    const directory = join(await realpath(root), 'backend/vendor/deviceforge-plugin-guide');
+    assert.equal(packageInfo.source, null, '指南必须为宿主内置路径依赖');
+    assert.equal(packageInfo.repository, 'https://github.com/CitricAcidCandy/DeviceForge-SDK');
+    assert.equal(await realpath(packageInfo.manifest_path), join(directory, 'Cargo.toml'));
+    const server = metadata.packages.find(entry => entry.name === 'apk-server');
+    const node = metadata.resolve.nodes.find(entry => entry.id === server?.id);
+    assert.ok(node?.deps.some(dep => dep.name === 'deviceforge_plugin_guide' && dep.pkg === packageInfo.id),
+      'apk-server 必须直接使用该内置指南');
+    assert.equal(await realpath(packageInfo.targets.find(t => t.kind.includes('lib')).src_path),
+      join(directory, 'src/lib.rs'));
     const library = await readFile(join(directory, 'src/lib.rs'), 'utf8');
+    const inputs = [...library.matchAll(/include_str!\("([^"]+)"\)/g)].map(([, path]) => join(directory, 'src', path));
+    for (const path of new Set([...inputs, join(directory, 'plugin-guide.json')])) {
+      assert.ok(path.startsWith(directory + sep), '指南输入不得越出 vendored 目录');
+      assert.equal(await realpath(path), path, '指南输入不得重定向到其他来源');
+    }
     const version = library.match(/pub const GUIDE_VERSION:\s*u32\s*=\s*(\d+)\s*;/);
     assert.ok(version, '公开指南库必须声明知识版本');
-    return { root: resolve(directory, '../..'), library, version: Number(version[1]) };
+    return { root: directory, library, version: Number(version[1]) };
   })();
   return guideSource;
 }
@@ -48,7 +57,7 @@ const guideDirectory = async (target) => join((await publicGuideSource()).root, 
 const frontendRequire = createRequire(new URL('../../frontend/package.json', import.meta.url));
 const topics = ['overview', 'manifest', 'sdk', 'lifecycle', 'examples', 'packaging', 'dependencies', 'validation'];
 
-test('公开指南只在独立SDK维护，MCP编译期嵌入且保留固定来源', async () => {
+test('MCP 编译期只嵌入宿主固定的 vendored 公开指南', async () => {
   const catalog = await readFile(join(root, 'backend/crates/server/src/plugin_guide/catalog.rs'), 'utf8');
   assert.match(catalog, /use deviceforge_plugin_guide::\{backend, frontend\}/);
   assert.doesNotMatch(catalog, /include_str!|env!|DEVICEFORGE_SDK_ROOT|DeviceForge-SDK/);
@@ -146,8 +155,10 @@ test('MCP 维护说明与实际指南版本、支持格式和主题保持同步'
   const { version } = await publicGuideSource();
   assert.match(query, /"guide_version":\s*deviceforge_plugin_guide::GUIDE_VERSION/,
     '指南响应必须复用公开库的知识版本');
-  assert.equal(version, 6, '宿主须固定到包含画布工具契约的第六版知识');
-  assert.ok(maintenance.includes(`guide_version=${version}`), '维护说明中的知识版本已过期');
+  assert.equal(version, 11, '宿主须固定到包含跨插件功能定位的第十一版知识');
+  assert.ok(maintenance.includes(`当前 \`guide_version=${version}\``), '维护说明中的知识版本已过期');
+  assert.ok(maintenance.includes(`guide_compatibility_version=${version}`));
+  assert.ok(maintenance.includes('backend/vendor/deviceforge-plugin-guide'));
   for (const field of ['release_format_versions', 'release_host_api_versions']) {
     const supported = query.match(new RegExp(`"${field}":\\s*(\\[[\\d,\\s]+\\])`));
     assert.ok(supported, `指南响应缺少 ${field}`);
@@ -181,17 +192,26 @@ test('MCP 发行知识直接提供公开SDK、工具、CLI和固定Rust依赖，
   }
 });
 
-test('八主题十六篇嵌入文档保持远端固定来源、读取预算与现行知识覆盖', async () => {
+test('八主题十六篇嵌入文档保持 vendored 固定来源、快照一致性、读取预算与现行知识覆盖', async () => {
   const catalog = await readFile(
     join(root, 'backend/crates/server/src/plugin_guide/catalog.rs'),
     'utf8',
   );
   const documents = [...catalog.matchAll(/document!\(\s*(Frontend|Backend),\s*(\w+),\s*(frontend|backend)::(\w+)\s*\)/g)];
   assert.equal(documents.length, 16);
-  const { root: sdkRoot, library } = await publicGuideSource();
+  const { root: sdkRoot, library, version } = await publicGuideSource();
   const sources = [...library.matchAll(/include_str!\("([^"]+)"\)/g)].map(([, source]) => source);
-  assert.equal(sources.length, 17, '十六篇响应只额外拼入开放组合补充正文');
-  assert.equal(new Set(sources).size, 17, '嵌入来源不得重复');
+  assert.equal(sources.length, 20, '十六篇正文、开放组合、两次共享配置及运行提示');
+  assert.equal(new Set(sources).size, 19);
+  assert.match(library, /pub const PLUGIN_FINDER: &str = include_str!\("\.\.\/guides\/plugin-finder\.md"\);/);
+  const snapshotBytes = await readFile(join(sdkRoot, 'plugin-guide.json'));
+  assert.ok(snapshotBytes.length <= 2 * 1024 * 1024);
+  const snapshot = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(snapshotBytes));
+  assert.equal(snapshot.format_version, 1);
+  assert.equal(snapshot.guide_version, version);
+  assert.equal(snapshot.compatibility_version, version);
+  assert.equal(snapshot.documents.length, 16);
+  assert.equal(createHash('sha256').update(JSON.stringify(snapshot.documents)).digest('hex'), snapshot.content_sha256);
   const requiredTerms = {
     overview: ['release.json', 'DEVICEFORGE_USER_DIR', 'npx'],
     manifest: ['format_version', 'host_api_version', 'bindings', 'any_of'],
@@ -215,8 +235,9 @@ test('八主题十六篇嵌入文档保持远端固定来源、读取预算与�
       const declaration = section[1].match(new RegExp(`pub const ${topic.toUpperCase()}:\\s*&str\\s*=\\s*([\\s\\S]*?);`));
       assert.ok(declaration, `${target}/${topic} 必须映射公开正文常量`);
       const included = [...declaration[1].matchAll(/include_str!\("([^"]+)"\)/g)].map(([, path]) => path);
-      const expected = [`../../../${source}`];
-      if (target === 'frontend' && topic === 'sdk') expected.push('../../../docs/frontend/composition.md');
+      const expected = [`../${source}`];
+      if (target === 'frontend' && topic === 'sdk') expected.push('../docs/frontend/composition.md');
+      if (topic === 'sdk') expected.push('../docs/shared-configs.md');
       assert.deepEqual(included, expected, `${target}/${topic} 不得隐式读取另一份正文`);
       const bytes = await readFile(join(sdkRoot, source));
       const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -224,15 +245,20 @@ test('八主题十六篇嵌入文档保持远端固定来源、读取预算与�
       for (const term of requiredTerms[topic]) {
         assert.ok(content.includes(term), `${source} 缺少 ${term}`);
       }
-      const supplement = included[1]?.replace(/^\.\.\/\.\.\/\.\.\//, '');
-      if (supplement !== undefined) {
-        assert.equal(`${target}/${topic}`, 'frontend/sdk', '仅已有前端 sdk 主题拼接开放组合知识');
-        assert.equal(supplement, 'docs/frontend/composition.md');
-        const supplementBytes = await readFile(join(sdkRoot, supplement));
-        const supplementContent = new TextDecoder('utf-8', { fatal: true }).decode(supplementBytes);
-        assert.ok(supplementContent.length >= 100);
-        assert.ok(bytes.length + supplementBytes.length + 2 <= 128 * 1024, '拼接后的 MCP 正文超出读取预算');
+      const parts = [content];
+      for (const path of included.slice(1)) {
+        const supplement = await readFile(join(sdkRoot, 'src', path));
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(supplement);
+        assert.ok(text.length >= 100);
+        parts.push(text);
       }
+      const embedded = parts.join('\n\n');
+      assert.ok(Buffer.byteLength(embedded) <= 128 * 1024, '拼接后的 MCP 正文超出读取预算');
+      const document = snapshot.documents.find(d => d.target === target && d.topic === topic);
+      assert.ok(document && Buffer.byteLength(document.content) <= 128 * 1024, source);
+      assert.deepEqual(Object.keys(document).sort(), ['content', 'target', 'topic']);
+      assert.ok(document.content.replaceAll('\r\n', '\n') === embedded.replaceAll('\r\n', '\n'),
+        source + ' 与内置快照不一致');
     }
   }
 });
@@ -241,7 +267,7 @@ test('MCP 现有 sdk 主题自包含开放组合与本地 SDK 发行边界', asy
   const catalog = await readFile(join(root, 'backend/crates/server/src/plugin_guide/catalog.rs'), 'utf8');
   assert.match(catalog, /document!\(\s*Frontend,\s*Sdk,\s*frontend::SDK\s*\)/);
   const { library } = await publicGuideSource();
-  assert.match(library, /pub const SDK:\s*&str\s*=\s*concat!\(\s*include_str!\("\.\.\/\.\.\/\.\.\/docs\/frontend\/sdk\.md"\),\s*"\\n\\n",\s*include_str!\("\.\.\/\.\.\/\.\.\/docs\/frontend\/composition\.md"\)/);
+  assert.match(library, /pub const SDK:\s*&str\s*=\s*concat!\(\s*include_str!\("\.\.\/docs\/frontend\/sdk\.md"\),\s*"\\n\\n",\s*include_str!\("\.\.\/docs\/frontend\/composition\.md"\)/);
   const primary = await readFile(join(await guideDirectory('frontend'), 'sdk.md'), 'utf8');
   const supplement = await readFile(join(await guideDirectory('frontend'), 'composition.md'), 'utf8');
   const content = `${primary}\n\n${supplement}`;

@@ -493,7 +493,7 @@ const contribution: DeviceCanvasToolContribution = {
 
 ## 应用级交互与统一定位（可选 v1）
 
-浏览器 apiVersion 保持 2。使用本地 @deviceforge/plugin-sdk 0.4.1 的类型，分别探测 context.shortcuts、overlays、plugins、navigation 的 version === 1，不以 SDK 或指南版本推断运行时能力。旧包使用标准入口不需重打包或补定位声明。
+浏览器 apiVersion 保持 2。使用本地 @deviceforge/plugin-sdk 0.4.2 的类型，分别探测 context.shortcuts、overlays、plugins、navigation 的 version === 1，不以 SDK 或指南版本推断运行时能力。旧包使用标准入口不需重打包或补定位声明。
 
 - shortcuts.register({ id, keys: "Mod+K", priority: 0, preventDefault: true, handler }) 返回 status()、subscribe(listener)、dispose。仅当前窗口，非系统热键；同级先到优先。active 不是浏览器送达证明，检查 delivery 和冲突 winner。输入法组合时不触发，输入框和模态默认让行。
 - overlays.open({ id, label, placement: "top-center", width: 640, backdrop: "blur", mount }) 无需页面；mount(target, signal, close) 仅管理分配区域，返回清理函数。句柄提供 close 和 signal。
@@ -502,7 +502,7 @@ const contribution: DeviceCanvasToolContribution = {
 
 自有扩展面通过 context.extensions?.surfaces（SurfaceAccess）管理。先检查 surfaces?.features.includes('surface.owner@1') 和 surfaces.define，再定义可承载贡献的位置；缺少能力时保留默认界面。扩展面呈现与控件定位分别探测。
 
-## 注册可搜索控件（SDK 0.4.1）
+## 注册可搜索控件（SDK 0.4.2）
 
 入口由容器呈现；按钮、输入框等由所属插件主动登记。只登记有稳定业务含义的目标，不扫描 DOM。navigation v1 也可能缺少新方法，逐项探测；缺失时仍可定位原入口。
 
@@ -527,3 +527,17 @@ const unbind = handle && context.navigation?.bind(node, handle.locationId)
 registerControl 必填 id、title、type（均为 string）。可选 keywords、path、requirements 为 readonly string[]，pageId、parentLocationId、reason 为 string，available 为 boolean。present?: (signal: AbortSignal) => void | Promise<void> 只负责呈现，取消后停止异步更新，不代点、不改变业务值。返回 { locationId: string, dispose: Dispose }；不要用 id 拼接 locationId。已有 handle 和 navigation 时直接调用 context.navigation.bind(node, handle.locationId)。bindControl 返回 Dispose，可跨子作用域绑定。节点移除时调用 unbind?.()，重新挂载重新绑定；撤销登记时调用 handle?.dispose()。
 
 目录 locations 的 keywords、controlType、pluginId、pageId 均可缺省。用 title、path 和 keywords 检索，按路径区分同名控件；用所属插件 ID 与目录返回的 locationId 请求 reveal。不可用时显示 reason 和 requirements，不尝试绕过条件。
+
+## 跨插件功能定位（SDK 0.4.2，指南 11）
+
+目标插件用 registerControl 登记控件，仅 publicAnchor: true 才允许跨插件引用，id 即稳定语义 ID，公开控件的 PluginLocation 才带 anchorId。动态条件用 availability?: () => { available: boolean; reason?: string } 返回；设备、数据等条件变化后调用 context.navigation?.invalidateControls?.() 通知刷新。
+
+增强插件零适配：由控件所属插件在 ControlRegistration 上设置 publicAnchor: true 并声明 sources?: readonly { kind: 'point' | 'operation'; id: string; version?: string; title: string; keywords?: readonly string[] }[]。ApkTool 原包不改，无需调用 registerFeature，也无需重打包。
+
+- point：必须给出精确 version，扩展点定义者必须是锚点所属插件。宿主仅将功能挂到贡献处于 active 的实际浏览器组件。例如设备名称解析来自 deviceforge_devices.profiles@1（id 为 deviceforge_devices.profiles，version 为字符串 '1'）。
+- operation：按 id 精确匹配 /api/v2/plugins 中 loaded 服务器组件的 operations[]，挂到提供该操作的服务器组件，不执行任务。应用名称解析来自 plugin.apktool_package_names.resolve。
+- 目录按 packageId / components 分组展示，功能位置的 pluginId 可能是后端组件 ID，不要替换为同包浏览器 ID。feature.source 为 point、operation 或 declared；同提供者同目标主动声明优先，不重复展示。
+
+需要主动声明时，提供者可使用 NavigationAccess.registerFeature?(input: { id: string; title: string; description?: string; keywords?: readonly string[]; targets: readonly { pluginId: string; controlId: string }[] }): Dispose。卸载时调用返回的清理函数。按组件和语义 ID 配对：设备名 deviceforge_devices/device.name，ApkTool 应用名 deviceforge_device_views/application.name，应用列表真实列 deviceforge_device_apps/application.name。同名不代表同一位置。
+
+确认目录能力可用后调用 await context.plugins.list()，订阅变化后重读。DirectoryPlugin 可含 packageId: string 和 components: readonly { kind: 'server' | 'browser'; pluginId: string }[]；不要用包 ID 代替组件 ID。PluginLocation 可含 feature: { id: string; title: string; description: string; providerPluginId: string; targetPluginId: string; controlId: string; targetLocationId?: string; source?: 'point' | 'operation' | 'declared' }。功能位置的 pluginId 是提供者，locationId 不透明，直接将该位置的 { pluginId, locationId } 传给 navigation.reveal，不拼接、不改用 targetLocationId。旧宿主缺少可选方法时保留普通入口定位。

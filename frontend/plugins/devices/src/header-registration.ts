@@ -37,7 +37,7 @@ export function registerDeviceHeader(context: HostContext, controls?: WorkbenchC
   try {
     for (const control of controls ? Object.values(headerControls) : [selection]) {
       const handle = context.navigation?.registerControl?.({
-        ...control, type: 'button', pageId, path: ['工作台', '设备', '顶栏'],
+        ...control, publicAnchor: true, type: 'button', pageId, path: ['工作台', '设备', '顶栏'],
         // 顶栏可能先于工作台出现，定位必须等工作台挂载并接收本次展示标记。
         parentLocationId: `view:${DEVICE_WORKBENCH_VIEW_ID}`,
       });

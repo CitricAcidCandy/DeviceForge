@@ -38,8 +38,20 @@ test('device-apps 在能力支持 launcher 时请求富列表并渲染中文名�
     selected: baseSnapshot.selected && { ...baseSnapshot.selected, state: 'online' as const, capabilities: [{ id: 'packages', version: 1, available: true }] },
   };
   const invoked: unknown[] = [];
+  let control!: import('@deviceforge/plugin-sdk').ControlRegistration;
+  let bound: HTMLElement | undefined;
+  const navigation = {
+    registerControl(input) { control = input; return { locationId: 'opaque', dispose() {} }; },
+    bindControl(node, id) {
+      assert.equal(id, 'application.name');
+      bound = node;
+      return () => { if (bound === node) bound = undefined; };
+    },
+  } as import('@deviceforge/plugin-sdk').NavigationAccess;
   const context = {
     ...f.context,
+    navigation,
+    onDispose: (fn: () => void) => { t.after(fn); return fn; },
     devices: {
       ...f.context.devices!,
       snapshot: () => snapshot,
@@ -76,6 +88,11 @@ test('device-apps 在能力支持 launcher 时请求富列表并渲染中文名�
     subscribeOperations: () => () => {},
   };
   const services = createDeviceAppsServices(context as typeof f.context, reference, id);
+  const { registerApplicationName } = await import('../src/application-name.ts');
+  const { DeviceApps } = await import('../src/view/packages.tsx');
+  registerApplicationName(context as typeof f.context);
+  assert.equal(control.publicAnchor, true);
+  assert.equal(services.context.navigation, navigation);
   await act(async () => { await services.ensureOperations(context.signal); });
   await act(async () => { f.root.render(createElement(AppsPage, { services, active: true })); });
   const refresh = f.container.querySelector<HTMLButtonElement>('button[aria-label="读取应用列表"]');
@@ -85,4 +102,20 @@ test('device-apps 在能力支持 launcher 时请求富列表并渲染中文名�
   assert.match(f.container.textContent ?? '', /元气骑士/);
   const img = f.container.querySelector('ul[aria-label="设备应用标识"] img');
   assert.equal(img?.getAttribute('src'), `data:image/png;base64,${pngBase64}`);
+  assert.equal(bound?.tagName, 'STRONG');
+  const drafts = services.drafts.apps;
+  const list = drafts.list.value!;
+  const packages = Array.from({ length: 65 }, (_, i) => 'com.other.app' + i);
+  drafts.list.value = { ...list, data: { ...list.data, identifiers: [...packages, ...list.data.identifiers] } };
+  drafts.filter.value = 'com.other';
+  await act(async () => { f.root.render(createElement(DeviceApps, { services, embedded: true })); });
+  assert.equal(f.container.querySelector('[aria-label="设备应用标识"]'), null);
+  assert.equal(control.availability?.().available, true);
+  await act(async () => { await control.present?.(new AbortController().signal); });
+  assert.equal(bound?.textContent, '元气骑士');
+  assert.equal(drafts.filter.value, '');
+  assert.equal(drafts.visible.value, 66);
+  assert.deepEqual(invoked, [{ launcher: true }]);
+  drafts.list.value = { ...list, data: { ...list.data, identifiers: packages } };
+  assert.equal(control.availability?.().reason, 'no_data');
 });

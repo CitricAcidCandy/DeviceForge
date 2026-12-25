@@ -5,7 +5,7 @@ import { createPublicGateway } from '@deviceforge/business-kit/platform';
 import { useSnapshot } from '../../../ui.tsx';
 import type { LauncherServices } from '../../../services.ts';
 
-const operation = 'plugin.apktool_package_names.resolve';
+import { packageNameOperation as operation } from '../../../application-name.ts';
 type Alias = { project: string; channel: string | null };
 export type PackageNames = ReadonlyMap<string, Alias>;
 const empty: PackageNames = new Map();
@@ -38,8 +38,9 @@ export function usePackageNames(services: LauncherServices, ids: readonly string
     const jobs = createJobRunner(createPublicGateway(context));
     void jobs.execute(operation, { identifiers: [...ids] }, signal, value => decode(value, ids))
       .then(({ data }) => { if (!signal.aborted) setResolved({ ids, names: data }); })
-      .catch(() => { /* 可选识别服务不可用时继续使用设备原名。 */ });
+      .catch(() => { if (!signal.aborted) setResolved({ ids, names: empty }); });
     return () => { controller.abort(); jobs.dispose(); };
   }, [context, enabled, ids]);
-  return enabled && resolved && resolved.ids === ids ? resolved.names : empty;
+  const pending = !!enabled && !!ids?.length && resolved?.ids !== ids;
+  return { pending, names: enabled && resolved && resolved.ids === ids ? resolved.names : empty };
 }

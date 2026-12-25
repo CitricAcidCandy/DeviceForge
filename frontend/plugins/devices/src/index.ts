@@ -9,6 +9,7 @@ import { migrateDeviceAppProvider, restoreDeviceInstances, synchronizeDeviceTarg
 import { clearRetainedDeviceTools, synchronizeDeviceTools } from './tools.ts';
 import { migrateDeviceWorkbenchLayout } from './workbench-layout.ts';
 import { registerDevicePage } from './page-metadata.ts';
+import { registerDeviceName } from './device-name.ts';
 import { registerDeviceHeader } from './header-registration.ts';
 import { startInitialDirectoryRead } from './initial-directory.ts';
 import { createWorkbenchControls } from './workbench-controls.ts';
@@ -89,6 +90,7 @@ export default function createDevicesPlugin(
         ],
       });
       context.onDispose(registerDevicePage(context));
+      context.onDispose(registerDeviceName(context));
       context.extensions?.points?.define({ ...DEVICE_PROFILES, title: '设备别名与硬件资料', modes: ['append'],
         inputSchema: { type: 'object', required: ['revision'], additionalProperties: false,
           properties: { revision: { type: 'integer', minimum: 0 } } } });

@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { mountApplicationNames } from '../application-name.ts';
 import type { ReactNode } from 'react';
 import { Button, Input, Label, Tabs, TabsContent, TabsList, TabsTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Checkbox, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, EmptyState, Field, JsonResult, PageTitle } from './ui.tsx';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@deviceforge/business-kit/sheet';
@@ -63,6 +64,16 @@ export function DeviceApps({
 }) {
   const packageUploadId = useId();
   const [analysisOpen, setAnalysisOpen] = useDraft(services.drafts.packages.analysisOpen);
+  const [tab, setTab] = useState('analysis');
+  const [nameRequest, requestName] = useState<AbortSignal>();
+  useEffect(() => {
+    if (!active) return;
+    return mountApplicationNames(services, signal => {
+      if (compact) setAnalysisOpen(false);
+      else setTab('apps');
+      requestName(signal);
+    });
+  }, [active, services, compact, setAnalysisOpen]);
   const [artifactId, setArtifactId] = useDraft(services.drafts.packages.artifactId);
   const [filename, setFilename] = useDraft(services.drafts.packages.filename);
   const [action, setAction] = useDraft(services.drafts.packages.action);
@@ -335,7 +346,7 @@ export function DeviceApps({
     });
   };
   const workspace = (
-    <Tabs defaultValue="analysis" className="@container/package-analysis min-w-0">
+    <Tabs value={tab} onValueChange={setTab} className="@container/package-analysis min-w-0">
       {compact ? null : (
         <TabsList aria-label="包与应用工作范围">
           <TabsTrigger value="analysis">安装包分析</TabsTrigger>
@@ -343,7 +354,7 @@ export function DeviceApps({
         </TabsList>
       )}
       <TabsContent value="apps">
-        <AppsPage services={services} compact={compact} active={active} />
+        <AppsPage services={services} compact={compact} active={active} nameRequest={nameRequest} />
       </TabsContent>
       <TabsContent value="analysis">
           <div className={compact ? "grid min-w-0 grid-cols-1 items-start gap-[22px] pt-2" : "grid min-w-0 grid-cols-[minmax(260px,320px)_minmax(0,1fr)] items-start gap-8 pt-4 @max-[1100px]/package-analysis:grid-cols-1 @max-[1100px]/package-analysis:gap-7"}>
@@ -612,7 +623,7 @@ export function DeviceApps({
       {embedded ? null : <PageTitle title="包与应用" />}
       {compact ? (
         <Sheet open={active && analysisOpen} onOpenChange={setAnalysisOpen}>
-          <AppsPage services={services} compact active={active}
+          <AppsPage services={services} compact active={active} nameRequest={nameRequest}
             analysisTrigger={
               <SheetTrigger asChild>
                 <Button variant="ghost" size="sm" className="h-8 shrink-0 px-2 text-[13px] text-studio-legend hover:bg-studio-action-soft hover:text-studio-black">

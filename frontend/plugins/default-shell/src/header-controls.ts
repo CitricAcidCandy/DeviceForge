@@ -17,12 +17,13 @@ export function registerHeaderControls(context: HostContext) {
     ['focus', '专注模式', ['退出专注']],
     ['more', '更多设置', ['菜单']],
   ] as const) {
-    const handle = navigation.registerControl({ id, title, keywords, path, type: id === 'search' ? 'input' : 'button' });
+    const handle = navigation.registerControl({ id, title, keywords, path, publicAnchor: true,
+      type: id === 'search' ? 'input' : 'button' });
     context.onDispose(handle.dispose);
     if (id !== 'more') continue;
     for (const [item, label] of Object.entries(menuItems)) {
       const child = navigation.registerControl({
-        id: item, title: label, parentLocationId: handle.locationId,
+        id: item, title: label, publicAnchor: true, parentLocationId: handle.locationId,
         type: item === 'more.motion' ? 'switch' : 'menuitem',
       });
       context.onDispose(child.dispose);

@@ -554,6 +554,7 @@ test('包名插件只改应用抽屉文字，按项目和渠道检索且启动�
   const { context } = workspace;
   const operation = 'plugin.apktool_package_names.resolve';
   const identifiers = ['org.demo.photos', 'org.demo.music'];
+  let packageReads = 0;
   const caps = ['packages', 'app.start'].map(id => ({ id, version: 1, scope: 'device',
     operation: 'plugin.android-device.' + id, access: id === 'packages' ? 'read' : 'write' }));
   const initial = context.devices!.snapshot();
@@ -581,7 +582,8 @@ test('包名插件只改应用抽屉文字，按项目和渠道检索且启动�
     operations: { snapshot: () => catalog, subscribe: () => () => {} },
     devices: { snapshot: () => snapshot, subscribe: () => () => {},
       invoke: async ({ capability, input }: { capability: string; input: unknown }) => {
-        if (capability !== 'packages') calls.push([capability, input]);
+        if (capability === 'packages') packageReads++;
+        else calls.push([capability, input]);
         return reply('plugin.android-device.' + capability, capability === 'packages' ? {
           output: identifiers.join('\n'), applications: [
             { identifier: identifiers[0], label: '相册', icon: 'AAAA' }, { identifier: identifiers[1], label: '音乐' },
@@ -589,13 +591,37 @@ test('包名插件只改应用抽屉文字，按项目和渠道检索且启动�
         } : {});
       } },
   } as unknown as import('../plugins/device-views/src/services.ts').LauncherServices;
-  const render = (open = true) => act(async () => root.render(createElement(AppLauncher, {
+  const { LauncherNameContext, registerLauncherName } = await import('../plugins/device-views/src/application-name.ts');
+  let control!: import('@deviceforge/plugin-sdk').ControlRegistration;
+  let bound: HTMLElement | undefined;
+  let shows = 0;
+  const anchor = registerLauncherName({ ...context, navigation: {
+    registerControl(input) { control = input; return { locationId: 'opaque', dispose() {} }; },
+    bindControl(node, id) {
+      assert.equal(id, 'application.name');
+      bound = node;
+      return () => { if (bound === node) bound = undefined; };
+    },
+  } as import('@deviceforge/plugin-sdk').NavigationAccess });
+  const render = (open = true) => act(async () => root.render(createElement(LauncherNameContext.Provider, { value: anchor }, createElement(AppLauncher, {
     services, target: snapshot.selection, open, catalogPending: false, trigger: { current: null },
     screen: null, frame: null, progressTarget: null, landscape: false, actions: launcherActions(snapshot, data),
     listing: capabilityGate(snapshot, data, 'packages'), recents: capabilityGate(snapshot, data, 'app.recents'),
-    refreshCatalog() {}, close() {}, show() {}, sampleOnLaunch: undefined,
-  })));
+    refreshCatalog() {}, close() {}, show() { shows++; }, sampleOnLaunch: undefined,
+  }))));
   try {
+    assert.equal(control.id, 'application.name');
+    assert.equal(control.publicAnchor, true);
+    assert.deepEqual(control.keywords, ['应用抽屉']);
+    assert.equal(control.sources?.[0]?.kind, 'operation');
+    assert.equal(control.sources?.[0]?.id, operation);
+    assert.equal(control.availability?.().available, true);
+    await control.present?.(new AbortController().signal);
+    await render(false);
+    assert.equal(control.availability?.().reason, 'no_data');
+    assert.equal(shows, 0);
+    assert.equal(packageReads, 0);
+    assert.deepEqual(calls, []);
     await render();
     assert.deepEqual(calls, [[operation, { identifiers }]]);
     const tile = () => element.querySelector<HTMLButtonElement>('button[aria-label^="启动 "]:has(img)')!;
@@ -622,7 +648,10 @@ test('包名插件只改应用抽屉文字，按项目和渠道检索且启动�
     assert.equal(tile().textContent, '示例项目 · 官网');
     assert.ok(element.querySelector('[aria-label="启动 音乐"]'));
     await render(false);
+    await act(async () => { await control.present?.(new AbortController().signal); });
+    assert.equal(shows, 1);
     await render();
+    assert.equal(packageReads, 1);
     assert.equal(tabs(), null);
     assert.ok(settings(), '重新打开时保留设置入口');
     await act(async () => settings().click());
@@ -648,12 +677,23 @@ test('包名插件只改应用抽屉文字，按项目和渠道检索且启动�
     assert.equal(element.querySelector<HTMLInputElement>('input[type="search"]')?.value, '官网');
     assert.equal(element.querySelector<HTMLElement>('[aria-label="应用列表"]')?.scrollTop, 120);
     assert.equal(tile().textContent, '官网');
+    await act(async () => settings().click());
+    await act(async () => { await control.present?.(new AbortController().signal); });
+    assert.equal(shows, 1);
+    assert.equal(bound?.textContent, '示例项目 · 官网');
+    assert.equal(bound?.tagName, 'SPAN');
+    assert.equal(packageReads, 1);
+    assert.equal(tabs().querySelector('[aria-pressed="true"]')?.textContent, '全部');
+    assert.equal(element.querySelector<HTMLInputElement>('input[type="search"]')?.value, '');
+    assert.deepEqual(calls, [[operation, { identifiers }]]);
     await act(async () => tile().click());
     assert.deepEqual(calls[1], ['app.start', { package: 'org.demo.photos' }]);
     data.pop();
     await render();
     assert.equal(element.querySelector('[aria-label="按项目筛选"]'), null);
     assert.equal(settings(), null);
+    assert.equal(control.availability?.().reason, 'no_data');
+    assert.equal(bound, undefined);
   } finally {
     browser.window.localStorage.removeItem('deviceforge.studio.launcher.hiddenProjects');
     await act(async () => root.unmount());

@@ -1,5 +1,7 @@
 import { WorkbenchSearch, WorkbenchSegments } from '@deviceforge/business-kit/react';
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { applicationName, LauncherNameContext } from '../../../application-name.ts';
+import { deviceIdentity } from '../../../contracts.ts';
 import { createPortal } from 'react-dom';
 import type { RefObject } from 'react';
 import { ArrowLeft, Calculator, CalendarDays, Camera, Clock, Contact, Folder, Image, Mail, MapPin, MessageSquare, Music, Phone, Video, CircleStop, FileDown, Info, PackagePlus, RefreshCw, RotateCcw, Settings, Trash2, X } from 'lucide-react';
@@ -131,8 +133,25 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
     const saved = lastLists.get(services);
     return target && saved?.key === key && Date.now() - saved.loadedAt < listLifetime ? saved : null;
   });
-  const names = usePackageNames(services, cache?.list.identifiers);
+  const { names, pending: resolving } = usePackageNames(services, cache?.list.identifiers);
+  const anchor = useContext(LauncherNameContext);
+  const [nameRequest, requestName] = useState<AbortSignal>();
   const { run, pending, error, cancel } = useAction();
+  const device = deviceIdentity(target);
+  const empty = !pending && !resolving && (!cache || !names.size || !listing.capability);
+  const skipLoad = useRef(false);
+  const skipPrefetch = useRef(false);
+  const present = useEffectEvent((signal: AbortSignal) => {
+    skipPrefetch.current = true;
+    if (empty) return;
+    skipLoad.current = !open;
+    requestName(signal);
+    if (!open) props.show();
+  });
+  useEffect(() => {
+    if (!anchor || !target) return;
+    return anchor.attach({ device, empty, show: signal => present(signal) });
+  }, [anchor, device, empty]);
   const installation = useAction();
   const [installed, setInstalled] = useState(0);
   const sampling = useAction();
@@ -262,9 +281,14 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
   const operation = listing.capability?.operation;
   useEffect(() => {
     if (!operation) return;
-    if (open) { loadIfNeeded(); return; }
+    if (open) {
+      skipPrefetch.current = false;
+      if (!skipLoad.current) loadIfNeeded();
+      skipLoad.current = false;
+      return;
+    }
     // 选机稳定后预取一次，快速切机取消定时器，提前打开抽屉则立即读取。
-    if (!rich || cache || error || pending) return;
+    if (!rich || cache || error || pending || skipPrefetch.current || anchor?.locating(device)) return;
     const timer = window.setTimeout(loadIfNeeded, 350);
     return () => window.clearTimeout(timer);
   }, [open, operation, rich, installed]);
@@ -353,7 +377,7 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
         renderIcon={(app) => <AppIcon app={app} />}
         listing={props.recents} start={props.actions['app.start']} stop={props.actions['app.stop']}
         apps={cache?.list.applications} launched={launched} />}
-    {open && <LauncherPanel {...props} list={cache?.list ?? null} names={names} pending={pending}
+    {open && <LauncherPanel {...props} nameRequest={nameRequest} list={cache?.list ?? null} names={names} pending={pending}
     settings={settings} configure={(next) => {
       setSettings(next);
       try { window.localStorage.setItem(settingsKey, JSON.stringify(next)); } catch { /* 仅本次生效 */ }
@@ -374,6 +398,7 @@ export function AppLauncher({ open, ...props }: LauncherProps & { open: boolean 
 }
 
 interface PanelProps extends LauncherProps {
+  nameRequest: AbortSignal | undefined;
   names: PackageNames;
   beforeLaunch: () => ((name: string) => void) | undefined;
   settings: LaunchSampling;
@@ -393,7 +418,7 @@ interface PanelProps extends LauncherProps {
   removeApp: (identifier: string) => void;
 }
 
-function LauncherPanel({ services, target, listing, catalogPending, refreshCatalog, actions, trigger, close,
+function LauncherPanel({ services, target, listing, catalogPending, refreshCatalog, actions, trigger, close, nameRequest,
   dragging, installing, drop, autoSample, toggleSample, launched, sampleOnLaunch,
   settings, configure, installTimeoutMinutes, configureInstallTimeout, beforeLaunch, list, names, pending, error, refresh, removeApp }: PanelProps) {
   const [configuring, setConfiguring] = useState(false);
@@ -412,6 +437,20 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
   const settingsOpen = configuring && hasSettings;
   const settingsButton = useRef<HTMLButtonElement>(null);
   const scrollBeforeSettings = useRef<number | null>(null);
+  const anchor = useContext(LauncherNameContext);
+  const firstMatch = list?.identifiers.find(id => names.has(id));
+  const bindName = useCallback((node: HTMLSpanElement | null) => {
+    if (!node) return;
+    const release = anchor?.navigation.bindControl?.(node, applicationName);
+    return () => { void release?.(); };
+  }, [anchor]);
+  useLayoutEffect(() => {
+    if (!nameRequest || nameRequest.aborted) return;
+    scrollBeforeSettings.current = null;
+    setConfiguring(false);
+    setQuery('');
+    selectProject('');
+  }, [nameRequest]);
   useLayoutEffect(() => {
     if (settingsOpen || scrollBeforeSettings.current === null) return;
     if (grid.current) grid.current.scrollTop = scrollBeforeSettings.current;
@@ -677,7 +716,8 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
               onFocus={(event) => showTools(event.currentTarget, app.identifier)}
               className={`group flex w-full flex-col items-center gap-1.5 rounded-[18px] px-1 py-2.5 text-[13px] hover:bg-studio-selected/60 focus-visible:outline-primary ${selected ? 'bg-studio-selected' : ''}`}>
               <span className="grid size-[52px] place-items-center transition-transform group-hover:scale-105"><AppIcon app={app} /></span>
-              <span className={alias ? 'w-full break-all leading-4' : 'w-full truncate'}>{caption}</span>
+              <span className={alias ? 'w-full break-all leading-4' : 'w-full truncate'}
+                ref={!activeProject && !term && app.identifier === firstMatch ? bindName : undefined}>{caption}</span>
             </button>
           </div>
           {selected && <div data-feedback="panel" role="toolbar" aria-label={`${app.label} 操作`} style={{ top: toolbar.top, left: toolbar.left }}

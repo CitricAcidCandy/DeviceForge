@@ -25,6 +25,88 @@ function createFixture(t: test.TestContext) {
   return { manager, window, root, register, async load() { await manager.load('consumer'); return current; } };
 }
 
+test('功能声明仅引用公开锚点，解析多目标、异步挂载、失效和重载；不调用业务动作', async t => {
+  const { manager, register, load, root } = createFixture(t);
+  const consumer = await load();
+  const nav = consumer.navigation!;
+  const list = async () => (await consumer.plugins!.list()).find(p => p.pluginId === 'enhancer')?.locations ?? [];
+  const target = { pluginId: 'viewer', controlId: 'column.name' };
+  let hasData = false, clicks = 0, scrolls = 0, updates = 0;
+  let viewer!: HostContext, enhancer!: HostContext;
+  consumer.plugins!.subscribe(() => updates++);
+  register({ id: 'enhancer', version: '1', apiVersion: 2, panels: [], async activate(ctx) {
+    enhancer = ctx;
+    const api = ctx.navigation!;
+    assert.equal(api.alias, undefined);
+    const feature = { id: 'labels', title: '名称解析', description: '展示名称', keywords: ['名字'],
+      targets: [target, { ...target, controlId: 'private' }] };
+    api.registerFeature!(feature);
+    assert.throws(() => api.registerFeature!(feature));
+    assert.throws(() => api.registerFeature!({ ...feature, id: 'bad', targets: [target, target] }));
+    assert.throws(() => api.registerFeature!({ ...feature, id: 'css', targets: [{ ...target, controlId: '#id > div' }] }));
+  } });
+  register({ id: 'viewer', version: '1', apiVersion: 2, panels: [], async activate(ctx) {
+    viewer = ctx;
+    const api = ctx.navigation!;
+    api.registerControl!({ id: 'private', type: 'button', title: '内部入口' });
+    api.registerControl!({ id: target.controlId, publicAnchor: true, type: 'column', title: '名称列',
+      path: ['工作台', '表格'], availability: () => ({ available: hasData, reason: 'no_data' }),
+      present(signal) {
+        setTimeout(() => {
+          if (signal.aborted) return;
+          const node = root.ownerDocument.createElement('button');
+          node.getClientRects = () => [node.getBoundingClientRect()] as unknown as DOMRectList;
+          node.scrollIntoView = () => scrolls++;
+          node.onclick = () => clicks++;
+          root.append(node);
+          api.bindControl!(node, target.controlId);
+        }, 20);
+      },
+    });
+  } });
+  await manager.load('enhancer');
+  const before = await list();
+  assert.equal(before.length, 2);
+  assert.equal(before[0]?.reason, 'target_not_installed');
+  const request = { pluginId: 'enhancer', locationId: before[0]!.locationId, highlight: false };
+  await manager.load('viewer');
+  assert.equal((await nav.reveal(request)).code, 'no_data');
+  assert.equal((await nav.reveal({ ...request, locationId: before[1]!.locationId })).code, 'anchor_not_found');
+  assert.throws(() => enhancer.navigation!.bind(root, 'anything', 'viewer'));
+  hasData = true;
+  const count = updates;
+  viewer.navigation!.invalidateControls!();
+  const entry = (await list())[0]!;
+  assert.ok(updates > count);
+  assert.equal(entry.feature?.providerPluginId, 'enhancer');
+  assert.equal(entry.feature?.targetPluginId, 'viewer');
+  assert.ok(entry.keywords?.includes('名字'));
+  assert.deepEqual(entry.path, ['工作台', '表格', '名称列']);
+  assert.equal(entry.locationId, request.locationId);
+  const result = await nav.reveal(request);
+  assert.equal(result.ok, true);
+  assert.equal(result.locationId, request.locationId);
+  assert.equal(scrolls, 1);
+  assert.equal(clicks, 0);
+  const report = await manager.inspectApplication('consumer');
+  assert.equal(report?.feature_links[0]?.mounted, true);
+  assert.equal(report?.anchors.length, 1);
+  assert.equal(report?.anchors[0]?.locationId, entry.feature?.targetLocationId);
+  assert.doesNotMatch(JSON.stringify(report), /outerHTML|innerHTML|generation/);
+  await manager.unload('viewer');
+  assert.equal((await list())[0]?.reason, 'target_not_installed');
+  await manager.load('viewer');
+  assert.equal((await nav.reveal(request)).ok, true);
+  await manager.unload('viewer');
+  await manager.load('viewer');
+  const pending = nav.reveal(request);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await manager.unload('enhancer');
+  assert.equal((await pending).code, 'plugin_unloaded');
+  assert.deepEqual(await list(), []);
+  assert.equal((await nav.reveal(request)).ok, false);
+});
+
 test('原 v2 面板和组件无需适配：多入口、等待挂载、连续定位、卸载及同 ID 重载', async t => {
   const { manager, register, load, root } = createFixture(t);
   let commands = 0, scrolled = 0, cancelled = 0;

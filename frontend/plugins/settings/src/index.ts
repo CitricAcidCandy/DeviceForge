@@ -34,7 +34,7 @@ export function createSettingsPlugin(identity: SettingsPluginIdentity): WebPlugi
           operations: ['list', 'get', 'set', 'delete', 'import', 'remote.load', 'remote.save'].map((action) => `plugin.settings.${action}`),
         }],
       });
-      const control = context.navigation?.registerControl?.({ ...autoSync, pageId: `${identity.id}.page` });
+      const control = context.navigation?.registerControl?.({ ...autoSync, publicAnchor: true, pageId: `${identity.id}.page` });
       if (control) context.onDispose(control.dispose);
       context.extensions?.points?.define({
         id: sectionsId, version: '1', title: '设置扩展', modes: ['append'],

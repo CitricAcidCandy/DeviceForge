@@ -25,7 +25,7 @@ export default function createPerformancePlugin(identity: Pick<WebPlugin, 'id' |
           return view.mountPerformance(target, current, observe);
         },
       });
-      const handle = context.navigation?.registerControl?.({ ...samplingControl, pageId: identity.id + '.page' });
+      const handle = context.navigation?.registerControl?.({ ...samplingControl, publicAnchor: true, pageId: identity.id + '.page' });
       if (handle) context.onDispose(handle.dispose);
     },
   };

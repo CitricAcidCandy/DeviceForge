@@ -92,6 +92,45 @@ test('本地装配写集保持严格类型，不用断言绕过公共契约', ()
   }
 });
 
+test('inspect 返回公开的跨插件锚点、提供者与最近定位，不返回节点或私有控件', async () => {
+  const f = fixture();
+  try {
+    const node = f.dom.window.document.createElement('span');
+    node.textContent = 'PRIVATE_CONTENT';
+    node.getClientRects = () => Object.assign([node.getBoundingClientRect()], { item: () => null });
+    f.parent.append(node);
+    await f.load('viewer', { async activate(ctx) {
+      const nav = ctx.navigation!;
+      nav.registerControl!({ id: 'name', type: 'text', title: '名称', publicAnchor: true });
+      nav.registerControl!({ id: 'internal', type: 'text', title: 'PRIVATE_CONTROL' });
+      nav.bindControl!(node, 'name');
+    } });
+    let active!: HostContext;
+    const current = await f.load('example', { async activate(ctx) {
+      active = ctx;
+      ctx.navigation!.registerFeature!({ id: 'labels', title: '解析', targets: [{ pluginId: 'viewer', controlId: 'name' }] });
+    } });
+    f.local.select([f.target('example', String(current.generation))]);
+    const inspect = async () => object(object(object(await f.execute('inspect')).capabilities).application);
+    const before = await inspect();
+    const link = records(before.feature_links)[0]!;
+    assert.equal(link.resolved, true);
+    assert.equal(link.mounted, true);
+    assert.equal(records(before.anchors).length, 1);
+    assert.equal(link.targetLocationId, records(before.anchors)[0]?.locationId);
+    assert.doesNotMatch(JSON.stringify(before), /PRIVATE/);
+    const result = await active.navigation!.reveal({ pluginId: 'example', locationId: String(link.locationId), highlight: false });
+    assert.equal(result.ok, true);
+    const last = object((await inspect()).last_reveal);
+    assert.equal(object(last.feature).targetPluginId, 'viewer');
+    assert.equal(last.highlightState, 'disabled');
+    await f.manager.unload('viewer');
+    const after = await inspect();
+    assert.equal(records(after.feature_links)[0]?.reason, 'target_not_installed');
+    assert.deepEqual(after.anchors, []);
+  } finally { await f.close(); }
+});
+
 test('只有明确选择的当前目标可执行；目录及无会话不扫描DOM或采事件', async () => {
   const f = fixture();
   try {

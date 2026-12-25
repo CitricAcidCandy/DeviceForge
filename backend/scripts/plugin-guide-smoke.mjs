@@ -9,15 +9,18 @@ import { fileURLToPath } from 'node:url';
 // 只复制宿主二进制；临时工作目录没有仓库源码或指南文件。
 const backend = fileURLToPath(new URL('../', import.meta.url));
 // 只使用Cargo锁定且已获取的公开指南库，不回退开发机目录或自动联网。
-const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--offline', '--format-version', '1'], {
+const host = /^host: (.+)$/m.exec(execFileSync('rustc', ['-vV'], { encoding: 'utf8', windowsHide: true }))?.[1];
+assert.ok(host);
+const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--offline', '--filter-platform', host, '--format-version', '1'], {
   cwd: backend, encoding: 'utf8', windowsHide: true, timeout: 30000, maxBuffer: 32 * 1024 * 1024,
 }));
 const guides = metadata.packages.filter((entry) => entry.name === 'deviceforge-plugin-guide');
 assert.equal(guides.length, 1, '当前Cargo锁必须唯一确定公开指南库');
 const guide = guides[0];
-const revision = /^git\+https:\/\/github\.com\/CitricAcidCandy\/DeviceForge-SDK\.git\?rev=([0-9a-f]{40})#\1$/.exec(guide.source ?? '');
-assert.ok(revision, '指南必须来自公开SDK仓库的固定完整修订');
-const sdkRoot = resolve(dirname(guide.manifest_path), '../..');
+const sdkRoot = resolve(backend, 'vendor/deviceforge-plugin-guide');
+assert.equal(guide.source, null);
+assert.equal(resolve(guide.manifest_path), join(sdkRoot, 'Cargo.toml'));
+const snapshotHash = createHash('sha256').update(await readFile(join(sdkRoot, 'plugin-guide.json'))).digest('hex');
 const guideLibrary = await readFile(resolve(dirname(guide.manifest_path), 'src/lib.rs'), 'utf8');
 const version = /pub const GUIDE_VERSION: u32 = (\d+);/.exec(guideLibrary);
 assert.ok(version, '公开指南库必须声明知识版本');
@@ -32,7 +35,7 @@ const temporaryRoot = resolve(backend, '../artifacts');
 await mkdir(temporaryRoot, { recursive: true });
 const temporary = await mkdtemp(join(temporaryRoot, 'deviceforge-guide-'));
 const reportPath = resolve(backend, '../artifacts', `plugin-guide-${profile}-${randomUUID()}.json`);
-const report = { timestamp: new Date().toISOString(), profile, sdk_revision: revision[1], passed: false, checks: [] };
+const report = { timestamp: new Date().toISOString(), profile, guide_snapshot_sha256: snapshotHash, passed: false, checks: [] };
 const server = createServer();
 await new Promise((done, reject) => server.once('error', reject).listen(0, '127.0.0.1', done));
 const port = server.address().port;
@@ -63,7 +66,7 @@ const closed = new Promise((done) => child.once('close', (code, signal) => done(
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 let requestId = 0;
 async function rpc(method, params) {
-  const response = await fetch(`${base}/mcp`, {
+  const response = await fetch(`${base}/mcp?mode=full`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json', accept: 'application/json, text/event-stream',
@@ -122,6 +125,10 @@ try {
     'backend/sdk': ['serve_once_with_services', 'ServiceClient'],
     'backend/lifecycle': ['深度上限 8', '4 个活动后代'],
   };
+  serviceTerms['frontend/sdk'].push('registerFeature', 'publicAnchor', 'sources');
+  serviceTerms['frontend/validation'] = ['feature_links', 'anchors', 'last_reveal'];
+  const snapshot = JSON.parse(await readFile(join(sdkRoot, 'plugin-guide.json'), 'utf8'));
+  assert.equal(snapshot.guide_version, guideVersion);
   report.documents = [];
   for (const target of ['frontend', 'backend', 'fullstack']) {
     for (const topic of topics) {
@@ -145,13 +152,9 @@ try {
         assert.ok(document.content.length > 100);
         assert.equal(document.topic, topic);
         assert.ok(target === 'fullstack' ? ['frontend', 'backend'].includes(document.target) : document.target === target);
-        const expectedSource = `docs/${document.target}/${topic}.md`;
+        const expected = snapshot.documents.find(d => d.target === document.target && d.topic === topic)?.content;
+        assert.ok(expected);
         assert.deepEqual(Object.keys(document).sort(), ['content', 'target', 'topic']);
-        const primary = await readFile(resolve(sdkRoot, expectedSource));
-        const expected = document.target === 'frontend' && topic === 'sdk'
-          ? Buffer.concat([primary, Buffer.from('\n\n'),
-            await readFile(resolve(sdkRoot, 'docs/frontend/composition.md'))])
-          : primary;
         assert.equal(digest(document.content), digest(expected), '重编宿主必须返回本次固定文档的完整字节');
         for (const term of serviceTerms[`${document.target}/${topic}`] ?? []) {
           assert.ok(document.content.includes(term), `${document.target}/${topic} 的真实 MCP 正文缺少 ${term}`);

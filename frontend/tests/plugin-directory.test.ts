@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { HostContext } from '../src/plugin-sdk/index.ts';
 import { createPluginDirectory } from '../src/plugins/plugin-directory.ts';
+import { createControlRegistry } from '../src/plugins/control-registry.ts';
 
 function fixture() {
   const lifetime = new AbortController();
@@ -60,6 +61,67 @@ function fixture() {
   return { lifetime, listeners, context, browser, backend, runtime, page, mounted };
 }
 
+test('零适配：已有贡献与后端操作自动关联，只接受当前所有者的公开来源，撤回和手动声明不重复', async () => {
+  const { context, lifetime, backend } = fixture();
+  const registry = createControlRegistry();
+  const signal = lifetime.signal;
+  const owner = { pluginId: 'demo', generation: 3 };
+  const ref = { id: 'demo.labels', version: '1' };
+  const contribution = { id: 'old.label', point: ref, provider: { pluginId: 'legacy', generation: 2 },
+    mode: 'append', state: 'active', data: { token: 'PRIVATE' } };
+  const definition = { ...ref, provider: owner, title: '名称' };
+  const points = { catalog: () => ({ definitions: [definition], contributions: [contribution] }) };
+  const host = { ...context, extensions: { ...context.extensions, points } } as unknown as HostContext;
+  const server = { id: 'backend', state: 'loaded', operations: ['plugin.backend.lookup'] };
+  backend.set('/api/v2/plugins', [server]);
+  const { plugins } = createPluginDirectory(host, undefined, undefined, registry);
+  const anchor = registry.register('demo', 3, signal, f => f, {
+    id: 'name', title: '名称', type: 'text', publicAnchor: true,
+    sources: [{ kind: 'point', ...ref, title: '贡献名称' },
+      { kind: 'operation', id: 'plugin.backend.lookup', title: '后端解析' }],
+  });
+  const links = async () => (await plugins.list()).flatMap(p => p.locations.filter(l => l.feature));
+  const initial = await links();
+  assert.deepEqual(initial.map(l => l.feature!.source).sort(), ['operation', 'point']);
+  assert.equal(initial.find(l => l.pluginId === 'backend')?.feature?.targetLocationId, anchor.locationId);
+  assert.doesNotMatch(JSON.stringify(initial), /PRIVATE/);
+  const stop = registry.registerFeature('legacy', 2, signal, f => f, { id: 'manual', title: '精确名称',
+    targets: [{ pluginId: 'demo', controlId: 'name' }] });
+  assert.deepEqual((await links()).filter(l => l.pluginId === 'legacy').map(l => l.title), ['精确名称']);
+  await stop();
+  server.state = 'unloaded';
+  ref.version = '2';
+  assert.deepEqual(await links(), []);
+  ref.version = '1';
+  definition.provider = { ...owner, pluginId: 'someone_else' };
+  assert.deepEqual(await links(), []);
+  definition.provider = owner;
+  assert.equal((await links()).length, 1);
+  await anchor.dispose();
+  assert.deepEqual(await links(), []);
+});
+
+test('功能目录按安装清单归属；禁用或尚未加载的目标不被自动激活', async () => {
+  const { context, lifetime, browser } = fixture();
+  const registry = createControlRegistry();
+  browser.installations.entries[0]!.components.push({ id: 'backend', kind: 'server', version: '1' });
+  registry.registerFeature('demo', 3, lifetime.signal, release => release, {
+    id: 'labels', title: '显示名称', targets: [
+      { pluginId: 'official', controlId: 'label' }, { pluginId: 'offline', controlId: 'label' },
+    ],
+  });
+  const { plugins } = createPluginDirectory(context, undefined, undefined, registry);
+  const items = await plugins.list();
+  const links = items.find(p => p.pluginId === 'demo')!.locations.filter(l => l.feature);
+  assert.deepEqual(links.map(l => l.reason), ['target_disabled', 'target_not_loaded']);
+  assert.ok(links.every(l => !l.available && !l.feature?.targetLocationId));
+  for (const id of ['suite', 'demo', 'backend']) {
+    const item = items.find(p => p.pluginId === id)!;
+    assert.equal(item.packageId, 'suite');
+    assert.deepEqual(item.components, [{ kind: 'browser', pluginId: 'demo' }, { kind: 'server', pluginId: 'backend' }]);
+  }
+});
+
 test('合并独立包、随附、发布组件、运行态及后端，仅公开展示数据', async () => {
   const { context, backend } = fixture();
   const { plugins } = createPluginDirectory(context);
@@ -69,6 +131,8 @@ test('合并独立包、随附、发布组件、运行态及后端，仅公开�
   assert.equal(byId.get('official')?.enabled, false);
   assert.equal(byId.get('suite')?.status, 'enabled');
   assert.equal(byId.get('demo')?.name, '套件');
+  assert.equal(byId.get('demo')?.packageId, 'suite');
+  assert.deepEqual(byId.get('suite')?.components, [{ kind: 'browser', pluginId: 'demo' }]);
   assert.equal(byId.get('demo')?.version, '2');
   assert.equal(byId.get('demo')?.status, 'loaded');
   assert.equal(byId.get('backend')?.name, '服务');

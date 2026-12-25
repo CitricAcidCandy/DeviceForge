@@ -18,6 +18,7 @@ import { SHARED_SCREEN_SOURCES, type ScreenSource, type SharedScreenSource, type
 import { SourceView, ScreenComposition } from './composition.tsx';
 import { defineCanvasSurfaces } from './canvas-surfaces.ts';
 import { DOCK_ACTIONS } from './dock-actions.ts';
+import { LauncherNameContext, registerLauncherName } from './application-name.ts';
 
 function Player({ services }: { services: ReturnType<typeof createScreenServices> }) {
   const [panelOpen, setPanelOpen] = useState(false);
@@ -42,6 +43,7 @@ function WithoutScreen({ context, identity, instanceId }: {
 export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'apiVersion' | 'version'>): WebPlugin {
   if (identity.id !== 'deviceforge_device_views') throw new Error('设备画面插件身份无效');
   const mounts = new Set<Dispose>();
+  let launcherName: ReturnType<typeof registerLauncherName>;
   const occupiedByInstance = new Map<string, symbol>();
   const occupiedByTarget = new Map<string, symbol>();
   function mount(shared = false): WorkspaceMount {
@@ -146,7 +148,7 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
           }}
           data-device-view="screen" data-device-instance={initial.instanceId}
           data-device-generation={initial.generation} aria-label={title}
-          className="h-full min-h-0 min-w-0">{body}</section>);
+          className="h-full min-h-0 min-w-0"><LauncherNameContext value={shared ? undefined : launcherName}>{body}</LauncherNameContext></section>);
       };
       let closing: Promise<void> | undefined;
       const dispose: Dispose = () => closing ??= Promise.resolve().then(async () => {
@@ -184,6 +186,7 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
     ...identity, panels: [],
     async activate(context) {
       if (!context.ui) throw new Error('投屏需要公开工作区能力');
+      launcherName = registerLauncherName(context);
       try { defineCanvasSurfaces(context); }
       catch {
         // 部分宿主只开放消费权限。保留原投屏、输入与本地工具栏。

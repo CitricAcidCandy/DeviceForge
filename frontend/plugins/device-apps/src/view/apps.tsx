@@ -1,5 +1,6 @@
 import { WorkbenchSearch } from '@deviceforge/business-kit/react';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { applicationName, nameRow } from '../application-name.ts';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, MoreHorizontal, PackagePlus, RefreshCw } from 'lucide-react';
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, EmptyState, Field, JsonResult } from './ui.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './dropdown-menu.tsx';
@@ -67,7 +68,9 @@ export function AppsPage({
   compact = false,
   active = true,
   analysisTrigger,
+  nameRequest,
 }: {
+  nameRequest?: AbortSignal | undefined;
   services: DeviceAppsServices;
   /** 收进设备工作台右栏：不重复设备身份，也不把读取按钮做成主按钮。 */
   compact?: boolean;
@@ -115,6 +118,22 @@ export function AppsPage({
     (identifier === currentReport?.identifier && summary?.label.toLowerCase().includes(query)),
   ) ?? [];
   const rows = filtered.slice(0, visible);
+  const nameIndex = useMemo(() => nameRow(services), [services, key, currentList, currentReport]);
+  const anchor = currentList?.identifiers[nameIndex];
+  const navigation = services.context.navigation;
+  const bindName = useCallback((node: HTMLElement | null) => {
+    if (!node) return;
+    const release = navigation?.bindControl?.(node, applicationName);
+    return () => { void release?.(); };
+  }, [navigation]);
+  useEffect(() => { navigation?.invalidateControls?.(); }, [navigation, anchor, key]);
+  useEffect(() => {
+    if (!nameRequest || nameRequest.aborted || !anchor || !active) return;
+    const filteredIndex = filtered.indexOf(anchor);
+    if (filteredIndex < 0) setFilter('');
+    const index = filteredIndex < 0 ? nameIndex : filteredIndex;
+    if (index >= visible) setVisible(index + 1);
+  }, [nameRequest]);
   const rest = filtered.length - rows.length;
   const openRow = active && rowMenu?.key === key && rows.includes(rowMenu.identifier) ? rowMenu.identifier : null;
   useEffect(() => { if (rowMenu && !openRow) setRowMenu(null); }, [rowMenu, openRow]);
@@ -313,7 +332,8 @@ export function AppsPage({
                   className="flex min-w-0 flex-wrap items-center gap-x-1 py-1.5 pl-1 transition-colors duration-150 hover:bg-studio-action-soft data-[selected=true]:bg-studio-selected @min-[480px]/apps:gap-x-3">
                   {icon && <img className="mr-1 size-8 shrink-0 rounded-lg object-contain" alt="" src={icon} />}
                   <div className="min-w-0 flex-1 [overflow-wrap:anywhere] @min-[480px]/apps:flex @min-[480px]/apps:items-baseline @min-[480px]/apps:gap-3">
-                    {label && label !== identifier && <strong className="text-sm font-semibold text-studio-black">{label}</strong>}
+                    {label && label !== identifier && <strong className="text-sm font-semibold text-studio-black"
+                      ref={active && identifier === anchor ? bindName : undefined}>{label}</strong>}
                     <div className="font-mono text-xs leading-5 text-studio-legend" title={identifier}>
                       {identifier.slice(0, split)}<span className="text-[13px] font-semibold text-studio-black">{identifier.slice(split)}</span>
                     </div>

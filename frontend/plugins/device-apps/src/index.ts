@@ -2,6 +2,7 @@ import type { WebPlugin } from '@deviceforge/plugin-sdk';
 import { deviceReferenceSchema } from '@deviceforge/devices/model';
 import { appEntryActions } from './contracts.ts';
 import { createDeviceAppsInstances } from './instances.ts';
+import { registerApplicationName } from './application-name.ts';
 export { DEVICE_APPS_PLUGIN_ID, DEVICE_APPS_VIEW_ID, DEVICE_APPS_VIEW } from './contracts.ts';
 
 export default function createDeviceAppsPlugin(identity: Pick<WebPlugin, 'id' | 'version' | 'apiVersion'>): WebPlugin {
@@ -11,6 +12,7 @@ export default function createDeviceAppsPlugin(identity: Pick<WebPlugin, 'id' | 
       const ui = context.ui;
       if (!ui) throw new Error('设备应用视图需要公开工作区能力');
       const instances = createDeviceAppsInstances(context, identity.id);
+      registerApplicationName(context);
       const surfaces = context.extensions?.surfaces;
       const actions = surfaces?.define?.({
         ...appEntryActions(identity.id), title: '应用条目操作',

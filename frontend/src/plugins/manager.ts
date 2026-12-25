@@ -527,6 +527,7 @@ export function createPluginManager(options: ManagerOptions) {
       [...running.values()].map(({ id, generation, state }) => ({ id, generation, state })),
     diagnosticSnapshot,
     applicationDiagnostics: application.diagnostics,
+    inspectApplication: application.inspect,
     // 每个插件仅保留最近一条清理诊断；成功新代不会抹掉旧故障，也不受其封锁。
     cleanupSnapshot: (): readonly CleanupDiagnostic[] => [...cleanupFailures.values()],
     workspaceCleanupSnapshot: workspaceMounts.cleanupSnapshot,

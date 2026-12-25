@@ -1,6 +1,6 @@
 import type { Dispose, NavigationAccess, PresentationRequest, RevealRequest, RevealResult } from '../plugin-sdk/index.ts';
 import type { createPluginDirectory, DirectoryTarget } from './plugin-directory.ts';
-import { createControlRegistry, controlId } from './control-registry.ts';
+import { createControlRegistry, controlId, unavailable } from './control-registry.ts';
 import { createRevealFeedback } from './reveal-feedback.ts';
 
 type Directory = ReturnType<typeof createPluginDirectory>;
@@ -88,35 +88,48 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
     active = request;
     const deadline = AbortSignal.timeout(8000);
     let signal = AbortSignal.any([caller, request.signal, deadline, ...(input.signal ? [input.signal] : [])]);
-    const { pluginId, locationId } = input;
+    const { pluginId: providerId, locationId } = input;
     let targetOwner: Owner | undefined;
+    let providerSignal: AbortSignal | undefined;
     const diagnostic: { mounted: boolean; highlightState: NonNullable<RevealResult['highlightState']>;
+      feature?: DirectoryTarget['location']['feature'];
       targetType?: string; path?: readonly string[]; locationId?: string } = { mounted: false, highlightState: 'disabled' };
     const fail = (code: string) => ({ ...diagnostic, ok: false, code });
     try {
-      const initial = owner(pluginId);
-      const targets = await within(signal, directory.resolve(pluginId, locationId));
+      const initial = owner(providerId);
+      const targets = await within(signal, directory.resolve(providerId, locationId));
       signal.throwIfAborted();
       if (initial?.signal.aborted) return fail('plugin_unloaded');
       if (!targets.length) {
-        const plugin = (await within(signal, directory.plugins.list())).find(item => item.pluginId === pluginId);
+        const plugin = (await within(signal, directory.plugins.list())).find(item => item.pluginId === providerId);
         return fail(!plugin ? 'plugin_not_found' : plugin.enabled === false ? 'plugin_disabled' : 'location_not_found');
       }
       if (targets.every(target => target.location.reason === 'plugin_disabled')) return fail('plugin_disabled');
       if (targets.length > 1) return { ...fail('multiple_locations'), candidates: targets.map(item => item.locationId) };
-      const target = targets[0]!;
+      const requested = targets[0]!;
+      diagnostic.locationId = requested.locationId;
+      if (requested.location.feature) diagnostic.feature = Object.freeze({ ...requested.location.feature });
+      const target = requested.link?.target ?? requested;
+      const pluginId = target.pluginId;
       diagnostic.targetType = target.location.controlType ?? target.surface;
       diagnostic.path = Object.freeze([...target.location.path]);
-      diagnostic.locationId = target.locationId;
-      const reason = target.location.reason;
-      if (!target.location.available && reason && !['not_mounted', 'waiting'].includes(reason))
+      const reason = requested.location.reason;
+      if (!requested.location.available && reason && !['not_mounted', 'waiting'].includes(reason))
         return fail(reason);
+      // A server component has no browser scope. Its operation was resolved from the live server inventory.
+      if (requested.link && requested.link.feature.source !== 'operation') {
+        const provider = owner(providerId);
+        if (!provider || provider.generation !== requested.generation || requested.link.feature.signal.aborted)
+          return fail('plugin_unloaded');
+        providerSignal = AbortSignal.any([provider.signal, requested.link.feature.signal]);
+      }
       targetOwner = owner(pluginId);
       if (!targetOwner || targetOwner.signal.aborted ||
           (target.generation !== undefined && targetOwner.generation !== target.generation)) return fail('plugin_unloaded');
       const chain: DirectoryTarget[] = [];
       for (let stage: DirectoryTarget | undefined = target; stage; stage = stage.parent) chain.unshift(stage);
-      const lifetime = AbortSignal.any([caller, targetOwner.signal, ...chain.flatMap(t => t.control ? [t.control.signal] : [])]);
+      const lifetime = AbortSignal.any([caller, targetOwner.signal, ...(providerSignal ? [providerSignal] : []),
+        ...chain.flatMap(t => t.control ? [t.control.signal] : [])]);
       signal = AbortSignal.any([signal, lifetime]);
       for (const stage of chain) {
         // A shared/lazy parent view may not have an instance until the child's page is active.
@@ -135,7 +148,8 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
           const tasks: Promise<void>[] = [];
           for (const entry of [...presenters].sort((a, b) => Number(b.id === pluginId) - Number(a.id === pluginId))) {
             if (entry.signal.aborted || visited.has(entry.present)) continue;
-            if (entry.id !== pluginId && !stage.surface.startsWith(entry.id + '.') && !isPlatformContainer(entry.id)) continue;
+            if (entry.id !== pluginId && entry.id !== stage.pageOwner &&
+                !stage.surface.startsWith(entry.id + '.') && !isPlatformContainer(entry.id)) continue;
             visited.add(entry.present);
             tasks.push(Promise.resolve().then(() => {
               signal.throwIfAborted();
@@ -149,6 +163,8 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
             await within(signal, Promise.resolve(stage.control.present(signal)));
             signal.throwIfAborted();
           }
+          const blocked = stage.control && unavailable(stage.control);
+          if (blocked && !['waiting', 'not_mounted'].includes(blocked)) return fail(blocked);
           const node = locate(stage, presentation, true);
           if (node && stage !== target) break;
           if (node) {
@@ -156,7 +172,7 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
             signal.throwIfAborted();
             if (visible(node)) {
               diagnostic.mounted = true;
-              const result = { ...diagnostic, ok: true, code: 'revealed', locationId: target.locationId };
+              const result = { ...diagnostic, ok: true, code: 'revealed', locationId: requested.locationId };
               if (input.highlight !== false) {
                 result.highlightState = 'pending';
                 feedback.show(node, input.animation ?? 'pulse', lifetime, () => locate(stage, presentation), state => { result.highlightState = state; });
@@ -169,7 +185,7 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
       }
       return fail('not_mounted');
     } catch {
-      if (targetOwner?.signal.aborted) return fail('plugin_unloaded');
+      if (targetOwner?.signal.aborted || providerSignal?.aborted) return fail('plugin_unloaded');
       if (deadline.aborted) return fail(targetOwner ? 'not_mounted' : 'timeout');
       return fail(signal.aborted ? 'cancelled' : 'unavailable');
     } finally {
@@ -195,6 +211,10 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
     let sequence = 0;
     return {
       version: 1,
+      registerFeature(input) {
+        return controls.registerFeature(id, owner(id)?.generation ?? 0, signal, track, input);
+      },
+      invalidateControls() { if (!signal.aborted) controls.notify(); },
       registerControl(input) {
         return controls.register(id, owner(id)?.generation ?? 0, signal, track, input);
       },
@@ -220,6 +240,10 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
       },
     };
   }
-  return { access, isAlias, controls, dispose() { active?.abort(); feedback.cancel(); controls.clear(); bindings.clear(); aliases.clear(); presenters.clear(); } };
+  function mounted(pluginId: string, locationId: string) {
+    return [...bindings].some(b => b.pluginId === pluginId && b.locationId === locationId &&
+      !b.signal.aborted && visible(b.target));
+  }
+  return { access, isAlias, controls, mounted, dispose() { active?.abort(); feedback.cancel(); controls.clear(); bindings.clear(); aliases.clear(); presenters.clear(); } };
 }
 

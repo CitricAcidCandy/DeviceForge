@@ -1,4 +1,4 @@
-import type { Ref } from 'react';
+import { useCallback, type Ref } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { DeviceProviderInfo, DeviceRef, DeviceSnapshot, HostContext, ProvidedDevice, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
 import { DeviceReadings } from './device-readings.tsx';
@@ -7,7 +7,8 @@ import { DeviceIdentity, DeviceSwitcher } from './device-switcher.tsx';
 import { profileDetails, useProfiles } from './profiles.ts';
 import { DeviceEntryActions } from './device-entry-actions.tsx';
 import { HeaderIcon, headerRows, stateCaption, stateDot } from './header-presentation.tsx';
-import { sameDevice } from './contracts.ts';
+import { DEVICE_WORKBENCH_INSTANCE_ID, sameDevice } from './contracts.ts';
+import { DEVICE_NAME, deviceNameAvailability } from './device-name.ts';
 import { Gauge, Terminal } from './icons.tsx';
 import type { WorkbenchControls } from './workbench-controls.ts';
 
@@ -40,6 +41,13 @@ export function DeviceInspector({ context, devices, reference, selected, provide
   const { cn } = hostUi();
   const info = useProfiles(context)(reference);
   const title = info?.alias || selected?.model || reference.localId;
+  const bindName = useCallback((node: HTMLHeadingElement | null) => {
+    if (!node || context.signal.aborted || instance.signal.aborted) return;
+    const release = context.navigation?.bindControl?.(node, DEVICE_NAME);
+    if (release) return () => { void release(); };
+  }, [context, instance]);
+  const nameVisible = visible && selected && instance.snapshot().instanceId === DEVICE_WORKBENCH_INSTANCE_ID &&
+    deviceNameAvailability(devices).available;
   const system = info?.system || provider?.definition.platform;
   const { model, hardware } = profileDetails(info, selected?.model);
   const capabilities = selected?.capabilities.filter((entry) => entry.available);
@@ -55,7 +63,7 @@ export function DeviceInspector({ context, devices, reference, selected, provide
         {!expanded && <DeviceTools />}
       </div>
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <h2 title={title} className={cn('min-w-0 truncate text-[22px] font-bold leading-tight tracking-[-0.035em] @min-[840px]/device:text-[34px] @min-[840px]/device:leading-[43px]',
+        <h2 ref={nameVisible ? bindName : undefined} title={title} className={cn('min-w-0 truncate text-[22px] font-bold leading-tight tracking-[-0.035em] @min-[840px]/device:text-[34px] @min-[840px]/device:leading-[43px]',
           !expanded && '@min-[1100px]/device:text-[48px] @min-[1100px]/device:leading-[58px]')}>{title}</h2>
         <button type="button" title={expanded ? '收起设备选择' : '切换设备'} aria-label={expanded ? '收起设备选择' : '切换设备'} aria-expanded={expanded}
           onClick={(event) => toggle(event.currentTarget)} className="group grid size-9 shrink-0 place-items-center rounded-full bg-studio-action-soft text-studio-black hover:bg-studio-selected focus-visible:outline-current aria-expanded:bg-studio-selected">

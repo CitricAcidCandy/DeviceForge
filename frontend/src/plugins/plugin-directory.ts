@@ -3,9 +3,11 @@ import type {
 } from '../plugin-sdk/index.ts';
 import { legacyModuleRoute } from './extensions/legacy-modules.ts';
 import { display, inventory, newPlugin } from './plugin-directory-inventory.ts';
-import type { Control, createControlRegistry } from './control-registry.ts';
+import { unavailable, type Control, type Feature, type createControlRegistry } from './control-registry.ts';
 
 export interface DirectoryTarget {
+  pageOwner?: string;
+  link?: { feature: Feature; target?: DirectoryTarget };
   control?: Control;
   parent?: DirectoryTarget;
   pluginId: string;
@@ -27,7 +29,7 @@ export function createPluginDirectory(context: HostContext, readRuntime?: () => 
   resolve(pluginId: string, locationId?: string): Promise<DirectoryTarget[]>;
 } {
   async function snapshot() {
-    const { plugins, generations, panels } = await inventory(context, readRuntime);
+    const { plugins, generations, panels, operationOwners } = await inventory(context, readRuntime);
     const targets = new Map<string, DirectoryTarget[]>();
     const ui = context.ui?.catalog();
     const extensions = context.extensions?.catalog();
@@ -165,21 +167,95 @@ export function createPluginDirectory(context: HostContext, readRuntime?: () => 
       const plugin = plugins.get(pluginId) ?? newPlugin(pluginId);
       const requirements = [...new Set([...(parent?.location.requirements ?? []), ...control.requirements ?? []])];
       const reason = plugin.enabled === false ? 'plugin_disabled'
-        : control.available === false ? display(control.reason) || 'unavailable'
         : requirements.includes('device:selected') && !selected ? 'missing_context'
         : pageId && !page || parentLocationId && !parent ? 'location_not_found'
-        : route && duplicates.has(route) ? 'unavailable' : parent?.location.reason ?? null;
+        : route && duplicates.has(route) ? 'unavailable' : parent?.location.reason ?? unavailable(control);
       const path = [...(control.path?.length ? control.path : parent?.location.path ?? [])];
       if (page && !path.includes(page.title)) path.unshift(page.title);
       path.push(title);
       const location: PluginLocation = { pluginId, locationId, title, path, surface: 'control', controlType: type,
+        ...(control.publicAnchor === true && { anchorId: control.id }),
         keywords: control.keywords ?? [], requirements, reason, available: !reason, ...(pageId && { pageId }) };
       list.push({ pluginId, locationId, generation, surface: 'control', entryId: control.id, location, control,
+        ...(page && { pageOwner: page.pluginId }),
         ...(route && { route }), ...(parent && { parent }) });
       targets.set(pluginId, list);
       plugins.set(pluginId, plugin);
     }
     for (const control of pending) include(control);
+    // Only explicit anchors from this snapshot can be destinations. Never chain features or resolve aliases.
+    const anchors = new Map<string, DirectoryTarget>();
+    for (const entries of targets.values()) for (const entry of entries) {
+      if (entry.location.anchorId) anchors.set(entry.pluginId + ':' + entry.location.anchorId, entry);
+    }
+    const features = [...controls?.features ?? []].filter(f => !f.signal.aborted &&
+      (!readRuntime || generations.get(f.pluginId) === f.generation));
+    // 旧增强插件不需要声明 UI。用精确的扩展面所有权和服务端操作目录反向找出提供者。
+    // 不读取贡献 payload，不执行操作，也不允许由展示端传入任意提供者 ID。
+    for (const anchor of anchors.values()) {
+      const control = anchor.control;
+      if (!control) continue;
+      for (const source of control.sources ?? []) {
+        const providers = new Map<string, number>();
+        if (source.kind === 'operation') {
+          const id = operationOwners.get(source.id);
+          if (id) providers.set(id, 0);
+        } else {
+          const definition = points?.definitions.find(d => d.id === source.id && d.version === source.version);
+          if (definition?.provider?.pluginId !== anchor.pluginId || definition.provider.generation !== anchor.generation) continue;
+          for (const c of points?.contributions ?? []) {
+            if (c.point.id !== source.id || c.point.version !== source.version || c.state !== 'active' ||
+                (c.mode === 'replace' && !c.selected)) continue;
+            if (readRuntime && generations.get(c.provider.pluginId) !== c.provider.generation) continue;
+            providers.set(c.provider.pluginId, c.provider.generation);
+            // A pure data contribution has no mount of its own. Keep real view entries alongside the feature.
+            const list = targets.get(c.provider.pluginId);
+            const registration = list?.findIndex(t => !t.view && t.surface === source.id && t.locationId === 'point:' + c.id);
+            if (list && registration !== undefined && registration >= 0) list.splice(registration, 1);
+          }
+        }
+        for (const [pluginId, generation] of providers) {
+          if (pluginId === anchor.pluginId || plugins.get(pluginId)?.enabled === false) continue;
+          if (features.some(f => f.pluginId === pluginId && !f.signal.aborted &&
+            f.targets.some(t => t.pluginId === anchor.pluginId && t.controlId === control.id))) continue;
+          features.push({ pluginId, generation, source: source.kind, signal: control.signal,
+            id: [source.kind, source.id, source.version].filter(Boolean).join(':'),
+            title: source.title, description: control.title, keywords: source.keywords ?? [],
+            targets: [{ pluginId: anchor.pluginId, controlId: control.id }] });
+        }
+      }
+    }
+    for (const feature of features) {
+      const { pluginId, generation, title, id } = feature;
+      if (feature.signal.aborted || (readRuntime && feature.source !== 'operation' && generations.get(pluginId) !== generation)) continue;
+      const provider = plugins.get(pluginId) ?? newPlugin(pluginId);
+      plugins.set(pluginId, provider);
+      const list = targets.get(pluginId) ?? [];
+      for (const { pluginId: targetPluginId, controlId } of feature.targets) {
+        const destination = plugins.get(targetPluginId);
+        const key = targetPluginId + ':' + controlId;
+        const target = anchors.get(key);
+        const source = target?.location;
+        const reason = provider.enabled === false ? 'plugin_disabled'
+          : !destination ? 'target_not_installed'
+          : destination.enabled === false ? 'target_disabled'
+          : !source ? generations.has(targetPluginId) ? 'anchor_not_found' : 'target_not_loaded'
+          : source.reason;
+        const locationId = 'feature:' + encodeURIComponent(id) + ':' + key;
+        const location: PluginLocation = {
+          pluginId, locationId, title, surface: 'feature',
+          feature: { id, title, source: feature.source ?? 'declared', description: feature.description ?? '', providerPluginId: pluginId, targetPluginId,
+            controlId, ...(source && { targetLocationId: source.locationId }) },
+          path: source ? [...source.path] : [destination?.name ?? targetPluginId, title],
+          keywords: [...new Set([provider.name, ...feature.keywords ?? [], source?.title ?? '', ...source?.keywords ?? []].filter(Boolean))],
+          requirements: [...source?.requirements ?? []], available: !reason, reason,
+          ...(source?.pageId && { pageId: source.pageId }), ...(source?.controlType && { controlType: source.controlType }),
+        };
+        list.push({ pluginId, generation, locationId, location, entryId: id, surface: 'feature',
+          link: { feature, ...(target && { target }) } });
+      }
+      targets.set(pluginId, list);
+    }
     return { plugins, targets };
   }
 
@@ -228,7 +304,7 @@ export function createPluginDirectory(context: HostContext, readRuntime?: () => 
         const { plugins, targets } = await snapshot();
         return [...plugins.values()].map(plugin => ({
           ...plugin, locations: (targets.get(plugin.pluginId) ?? [])
-            .sort((a, b) => Number(!!b.control) - Number(!!a.control)).map(target => target.location),
+            .sort((a, b) => Number(!!(b.control || b.link)) - Number(!!(a.control || a.link))).map(target => target.location),
         }));
       },
     },

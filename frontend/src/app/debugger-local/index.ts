@@ -35,7 +35,7 @@ export function createLocalDebugger(options: LocalDebuggerOptions): LocalDebugge
     const entry = attachments.get(current.plugin_id);
     return entry?.generation === current.generation && !entry.lifetime.signal.aborted ? entry : undefined;
   }
-  function inspect(current: ResolvedTarget) {
+  async function inspect(current: ResolvedTarget) {
     const runtime = options.manager().diagnosticSnapshot().find((item) => item.id === current.plugin_id);
     const entry = entryFor(current);
     const snapshot = entry?.registry.snapshot();
@@ -54,7 +54,8 @@ export function createLocalDebugger(options: LocalDebuggerOptions): LocalDebugge
       debug: snapshot ? { ...snapshot, events: snapshot.events.filter((event) => event.sequence > (entry?.eventFloor ?? 0)) } : null,
       lifecycle: entry?.lifecycle ?? [], registration_failures: entry?.registrationFailures ?? 0,
       capabilities: { inspect: true, ui_tree: true, ui_query: true, ui_assert: true, ui_diff: true,
-        application: options.manager().applicationDiagnostics?.(current.plugin_id) ?? null,
+        application: await options.manager().inspectApplication?.(current.plugin_id)
+          ?? options.manager().applicationDiagnostics?.(current.plugin_id) ?? null,
         ui_action: true, invoke: true, reload: true, report: true, navigate: !!options.navigate && !!options.readHostRoutes,
         data_catalog: true, data_read: sources.length > 0,
         data_write: sources.some(source => source.writable),
@@ -151,7 +152,8 @@ export function createLocalDebugger(options: LocalDebuggerOptions): LocalDebugge
         if (tool === 'inspect' || tool === 'report') {
           if (tool === 'inspect') keys(input, []);
           if (entry) ui.prune(current, entry);
-          const evidence = inspect(current);
+          const evidence = await inspect(current);
+          signal.throwIfAborted();
           result = tool === 'report' ? localReport(current, entry, evidence, input) : evidence;
         } else if (['data_catalog', 'data_read', 'data_write'].includes(tool)) {
           result = await executeData(tool, entry, input, signal);

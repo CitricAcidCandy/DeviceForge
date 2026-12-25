@@ -1,5 +1,13 @@
 # MCP 插件开发指南
 
+## 当前版本：跨插件功能定位
+
+宿主内置 `guide_version=11`、`guide_compatibility_version=11`，浏览器 SDK 0.4.2、apiVersion 2。在线缓存按版本隔离至 `plugin-guides/v11/current.json`。下方带日期的旧版本构建和在线更新记录仅为历史，不代表当前服务已升级。
+
+增强插件零适配，ApkTool 原包不改。控件所有者通过 `publicAnchor: true` 和 `sources` 提供定位依据。设备名称解析按 `deviceforge_devices.profiles@1` 精确匹配锚点所有者定义的扩展点和 active 浏览器贡献；应用名称解析按 `/api/v2/plugins` 中 loaded 服务器组件的 operations[] 精确匹配 `plugin.apktool_package_names.resolve`，不执行任务。同提供者同目标主动声明优先。
+
+从 `context.plugins.list()` 按 packageId / components 分组，用功能位置原样返回的 pluginId（可为后端）和 locationId 调用 reveal。通过 `deviceforge.debug_inspect` 核对 `capabilities.application.feature_links`、`anchors` 和 `last_reveal.feature` 的来源及目标。详见 frontend/sdk、examples 和 validation。
+
 ## Studio 公共控件与风格化
 
 通过 `deviceforge.get_plugin_development_guide` 查询 `{"target":"frontend","topic":"examples"}`。同样适用于 `fullstack` 和 `sdk`。宿主将 [Studio 选型与 TSX 示例](../../crates/server/src/plugin_guide/studio-ui.md) 追加到 `runtime_notes`；`overview` 和 `validation` 只带发现提示，纯后端不带 UI 内容。保留其他运行提示，不改 SDK 指南快照、版本或摘要。此部分随服务端构建生效，不会由在线指南更新替换。
@@ -54,13 +62,13 @@ AI 开发 DeviceForge 插件前，调用只读工具 `deviceforge.get_plugin_dev
 
 `target` 必填，为 `frontend`、`backend` 或 `fullstack`。`topic` 可省略，默认 `overview`；支持 `overview`、`manifest`、`sdk`、`lifecycle`、`examples`、`packaging`、`dependencies`、`validation`。未知字段、未知枚举、空值和类型错误均拒绝。
 
-响应包含指南版本、当前宿主版本、前端 SDK 版本、后端任务与交互协议版本、完整发布格式及宿主 API 版本、请求主题和 `documents`。每份文档只包含 `target/topic/content`；第四版删除此前返回仓库文档路径的 `source` 字段，调用方按目标和主题识别文档并直接使用正文。`fullstack` 返回同一主题的两端文档。当前 `guide_version=6`，保留八主题和请求参数，声明 `release_format_versions:[1,2]` 与 `release_host_api_versions:[2]`。
+响应包含指南版本、当前宿主版本、前端 SDK 版本、后端任务与交互协议版本、完整发布格式及宿主 API 版本、请求主题和 `documents`。每份文档只包含 `target/topic/content`；第四版删除此前返回仓库文档路径的 `source` 字段，调用方按目标和主题识别文档并直接使用正文。`fullstack` 返回同一主题的两端文档。当前 `guide_version=11`，保留八主题和请求参数，声明 `release_format_versions:[1,2]` 与 `release_host_api_versions:[2]`。
 
 ## 本次基础设施知识覆盖
 
 2026-10-28 单清单开发：两端 manifest 直接提供 manifest_version:1 完整示例和 market 全部字段、默认值与枚举；packaging 提供 plugin pack/plan/publish 及本地目录、ZIP/TGZ 导入流程。查询响应声明 authoring_manifest_versions:[1] 和三条 authoring_cli_commands。独立 CLI 随包携带纯规则和发布依赖，不要求第三方执行宿主脚本；浏览器用工程内独立包消费相同规则，生成清单是分发产物而非第二份手写来源。文档由宿主编译嵌入，本次没有重启或部署，旧在线版本不自动更新。
 
-指南使用 `guide_version=6`，八主题和请求参数不变，文档项不再含来源字段；两端 `validation` 直接包含公开调试流程。知识接口版本不等于浏览器 SDK 或插件协议版本，前端 SDK 仍为 v2，普通任务支持协议 1–4 或显式选择 6，独立会话继续使用 5。
+两端 `validation` 直接包含公开调试流程。知识接口版本不等于浏览器 SDK 或插件协议版本。浏览器 apiVersion 仍为 2，普通任务支持协议 1–4 或显式选择 6，独立会话继续使用 5。
 
 - 前端 `sdk` 正文直接包含 `ServiceRef`、`TypedService`、`ServiceFeatureDiagnostic`、`ServerServiceAccess` 以及 `call/callTyped/whenAvailable/diagnostics` 签名，不能只提供指向仓库实现文档的链接。
 - 前端 `lifecycle` 正文包含加载激活 30 秒、挂载 10 秒、整次清理 5 秒、功能级等待/撤销/重建、旧代隔离和诊断边界；超时结束宿主等待，不表示能强制停止可信 JavaScript。
@@ -71,19 +79,19 @@ AI 开发 DeviceForge 插件前，调用只读工具 `deviceforge.get_plugin_dev
 
 ## 编译与维护
 
-公开知识的唯一维护源为独立 SDK 仓库中的 `docs/frontend/` 与 `docs/backend/`。SDK 内 `deviceforge-plugin-guide` 库用固定 `include_str!` 嵌入十七个文件，输出两端各八个常量；前端 `SDK` 常量由 `sdk.md`、两个换行及 `composition.md` 编译期拼接，共十六份返回正文。宿主 `plugin_guide/catalog.rs` 只映射这些公开常量，不再复制正文、寻找同级目录或通过 `DEVICEFORGE_SDK_ROOT` 配置本地来源。
+宿主实际编译来源是 `backend/vendor/deviceforge-plugin-guide`。其 `src/lib.rs` 通过 `include_str!` 嵌入两端各八篇正文。前端 sdk 依次拼接 sdk.md、composition.md、shared-configs.md，后端 sdk 拼接 sdk.md、shared-configs.md，片段间使用两个换行。另有 `guides/plugin-finder.md` 作为运行提示，不进入十六篇快照。
 
-宿主的四项公共 Rust 依赖统一使用公开 SDK Git 仓库与同一完整四十位修订，`Cargo.lock` 固定获取结果；其他人只需克隆宿主和按锁文件获取依赖，不需要在旁边再放 SDK 工作区。架构检查拒绝默认相邻路径、分支／标签浮动引用、混用修订和未登记的 Git 依赖。复制单个宿主程序或通过现有 CLI 运行包分发时，指南已在编译期随二进制交付，不读取运行机器源码、不联网取正文，也不增加运行时路径配置。
+`backend/Cargo.toml` 以路径依赖固定指南库，apk-server 直接消费其常量。公开 SDK 仓库是上游，不从相邻工作区、环境变量或浮动 Git 引用读取编译正文。普通查询不联网。
 
 `mcp.rs` 只路由调用和提供初始化引导，`mcp_tools.rs` 负责目录组合，独立指南模块负责参数、文档选择与响应。响应沿既有 MCP 日志元数据关联，不将指南当作异步任务。
 
-修改公开 SDK、协议或示例后应先在 SDK 仓库同步对应主题并提交公开修订，再更新宿主固定修订和锁文件，按实际需要编译交付。文档修改不会热更新已运行的旧二进制；`host_version` 是软件版本，不能独立证明两个开发构建的内容相同。指南中的 `guide_version` 来自公开指南库常量，表示知识接口版本。
+变更指南时同步 vendored 正文、版本常量、plugin-guide.json 与维护说明。快照摘要为紧凑序列化 documents 数组的 SHA-256。文档修改不会热更新已运行的旧二进制；`host_version` 是软件版本，不能独立证明两个开发构建的内容相同。指南中的 `guide_version` 来自公开指南库常量，表示知识接口版本。
 
 每次插件公开能力变更必须一并检查：
 
 - 两端知识正文，尤其是声明、打包、共享依赖和验证主题；不能只更新普通实现文档或市场卡片。
 - `plugin_guide/schema.rs`、`catalog.rs` 和 `query.rs` 的主题、固定来源、指南版本与支持格式；本维护说明随之更新。
-- Node 测试先从 `cargo metadata --locked --offline` 取得已获取的固定 Git 指南库，再核对来源和维护说明；不回退相邻工作区、不自动联网。Rust 直接单元或路由检查按影响范围选择，执行结果与尚未执行的门禁分别记录。
+- Node 测试先从 `cargo metadata --locked --offline` 核对实际依赖图、vendored 清单及库入口的真实路径，再核对来源和维护说明；不回退相邻工作区、不自动联网。Rust 直接单元或路由检查按影响范围选择，执行结果与尚未执行的门禁分别记录。
 - 发布宿主重新编译后的真实 MCP 返回内容；不擅自重启用户服务，不把源码更新写成运行中旧 MCP 已更新。
 
 ## 2026-11-10 公开SDK固定修订与第五版知识

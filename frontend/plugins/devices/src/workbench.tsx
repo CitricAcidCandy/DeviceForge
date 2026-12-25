@@ -1,7 +1,7 @@
 import { hostUi } from '@deviceforge/plugin-sdk';
 import type { Dispose, HostContext, WorkspaceViewContext } from '@deviceforge/plugin-sdk';
 import {
-  DEVICE_DIRECTORY_VIEW_ID, DEVICE_ENTRY_ACTIONS, DEVICE_SCREEN_ACTIONS, DEVICE_WORKBENCH_INSTANCE_ID,
+  DEVICE_APPS_VIEW, DEVICE_DIRECTORY_VIEW_ID, DEVICE_ENTRY_ACTIONS, DEVICE_SCREEN_ACTIONS, DEVICE_WORKBENCH_INSTANCE_ID,
   DEVICE_WORKBENCH_PANE_EVENT, DEVICE_WORKBENCH_VIEW_ID, DEVICES_PLUGIN_ID, DEVICES_WORKSPACE_ID, sameDevice, targetReference,
 } from './contracts.ts';
 import { createWorkbenchChildren } from './workbench-children.ts';
@@ -10,6 +10,7 @@ import { WorkbenchDialog } from './workbench-dialog.tsx';
 import { WorkbenchTools } from './workbench-tools.tsx';
 import { useDeviceSnapshot, useDirectoryObservation } from './workspace-hooks.ts';
 import { DeviceInspector } from './device-inspector.tsx';
+import { DEVICE_NAME } from './device-name.ts';
 import { useProfiles } from './profiles.ts';
 import { DeviceSwitcher } from './device-switcher.tsx';
 import { createWorkbenchControls } from './workbench-controls.ts';
@@ -48,6 +49,19 @@ export function DeviceWorkbench({ context, instance, children, controls }: {
   }, [expanded, close]);
   const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
   const [connectionOpen, setConnectionOpen] = useState(false);
+  const [applicationsOpen, setApplicationsOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (!applicationsOpen || !visible || !children.applicationsInstanceId) return;
+    const id = children.applicationsInstanceId;
+    const setVisible = (next: boolean) => {
+      if (context.signal.aborted || instance.signal.aborted) return;
+      const child = children.ui.snapshot().instances.find(item => item.instanceId === id);
+      if (child?.provider?.pluginId === DEVICE_APPS_VIEW.pluginId && child.visible !== next)
+        children.ui.setVisible(id, next);
+    };
+    setVisible(true);
+    return () => setVisible(false);
+  }, [applicationsOpen, visible, children, context, instance]);
   const pending = useRef<DeviceDirectoryModel | null>(null);
   useEffect(() => () => { void pending.current?.dispose(); pending.current = null; }, [context]);
   const refresh = async () => {
@@ -77,6 +91,7 @@ export function DeviceWorkbench({ context, instance, children, controls }: {
         origin.current = null;
         setCapabilitiesOpen(false);
         setConnectionOpen(false);
+        setApplicationsOpen(false);
       }
     };
     const release = instance.subscribeVisibility(synchronize);
@@ -97,8 +112,17 @@ export function DeviceWorkbench({ context, instance, children, controls }: {
       nav.bind(target, 'view:' + DEVICE_WORKBENCH_VIEW_ID),
       nav.registerPresenter((request, signal) => {
         if (signal.aborted || context.signal.aborted || instance.signal.aborted || !instance.snapshot().visible) return;
+        if (!initial && request.pluginId === DEVICE_APPS_VIEW.pluginId && request.surface === 'control') {
+          if (!connectionOpen && !capabilitiesOpen) {
+            setExpanded(false);
+            setApplicationsOpen(true);
+          }
+          return;
+        }
+        if (request.route === '/devices') setApplicationsOpen(false);
         const showDirectory = request.pluginId === DEVICES_PLUGIN_ID && request.locationId === directory;
-        if (!showDirectory && (initial || !request.locationId.startsWith('surface:' + DEVICE_ENTRY_ACTIONS.id + ':'))) return;
+        const showName = request.pluginId === DEVICES_PLUGIN_ID && request.surface === 'control' && request.entryId === DEVICE_NAME;
+        if (!showDirectory && (initial || (!showName && !request.locationId.startsWith('surface:' + DEVICE_ENTRY_ACTIONS.id + ':')))) return;
         if (connectionOpen || capabilitiesOpen) return;
         if (actionRef.current?.querySelector('[data-tools-open]'))
           context.extensions?.emitEvent(DEVICE_WORKBENCH_PANE_EVENT, { screenInstanceId: children.screenInstanceId, pane: 'close' });
@@ -176,6 +200,9 @@ export function DeviceWorkbench({ context, instance, children, controls }: {
         <WorkbenchChild instanceId={children.screenInstanceId} context={context} ui={children.ui} />
       </div>}
     </div>
+    {applicationsOpen && <WorkbenchDialog open onOpenChange={setApplicationsOpen} title="设备应用" description="当前设备的应用列表">
+      <WorkbenchChild instanceId={children.applicationsInstanceId} context={context} ui={children.ui} />
+    </WorkbenchDialog>}
     <WorkbenchDialog open={connectionOpen} onOpenChange={setConnectionOpen} title="连接与断开设备" description="输入设备地址。连接或断开成功后，设备列表会自动刷新。">
       <WorkbenchTools kind="connection" context={context} reference={reference} provider={provider} />
     </WorkbenchDialog>
