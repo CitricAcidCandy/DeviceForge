@@ -199,9 +199,10 @@ test('MCP 功能目录区分安装线索、开放根扫描与定位时校验', a
 
 test('MCP 发行知识直接提供公开SDK、工具、CLI和固定Rust依赖，不要求本机相邻仓库', async () => {
   const packaging = await readFile(join(await guideDirectory('frontend'), 'packaging.md'), 'utf8');
+  assert.ok(packaging.includes('https://github.com/CitricAcidCandy/DeviceForge/releases/download/v0.1.27/deviceforge-cli-0.1.27.tgz'));
   const downloads = 'https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/';
-  for (const asset of ['v0.1.0/deviceforge-plugin-sdk-0.1.0.tgz', 'v0.1.0/deviceforge-plugin-tools-0.1.1.tgz',
-    'contracts-v0.1.1/deviceforge-contracts-0.1.1.tgz', 'v0.1.0/deviceforge-cli-0.1.0.tgz']) {
+  for (const asset of ['ui-sdk-v0.4.4/deviceforge-plugin-sdk-0.4.4.tgz', 'ui-sdk-v0.4.4/deviceforge-plugin-tools-0.1.2.tgz',
+    'contracts-v0.1.1/deviceforge-contracts-0.1.1.tgz']) {
     assert.ok(packaging.includes(downloads + asset), `公开指南缺少实际发行直链 ${asset}`);
   }
   const backend = await readFile(join(await guideDirectory('backend'), 'sdk.md'), 'utf8');
@@ -297,7 +298,7 @@ test('MCP 现有 sdk 主题自包含开放组合与本地 SDK 发行边界', asy
   const content = `${primary}\n\n${supplement}`;
   for (const term of ['interface PointAccess', 'interface UiAccess', 'interface PluginTransport', 'interface DataAccess',
     'extensions.points', 'WorkspacePageDefinition', 'WorkspaceViewDefinition', 'expectedRevision', 'persistence',
-    'deviceforge-plugin-sdk-0.1.0.tgz', '尚未发布 npm registry', '当前目录和视图提供者', 'source_id',
+    'deviceforge-plugin-sdk-0.4.4.tgz', '尚未发布 npm registry', '当前目录和视图提供者', 'source_id',
     'onCleanup', 'CleanupContext', 'host.shell@1', 'readHostError', 'JobWaitFailure',
     'updatePage', 'WorkspacePageUpdate', 'selection', 'operations', 'taskPolicy']) {
     assert.ok(content.includes(term), `已嵌入 sdk 正文缺少 ${term}`);

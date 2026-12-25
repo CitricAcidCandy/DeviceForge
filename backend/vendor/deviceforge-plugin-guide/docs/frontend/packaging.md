@@ -10,24 +10,24 @@
 
 ## 独立 SDK 与新增契约的交付
 
-SDK 与工具已在 [v0.1.0 公开发行](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/tag/v0.1.0)提供可直接下载的附件，尚未发布 npm registry。正常工程使用固定 HTTPS URL 和锁文件，不依赖宿主源码或同级 SDK 检出：
+SDK 与工具由 [UI SDK 0.4.4](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/tag/ui-sdk-v0.4.4) 提供可直接下载的附件，尚未发布 npm registry。正常工程使用固定 HTTPS URL 和锁文件，不依赖宿主源码或同级 SDK 检出：
 
 ```powershell
-npm install --save-dev https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-plugin-sdk-0.1.0.tgz https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-plugin-tools-0.1.1.tgz
+npm install --save-dev https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.4.4/deviceforge-plugin-sdk-0.4.4.tgz https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.4.4/deviceforge-plugin-tools-0.1.2.tgz
 ```
 
 | 材料 | 字节 | SHA-256 |
 | --- | ---: | --- |
-| [浏览器 SDK 0.1.0](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-plugin-sdk-0.1.0.tgz) | 19,096 | `0be9e1ff26e647589a9facf6d61aafceba4ad8654f4da86f60054512d9208f53` |
-| [构建工具 0.1.1](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-plugin-tools-0.1.1.tgz) | 22,677 | `aa35fd46a39b3275a65499020bd93d4c4e02d138d8fab37864a7708c53218a01` |
+| [浏览器 SDK 0.4.4](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.4.4/deviceforge-plugin-sdk-0.4.4.tgz) | 26,590 | `465ba6bc82e8561a6583af9f935ad0f9a3d7119788593d041ca0bb1f428c2f8b` |
+| [构建工具 0.1.2](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.4.4/deviceforge-plugin-tools-0.1.2.tgz) | 28,838 | `cf35eb4173e7c9ddd4abe6368f359be89c403c4d422d0bc59bd48cd7d3cc2cee` |
 | [公开 HTTP 类型 0.1.1](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/contracts-v0.1.1/deviceforge-contracts-0.1.1.tgz) | 19,510 | `98939aa871cc833d7acf5f83dcbcb6d64eab67be79b9e16bf322186b293e100d` |
 | [Rust 运行库与示例源码 0.1.0](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-sdk-sources-0.1.0.zip) | 384,638 | `fdcfd9d29d4cb01860e838b1841097e64c163d36a09da49cf6f2ec4538d1afa8` |
-| [Windows x64 CLI 0.1.0](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-cli-0.1.0.tgz) | 24,224,285 | `5ce74e97abfe689462b1bba76b82088584a6400875c57f06089c1141f61d6b11` |
+| [Windows x64 CLI 0.1.27](https://github.com/CitricAcidCandy/DeviceForge/releases/download/v0.1.27/deviceforge-cli-0.1.27.tgz) | 见发行页 | 见发行页 SHA-256 |
 
-[manifest.json](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/manifest.json)列出平台和配套依赖，[SHA256SUMS.txt](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/SHA256SUMS.txt)列出校验值。Node.js 要求 22.18 以上；Rust 使用 edition 2024；此 CLI 仅适用于 Windows x64。第三方依赖由包清单和锁文件指定，需通过正常 npm／Cargo 渠道获取，TGZ 不含完整离线缓存。CLI 在自己的工程安装并核对帮助，不需要宿主源码：
+[manifest.json](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.4.4/manifest.json)列出平台和配套依赖，[SHA256SUMS.txt](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.4.4/SHA256SUMS.txt)列出校验值。Node.js 要求 22.18 以上；Rust 使用 edition 2024；此 CLI 仅适用于 Windows x64。第三方依赖由包清单和锁文件指定，需通过正常 npm／Cargo 渠道获取，TGZ 不含完整离线缓存。CLI 在自己的工程安装并核对帮助，不需要宿主源码：
 
 ```powershell
-npm install --save-dev https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-cli-0.1.0.tgz
+npm install --save-dev https://github.com/CitricAcidCandy/DeviceForge/releases/download/v0.1.27/deviceforge-cli-0.1.27.tgz
 npx --no-install deviceforge --help
 ```
 
@@ -43,7 +43,7 @@ SDK TGZ 是开发依赖，不是可安装的 DeviceForge 插件包，不上传�
 
 ## 独立浏览器构建工具
 
-上表的 `deviceforge-plugin-tools-0.1.1.tgz` 对应 `@deviceforge/plugin-tools@0.1.1`，未发布 registry。旧 `0.1.0` 归档不含下述契约生成入口。工具要求 Node.js 22.18 以上，使用 Vite、React 编译插件和 Tailwind；实际版本以包内依赖为准。
+上表的 `deviceforge-plugin-tools-0.1.2.tgz` 对应 `@deviceforge/plugin-tools@0.1.2`，未发布 registry。旧 `0.1.0` 归档不含下述契约生成入口。工具要求 Node.js 22.18 以上，使用 Vite、React 编译插件和 Tailwind；实际版本以包内依赖为准。
 
 按上面的固定 HTTPS URL 安装 SDK 与工具后，在自己的 TypeScript 脚本调用。完全离线时也可随工程交付已校验 TGZ 和所需依赖缓存；不要提交指向开发机 SDK 源码目录的 `file:` 或链接：
 
