@@ -203,7 +203,10 @@ pub struct UiAssertInput {
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("allOf" = [{"if":{"properties":{"action":{"properties":{"type":{"const":"navigate"}},"required":["type"]}},"required":["action"]},"then":{"not":{"required":["root_id"]}}}]))]
+#[schemars(extend("allOf" = [
+    {"if":{"properties":{"action":{"properties":{"type":{"enum":["navigate","rebuild_index"]}},"required":["type"]}},"required":["action"]},"then":{"not":{"required":["root_id"]}}},
+    {"if":{"properties":{"action":{"properties":{"type":{"const":"rebuild_index"}},"required":["type"]}},"required":["action"]},"then":{"not":{"required":["expect"]}}}
+]))]
 pub struct UiActionInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "UiText")]
@@ -282,6 +285,11 @@ pub enum UiAction {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(with = "UiText")]
         location_id: Option<UiText>,
+        #[schemars(extend("const" = true))]
+        confirmed: bool,
+    },
+    /// 只重建当前会话选中的浏览器插件目录，不接受目标覆盖或自动化调用。
+    RebuildIndex {
         #[schemars(extend("const" = true))]
         confirmed: bool,
     },
@@ -507,7 +515,7 @@ pub(super) fn validate(tool: DebugTool, parameters: &Value) -> Result<()> {
                 let checked = schemas.actions.get(kind).ok_or_else(|| {
                     invalid(
                         "parameters.action.type",
-                        "支持 highlight、click、scroll、fill、select、wait、navigate、pick",
+                        "支持 highlight、click、scroll、fill、select、wait、navigate、rebuild_index、pick",
                         example(tool),
                     )
                 })?;
@@ -528,7 +536,7 @@ pub(super) fn automation_action_schema(generator: &mut SchemaGenerator, bound: b
     let branches: Vec<_> = alternatives(&actions)
         .filter_map(|original| {
             let kind = original["properties"]["type"]["const"].as_str()?;
-            if kind == "pick" || (bound && matches!(kind, "wait" | "navigate")) {
+            if matches!(kind, "pick" | "rebuild_index") || (bound && matches!(kind, "wait" | "navigate")) {
                 return None;
             }
             let mut branch = original.clone();

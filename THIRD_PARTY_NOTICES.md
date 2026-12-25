@@ -74,6 +74,7 @@
 | --- | --- |
 | [@noble/hashes](https://github.com/paulmillr/noble-hashes) | Paul Miller |
 | [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react) | Evan You |
+| [Acorn](https://github.com/acornjs/acorn) | Acorn contributors |
 | [ajv](https://github.com/ajv-validator/ajv) | Evgeny Poberezkin |
 | [Apache ECharts](https://github.com/apache/echarts) | Apache Software Foundation |
 | [clsx](https://github.com/lukeed/clsx) | Luke Edwards |

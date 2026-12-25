@@ -178,6 +178,15 @@ mod tests {
                 let notes = result["runtime_notes"].to_string();
                 for term in [
                     "capabilities.application",
+                    "递归扫描开放的 Shadow DOM",
+                    "sessionStorage",
+                    "IndexedDB",
+                    "rebuildIndex",
+                    "revealLink",
+                    "按插件不可变修订隔离",
+                    "未带修订的旧包不跨刷新复用",
+                    "不执行插件代码",
+                    "定位时重新校验",
                     "WebPlugin.featureIndex",
                     "data-df-search",
                     "capabilities.application.function_index",

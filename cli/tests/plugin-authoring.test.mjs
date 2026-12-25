@@ -402,8 +402,10 @@ test('CLI 发行清单包含完整开发工具，隔离模块无需宿主源码�
     await cp(join(repository, name), join(releases, file));
   }
   assert.equal(pkg.dependencies.semver, '7.8.5');
+  assert.equal(pkg.dependencies.acorn, '8.15.0');
   await mkdir(join(distribution, 'node_modules'), { recursive: true });
   await cp(dirname(releaseRequire.resolve('semver/package.json')), join(distribution, 'node_modules/semver'), { recursive: true });
+  await cp(dirname(releaseRequire.resolve('acorn/package.json')), join(distribution, 'node_modules/acorn'), { recursive: true });
   const { packPlugin: isolatedPack } = await import(pathToFileURL(join(distribution, 'cli/src/plugin-authoring/pack.mjs')).href);
   await writeFile(join(root, 'index.js'), 'export default {panels:[]};');
   await writeFile(join(root, 'manifest.json'), JSON.stringify(declaration()));

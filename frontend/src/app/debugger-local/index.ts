@@ -2,8 +2,9 @@ import type { LocalDebugger, LocalDebuggerOptions, AttachedDebug, ResolvedTarget
 import { createAttachment, resetSession } from './attachment.ts';
 import { createLocalUi, clearCollectors } from './ui.ts';
 import { invoke, ownedCatalog, reload } from './invocation.ts';
-import { fail, json, keys, object, target, unavailable } from './validation.ts';
+import { fail, json, object, target, unavailable } from './validation.ts';
 import { localReport } from './report.ts';
+import { boundedApplication, indexEvidence, indexQuery } from './function-index.ts';
 import { dataCatalog, executeData } from './data.ts';
 import { copyDataJson } from '../../plugins/debugger/index.ts';
 export type { LocalDebugger, LocalDebuggerOptions, DebugTarget, HostDebugRoute, ResolvedTarget } from './types.ts';
@@ -35,8 +36,16 @@ export function createLocalDebugger(options: LocalDebuggerOptions): LocalDebugge
     const entry = attachments.get(current.plugin_id);
     return entry?.generation === current.generation && !entry.lifetime.signal.aborted ? entry : undefined;
   }
-  async function inspect(current: ResolvedTarget) {
-    const navigateLocation = typeof options.manager().revealApplication === 'function';
+  async function inspect(current: ResolvedTarget, query?: ReturnType<typeof indexQuery>) {
+    const manager = options.manager();
+    const navigateLocation = typeof manager.revealApplication === 'function';
+    const application = await manager.inspectApplication?.(current.plugin_id, !!query);
+    if (query) {
+      if (!application) return unavailable('当前插件代次未提供功能索引');
+      return { target: current, capabilities: { navigate_location: navigateLocation,
+        application: { function_index: indexEvidence(application, query),
+          ...(query.mode === 'overview' && { last_reveal: application.last_reveal ?? null }) } } };
+    }
     const navigate = navigateLocation || !!options.navigate && !!options.readHostRoutes;
     const runtime = options.manager().diagnosticSnapshot().find((item) => item.id === current.plugin_id);
     const entry = entryFor(current);
@@ -56,14 +65,14 @@ export function createLocalDebugger(options: LocalDebuggerOptions): LocalDebugge
       debug: snapshot ? { ...snapshot, events: snapshot.events.filter((event) => event.sequence > (entry?.eventFloor ?? 0)) } : null,
       lifecycle: entry?.lifecycle ?? [], registration_failures: entry?.registrationFailures ?? 0,
       capabilities: { inspect: true, ui_tree: true, ui_query: true, ui_assert: true, ui_diff: true,
-        application: await options.manager().inspectApplication?.(current.plugin_id)
-          ?? options.manager().applicationDiagnostics?.(current.plugin_id) ?? null,
+        application: application ? boundedApplication(application) : manager.applicationDiagnostics?.(current.plugin_id) ?? null,
         ui_action: true, invoke: true, reload: true, report: true, navigate, navigate_location: navigateLocation,
         data_catalog: true, data_read: sources.length > 0,
         data_write: sources.some(source => source.writable),
         pick: true, persistent_reports: false,
         supported_ui_actions: ['highlight', 'click', 'fill', 'select', 'scroll', 'wait', 'pick',
-          ...(navigate ? ['navigate'] : [])],
+          ...(navigate ? ['navigate'] : []),
+          ...(typeof manager.rebuildApplicationIndex === 'function' ? ['rebuild_index'] : [])],
         layout_measurement: true, public_overview: true,
         pixel_visibility: false, framework_state: false, arbitrary_evaluation: false },
       coverage: '仅当前明确选择的插件代次；没有主动打开页面、扫描其他插件或执行设备动作',
@@ -152,9 +161,9 @@ export function createLocalDebugger(options: LocalDebuggerOptions): LocalDebugge
       try {
         let result;
         if (tool === 'inspect' || tool === 'report') {
-          if (tool === 'inspect') keys(input, []);
-          if (entry) ui.prune(current, entry);
-          const evidence = await inspect(current);
+          const query = tool === 'inspect' ? indexQuery(input) : undefined;
+          if (entry && !query) ui.prune(current, entry);
+          const evidence = await inspect(current, query);
           signal.throwIfAborted();
           result = tool === 'report' ? localReport(current, entry, evidence, input) : evidence;
         } else if (['data_catalog', 'data_read', 'data_write'].includes(tool)) {

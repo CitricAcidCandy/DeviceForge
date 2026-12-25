@@ -36,8 +36,66 @@ test('labels, heading and region hierarchy stay inside the authorized root', () 
   assert.equal(item('#q').title, '主机');
   assert.equal(item('#name').title, '连接名称');
   assert.deepEqual(item('a').path, ['新建连接', '工具']);
-  assert.equal(item('h2').type, 'heading');
+  assert.equal(read('h2'), 'unsupported');
+  assert.equal(scan().some(x => x.type === 'heading'), false);
   assert.doesNotMatch(JSON.stringify(scan()), /外部|隐私|secret/);
+});
+
+test('skuTool mounted selectors and icon actions expose search aliases, not account or option data', () => {
+  const { root, scan } = fixture('<div id="mount"></div>');
+  const shadow = root.querySelector('#mount')!.attachShadow({ mode: 'open' });
+  shadow.innerHTML = `<div class="sku-root"><main class="active"><section class="stage"><header>
+    <div class="identity"><div class="who">私有账号</div><div class="picker"><div class="pidField">
+      <select aria-label="选择角色 PID"><option value="63">私有渠道 · PID 63</option></select>
+      <button><span class="sr">复制 PID 63</span></button>
+    </div></div><button class="icon" aria-label="刷新角色" title="重新查询角色并清除该账号的预览"><svg></svg></button></div>
+    <div class="database" title="DBPilot 连接"><select aria-label="DBPilot 连接" disabled>
+      <option value="private">私有连接</option></select>
+      <button class="icon" title="刷新 DBPilot 连接" aria-label="刷新 DBPilot 连接"><svg></svg></button></div>
+  </header></section></main></div>`;
+  assert.deepEqual(scan(), []);
+  const items = [...shadow.querySelectorAll<HTMLElement>(controlSelector)]
+    .map(node => describeControl(node, root)).filter(item => typeof item !== 'string');
+  assert.deepEqual(items.map(i => i.title), ['选择角色 PID', '刷新角色', 'DBPilot 连接', '刷新 DBPilot 连接']);
+  assert.deepEqual(items.map(i => i.keywords), [['选择角色PID'], ['重新查询角色并清除该账号的预览'],
+    ['DBPilot连接'], ['刷新DBPilot连接']]);
+  assert.equal(items[2]?.disabled, true);
+  assert.doesNotMatch(JSON.stringify(items), /私有|private|63/);
+});
+
+test('form labels, icon-only buttons, named toolbar and menu, keyboard actions', () => {
+  const { item, scan } = fixture(`
+    <section><h2>连接管理</h2><label><div>连接名称</div><input id="host" aria-label="名称" value="私有库"></label>
+      <div role="toolbar" aria-label="操作工具">
+        <button id="icon"><svg><title>刷新连接</title></svg></button>
+        <button id="image"><img alt="检查连接"></button>
+        <span id="name">打开菜单</span><div tabindex="0" aria-labelledby="name" aria-haspopup="menu"></div>
+        <div role="menu" aria-label="编辑菜单">
+          <button role="menuitem" data-df-title="新建连接" aria-label="添加连接" title="新建数据库连接"></button>
+        </div>
+      </div>
+    </section><p title="私有信息">私有信息</p><div tabindex="0">私有信息</div>`);
+  assert.deepEqual(item('#host').keywords, ['连接名称']);
+  assert.equal(item('#icon').title, '刷新连接');
+  assert.equal(item('#image').title, '检查连接');
+  assert.equal(item('[aria-haspopup]').type, 'button');
+  assert.equal(item('[aria-haspopup]').title, '打开菜单');
+  assert.deepEqual(item('[role="menuitem"]').path, ['连接管理', '操作工具', '编辑菜单']);
+  assert.deepEqual(item('[role="menuitem"]').keywords, ['添加连接', '新建数据库连接']);
+  assert.doesNotMatch(JSON.stringify(scan()), /私有/);
+});
+
+test('secondary names cannot expose record, credential, tooltip or selected data', () => {
+  const { scan } = fixture(`
+    <button aria-label="刷新" title="私有账号"></button>
+    <button aria-label="同步" title="查看 私有设备"></button>
+    <button data-df-title="保存" aria-label="Bearer private" title="保存 token=private"></button>
+    <button data-df-title="编辑" aria-label="编辑连接 私有库" title="打开 private"></button>
+    <select aria-label="库" title="打开私有库"><option>私有库</option></select>
+    <button><svg data-df-search="off"><title>私有</title></svg></button>
+    <div role="row"><button title="编辑 私有库" aria-label="编辑 私有库"></button></div>
+    <div data-df-search="off"><div tabindex="0" aria-label="私有"></div></div>`);
+  assert.doesNotMatch(JSON.stringify(scan()), /私有|private/i);
 });
 
 test('tab panels accept local tab labels but not nested plugin or overlay labels', () => {

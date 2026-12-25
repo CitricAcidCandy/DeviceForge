@@ -19,7 +19,8 @@ import { createApplicationAccess } from './application-access.ts';
 import { awaitLifecycle, createKeyedQueue, lifecycleTimeouts } from './lifecycle.ts';
 import type { LifecycleTimeouts } from './lifecycle.ts';
 
-export type TrustedRegistration = { readonly id: string; readonly trusted: true } & (
+import { forgetCatalog, type FunctionCatalogSource } from './function-catalog.ts';
+export type TrustedRegistration = FunctionCatalogSource & { readonly id: string; readonly trusted: true } & (
   | { readonly plugin: WebPlugin }
   | { readonly loader: (signal: AbortSignal) => Promise<unknown> }
 );
@@ -278,6 +279,7 @@ export function createPluginManager(options: ManagerOptions) {
         }, runtime.scope.context.signal, deadline, '插件配置应用');
       active(runtime);
       runtime.state = 'loaded';
+      application.indexPackage(id, runtime.generation, source);
       runtime.notifyReady();
       registry.publishServices(id, runtime.generation);
       observe(runtime, 'loaded');
@@ -347,7 +349,10 @@ export function createPluginManager(options: ManagerOptions) {
     running.get(id)?.scope.close();
     return serial(id, async () => {
       const runtime = running.get(id);
-      if (runtime) await cleanup(runtime);
+      // Explicit disable / hot replacement must not reuse stale candidates.
+      // Whole-application shutdown calls cleanup() directly and keeps the cache.
+      try { if (runtime) await cleanup(runtime); }
+      finally { if (sources.get(id)?.revision) await forgetCatalog(id); }
     });
   }
   async function mountExtension(kind: 'component' | 'module', id: string, epoch: number) {
@@ -505,8 +510,10 @@ export function createPluginManager(options: ManagerOptions) {
       running.get(id)?.scope.close();
       return serial(id, async () => {
         const runtime = running.get(id);
-        if (runtime) await cleanup(runtime);
-        sources.delete(id);
+        try {
+          if (runtime) await cleanup(runtime);
+          sources.delete(id);
+        } finally { await forgetCatalog(id); }
       });
     },
     extensions: registry,
@@ -531,6 +538,8 @@ export function createPluginManager(options: ManagerOptions) {
     applicationDiagnostics: application.diagnostics,
     inspectApplication: application.inspect,
     revealApplication: application.reveal,
+    openFeature: application.openFeature,
+    rebuildApplicationIndex: application.rebuild,
     // 每个插件仅保留最近一条清理诊断；成功新代不会抹掉旧故障，也不受其封锁。
     cleanupSnapshot: (): readonly CleanupDiagnostic[] => [...cleanupFailures.values()],
     workspaceCleanupSnapshot: workspaceMounts.cleanupSnapshot,

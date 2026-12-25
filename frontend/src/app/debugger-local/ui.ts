@@ -5,7 +5,7 @@ import { pageSlotId } from '../../plugin-sdk/index.ts';
 import type { AttachedDebug, LocalDebuggerOptions, ResolvedTarget } from './types.ts';
 import { action, assertion, expectation, query } from './ui-parameters.ts';
 import { verifyAction } from './verification.ts';
-import { fail, integer, json, keys, object, text } from './validation.ts';
+import { bounded, fail, integer, json, keys, object, text } from './validation.ts';
 import { publicOverview } from './overview.ts';
 import { currentView } from './current-view.ts';
 import { navigate, revealLocation } from './navigation.ts';
@@ -153,6 +153,22 @@ export function createLocalUi(options: LocalDebuggerOptions, entries: () => Iter
       : tool === 'ui_diff' ? ['root_id', 'before_id', 'after_id'] : tool === 'ui_action' ? ['root_id', 'action', 'expect'] : ['root_id', 'snapshot_id', 'offset', 'limit'];
     keys(input, allowed);
     const request = tool === 'ui_action' ? object(input.action) : null;
+    if (request?.type === 'rebuild_index') {
+      keys(input, ['action']);
+      keys(request, ['type', 'confirmed']);
+      if (request.confirmed !== true) return fail('invalid_parameters', '重建功能目录需要 confirmed=true');
+      const rebuilt = await bounded(() => {
+        // bounded 在微任务中派发，等待期间目标可能已换代。返回时由 execute 再校验选择和代次。
+        const manager = options.manager();
+        const runtime = manager.diagnosticSnapshot().find(item => item.id === target.plugin_id);
+        if (!runtime || String(runtime.generation) !== target.generation)
+          return fail('stale_generation', '插件代次已变化，未重建功能目录');
+        if (typeof manager.rebuildApplicationIndex !== 'function')
+          return fail('capability_unavailable', '宿主未提供功能目录重建能力');
+        return manager.rebuildApplicationIndex(target.plugin_id);
+      }, signal, true);
+      return json({ status: rebuilt ? 'applied' : 'failed', rebuilt, target });
+    }
     const expected = tool === 'ui_action' && input.expect !== undefined ? expectation(input.expect) : undefined;
     const withVerification = async <T extends { readonly status: string }>(result: T, collector?: UiCollector) => {
       if (!expected || !['applied', 'dispatched', 'passed'].includes(result.status)) return result;

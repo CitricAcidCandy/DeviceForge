@@ -1,8 +1,10 @@
 # MCP 插件开发指南
 
-## 当前版本：跨插件功能定位
+## 当前版本：功能目录的静态发现、递归扫描与跨刷新缓存
 
-宿主当前 `guide_version=12`、`guide_compatibility_version=12`，浏览器 SDK 0.4.3、apiVersion 2。在线缓存按版本隔离至 `plugin-guides/v12/current.json`。下方带日期的旧版本构建和在线更新记录仅为历史，不代表当前服务已升级。
+宿主当前 `guide_version=14`、`guide_compatibility_version=14`，浏览器 SDK 0.4.4、apiVersion 2。在线缓存按版本隔离至 `plugin-guides/v14/current.json`。下方带日期的旧版本构建和在线更新记录仅为历史，不代表当前服务已升级。
+
+指南快照与插件功能缓存是两件事。安装时尽量静态分析公开命名控件，不执行插件代码，无静态证据不虚构位置。挂载后递归扫描开放的 Shadow DOM，closed 不扫描。仅已启用的安装包可在同一浏览器同源下通过 IndexedDB 跨刷新复用，存储不可用时回退到同一标签页 sessionStorage。按插件不可变修订隔离，只缓存静态公开候选和已验证的位置线索，不持久化任意 DOM 文本或输入值。未带修订的旧包不跨刷新复用。未访问的动态控件没有静态证据时不保证收录。缓存仅是线索，不授予权限。未挂载时 mounted=false、precise=false。沿用 plugins.list()、plugins.subscribe 和 navigation.reveal，定位时重新校验插件状态、权限、上下文与目标。验证时区分首次安装、挂载、同修订刷新及换修订，见 frontend/validation。
 
 自动功能索引：查询 frontend/sdk、frontend/examples、frontend/validation；用 deviceforge.debug_inspect 查看 capabilities.application.function_index 和 last_reveal。deviceforge.debug_ui_action 的 navigate 仅定位已选插件的公开位置，须显式确认，不执行命令。
 
@@ -125,7 +127,7 @@ AI 开发 DeviceForge 插件前，调用只读工具 `deviceforge.get_plugin_dev
 - 无源码开发边界：在工程根执行 `node --test --test-name-pattern='MCP 插件开发知识允许无宿主源码独立开发|MCP 维护说明与实际指南版本|八主题十六篇嵌入文档|MCP 正文自包含服务 API' scripts/tests/plugin-guide.test.mjs`。检查十六篇正文及入口提示，不要求插件开发者运行此宿主维护测试；本命令只供本仓库维护者使用。
 - `cargo test -p apk-server --lib plugin_guide::query::tests -j 1`（backend 目录）：参数校验、三目标八主题、公开文档字段和自包含知识的直接单元检查。
 - `cargo test -p apk-server --test plugin_guide`（backend 目录）：工具发现与四项只读标注、三目标缺省主题、24 种组合的精确文档数量及无来源字段、参数拒绝、日志和无任务副作用。属于路由集成检查，按任务范围选择，不与直接单元检查自动整套执行。
-- `node --test scripts/tests/plugin-guide.test.mjs`（工程根目录）：核对十六篇固定嵌入来源、UTF-8、读取预算、第三版知识及本维护说明与响应元数据的一致性；执行两个完整组件示例及公开服务组合消费方，验证等待、调用、输入拒绝、局部撤销和换代恢复。再用真实 TGZ/ZIP 校验成套模板身份、摘要、大小及离线闭包，确认在线路径转换后重算修订。此检查不发布资源、不安装宿主插件。
+- `node --test scripts/tests/plugin-guide.test.mjs`（工程根目录）：核对十六篇固定嵌入来源、UTF-8、读取预算、当前知识及本维护说明与响应元数据的一致性；执行两个完整组件示例及公开服务组合消费方，验证等待、调用、输入拒绝、局部撤销和换代恢复。再用真实 TGZ/ZIP 校验成套模板身份、摘要、大小及离线闭包，确认在线路径转换后重算修订。此检查不发布资源、不安装宿主插件。
 - `node scripts/plugin-guide-smoke.mjs`（backend 目录）：将当前 debug 宿主复制到临时空目录，显式隔离 `DEVICEFORGE_USER_DIR`、业务数据及两类插件部署目录，验证三目标八主题共 24 种真实 MCP 查询。逐篇核对返回正文与当前十六篇固定来源的 SHA-256，检查服务 API、生命周期和协议 6 知识自包含，确认查询不创建任务、宿主正常退出、端口释放及临时目录删除；不读写真实用户根。报告保留在根 artifacts，可用 `--release` 验证已构建的 release 宿主。
 
 历史记录：2026-10-23 第二版有限收口时，Node 定点测试 4/4 通过，宿主 smoke 仅语法检查通过，当时生产代码与十四篇嵌入文档未修改。该记录不代表第三版或当前构建通过；统一依赖管理的实际证据与未通过项见 `backend/docs/verification/市场插件依赖验收-20261026.md`，不能将 Node 归档验证计为真实 MCP、网页、设备或正式分发通过。
@@ -166,3 +168,21 @@ AI 开发 DeviceForge 插件前，调用只读工具 `deviceforge.get_plugin_dev
 - 2026-10-28 Node v24.14.0，仅执行示例内四个明确文件：`node --test --test-isolation=none --test-concurrency=1 tests/browser.test.mjs tests/server.test.mjs tests/package.test.mjs tests/debugger-client.test.mjs`，21/21 通过。覆盖可选 debug、独立挂载清理、失败回滚、取消晚到、原 Job 与日志、调试服务／快照续页、真实协议 stdin/stdout、标准 CRC、ZIP 闭包及复制后独立打包。五个自有协议子进程均已确认退出，临时目录已回收。
 - 归档在单元测试临时目录内实际生成并核对；固定交付包可在该独立目录执行 `npm run pack` 生成 `dist/browser.zip`、`dist/server.zip`、`dist/debugger-demo.zip`、`dist/checksums.json`。本轮未执行此固定目录打包命令，不把测试临时归档写成现存发布文件。
 - 保留 `production_acceptance_complete=false`。未追加 Cargo、全仓、浏览器、设备、完整构建或用户服务操作；未改官方面板及 Debugger 宿主实现，未执行指南宿主嵌入／路由验证或真实安装。总体发布记录由主代理集成，本角色遵守独占写集不重复接手。此前维护记录及其他并行更新保留。
+
+## 持久化功能索引与直达链接（SDK 0.4.4，指南 14）
+
+apiVersion 仍为 2。分别探测 context.plugins?.persistentIndex === 1、context.navigation?.featureLinks === 1，旧宿主继续用 plugins.list()、plugins.subscribe()、navigation.reveal()。不要求旧插件重打包。
+
+- 正常启用时优先恢复同源 IndexedDB 中该插件同修订的公开线索，可跨标签页和浏览器重启复用；存储不可用时降级到同一标签页 sessionStorage 或内存。升级、禁用、卸载后不可沿用旧目录。清理浏览器数据或使用隐私模式后可能需要重建。静态线索不代表当前权限、挂载或可操作状态。
+- 浏览器入口同级 feature-index.json 为构建期 AST 提取的候选，格式 {version:1,controls:[{title,type,id?,keywords?}]}。id 是显式语义 ID，非 locationId。宿主按名称和类型或语义 ID 合并声明、构建索引、只读 JS 扫描及实时发现。索引不授予 publicAnchor、present、插件归属或跳转权限。不要用用户输入和业务记录生成索引。显式声明优先。
+- await context.plugins.rebuildIndex?.() 仅重建本插件；没有可重新分析的来源时可返回 false，不用于跨插件刷新或每次搜索。以订阅通知为准。
+- createLink({pluginId,locationId}) 异步返回不透明的 deviceforge://feature/v1/… 或 null。保存完整字符串，不拼装、不解析。跨插件功能使用提供者及其公开 locationId。revealLink(url,{highlight:true,animation:'pulse'}) 复用 reveal，按当前目录和权限重新解析，非法链接返回 invalid_link。普通网页可使用宿主地址加 # 再加该字符串，不附带查询参数、凭据或本地文件路径；不依赖系统协议注册。目标卸载、改名、语义 ID 变化可能使旧链接失效。
+- 呈现按所属页面、父级 presenter、可安全展开的原生 details、popover 和公共容器逐层处理。受控页签、业务菜单、抽屉或虚拟列表未声明安全呈现逻辑时，不能靠模拟点击或移除 hidden 实现。用 registerControl 的 parentLocationId 和 present(signal) 或 registerPresenter 实现只展示的挂载、展开及滚动。manual_required 表示仍需人工操作，不能当作定位成功。
+
+## 功能目录覆盖诊断（指南 14）
+
+在已选择的浏览器调试会话调用 deviceforge.debug_inspect，传入 session_id 和 parameters.function_index。结果在 capabilities.application.function_index，使用以下三种参数：
+- {"mode":"overview"}：总数、来源 counts、available、mounted、precise、excluded、mergedCount、scan 和 cache（来源、状态、时间）。这些是已发现条目数，不是所有业务功能的覆盖率。
+- {"mode":"list","query":"查询","offset":0,"limit":20}：可选关键词，页大小 1–50；用 nextOffset 继续，不要把第一页当作完整目录。
+- {"mode":"explain","locationId":"目录原值"}：查看位置来源、路径、条件、合并和匹配该位置的最近定位；对完全未收录的控件只能查看聚合排除原因，不回传被过滤的原文。
+- 需要真实定位时使用 deviceforge.debug_ui_action 的 parameters.action：{"type":"navigate","locationId":"目录原值","confirmed":true}。查看 last_reveal 的 steps、mounted、targetType、highlightState、code。不能以路由变化替代真实高亮断言。

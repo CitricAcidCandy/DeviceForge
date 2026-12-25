@@ -116,3 +116,4 @@ tmp/
 Thumbs.db
 Desktop.ini
 /scripts/function-index-check/.edge-*/
+/scripts/cold-index-check/.edge-*/

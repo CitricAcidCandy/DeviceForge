@@ -155,7 +155,7 @@ test('MCP 维护说明与实际指南版本、支持格式和主题保持同步'
   const { version } = await publicGuideSource();
   assert.match(query, /"guide_version":\s*deviceforge_plugin_guide::GUIDE_VERSION/,
     '指南响应必须复用公开库的知识版本');
-  assert.equal(version, 12, '宿主须固定到包含自动功能索引的第十二版知识');
+  assert.equal(version, 14, '宿主须固定到包含持久化功能目录的第十四版知识');
   assert.ok(maintenance.includes(`当前 \`guide_version=${version}\``), '维护说明中的知识版本已过期');
   assert.ok(maintenance.includes(`guide_compatibility_version=${version}`));
   assert.ok(maintenance.includes('backend/vendor/deviceforge-plugin-guide'));
@@ -170,6 +170,30 @@ test('MCP 维护说明与实际指南版本、支持格式和主题保持同步'
   }
   for (const term of ['dependencies.json', 'deviceforge.get_plugin_dependencies', 'dependency.scan', 'dependency.install']) {
     assert.ok(maintenance.includes(term), `维护说明缺少共享依赖入口 ${term}`);
+  }
+});
+
+test('MCP 功能目录区分安装线索、开放根扫描与定位时校验', async () => {
+  const { root: directory } = await publicGuideSource();
+  const [sdk, finder, validation, maintenance] = await Promise.all([
+    join(directory, 'docs/frontend/sdk.md'),
+    join(directory, 'guides/plugin-finder.md'),
+    join(directory, 'docs/frontend/validation.md'),
+    join(root, 'backend/docs/implementation/MCP插件开发指南.md'),
+  ].map(path => readFile(path, 'utf8')));
+  assert.ok(maintenance.includes('plugin-guides/v14/current.json'));
+  for (const [name, content] of Object.entries({ sdk, finder, validation, maintenance })) {
+    for (const term of ['Shadow DOM', 'closed 不扫描', '不执行插件代码', '静态证据',
+      '仅已启用的安装包', '同一标签页', 'sessionStorage', '按插件不可变修订隔离',
+      '静态公开候选和已验证的位置线索', '不持久化任意 DOM 文本或输入值',
+      '未带修订的旧包不跨刷新复用', '没有静态证据时不保证收录',
+      '缓存仅是线索，不授予权限', 'mounted=false、precise=false',
+      'plugins.list()', 'plugins.subscribe', 'navigation.reveal'])
+      assert.ok(content.includes(term), name + ' 缺少 ' + term);
+    if (name !== 'validation') {
+      for (const term of ['SDK 0.4.4', 'IndexedDB', 'feature-index.json', 'revealLink', '跨刷新', '定位时重新校验'])
+        assert.ok(content.includes(term), name + ' 缺少 ' + term);
+    }
   }
 });
 

@@ -295,7 +295,7 @@ export default function createPlugin({ id, version, apiVersion }: Identity): Web
 
 零适配验证：保持 ApkTool 原包不变。从目录与 debug_inspect 的 feature_links 核对 source、提供者和目标，成功定位后核对 last_reveal.feature。设备名称解析 deviceforge_devices.profiles@1 应归 active 贡献浏览器组件；应用名称解析 plugin.apktool_package_names.resolve 应归 loaded 服务器组件，定位不执行任务。分别用非公开控件、错误定义者、缺失或错误版本、非 active 贡献、未加载组件和仅前缀匹配的操作验证不生成对应自动关联。相同提供者和目标另有声明时只显示 declared，撤销声明后恢复仍匹配的自动关联。
 
-## 功能目录诊断（指南 12）
+## 功能目录诊断（指南 14）
 
 在当前插件调试会话调用 deviceforge.debug_inspect，查看 capabilities.application.function_index = { items, counts, excluded, merged }。items 仅含当前插件公开位置，不是全局目录。字段缺失先核对宿主能力与会话，不要判成零结果。
 
@@ -307,3 +307,20 @@ export default function createPlugin({ id, version, apiVersion }: Identity): Web
 ~~~
 
 3. 再查 capabilities.application.last_reveal 的 locationId、ok、code、mounted、highlightState，确认未触发业务操作。目录命中不等于定位或高亮完成。
+
+### 验证静态发现、开放根和刷新
+
+1. 正常启用未访问过视图的新修订，对照静态 ESM、字面量 `import('./lazy.js')` 和动态路径。只读分析不执行插件代码；缺少静态证据时不应虚构位置。
+2. 挂载后对照两层 open Shadow DOM 和一个 closed 根内未登记的按钮。检查递归发现开放根内的目标，closed 不扫描；排除静态声明和主动登记的影响。
+3. 仅已启用的安装包可在同一浏览器同源下通过 IndexedDB 跨刷新复用，存储不可用时回退到同一标签页 sessionStorage。按插件不可变修订隔离，只缓存静态公开候选和已验证的位置线索，不持久化任意 DOM 文本或输入值。未带修订的旧包不跨刷新复用。未访问的动态控件没有静态证据时不保证收录。检查缓存中没有输入内容，分别用禁用包、无修订旧包作对照。
+4. 同一修订刷新后，在重新挂载前检查保留的候选为 mounted=false、precise=false。缓存仅是线索，不授予权限。改变可用条件后尝试定位，核对实际返回原因；恢复条件、收到 plugins.subscribe 通知后用 plugins.list() 重读，再用 navigation.reveal 验证。切换修订时检查旧修订独有的候选没有沿用。
+5. 用插件名和安全别名分别搜索，核对命名功能区、菜单、工具栏、表单的全部匹配项。挂载前后同一 logicalId 只显示一次，订阅更新不丢未挂载项。确认私有和敏感内容未收录，搜索与定位不自动执行业务动作。
+
+## 功能目录覆盖诊断（指南 14）
+
+在已选择的浏览器调试会话调用 deviceforge.debug_inspect，传入 session_id 和 parameters.function_index。结果在 capabilities.application.function_index，使用以下三种参数：
+- {"mode":"overview"}：总数、来源 counts、available、mounted、precise、excluded、mergedCount、scan 和 cache（来源、状态、时间）。这些是已发现条目数，不是所有业务功能的覆盖率。
+- {"mode":"list","query":"查询","offset":0,"limit":20}：可选关键词，页大小 1–50；用 nextOffset 继续，不要把第一页当作完整目录。
+- {"mode":"explain","locationId":"目录原值"}：查看位置来源、路径、条件、合并和匹配该位置的最近定位；对完全未收录的控件只能查看聚合排除原因，不回传被过滤的原文。
+- 需要真实定位时使用 deviceforge.debug_ui_action 的 parameters.action：{"type":"navigate","locationId":"目录原值","confirmed":true}。查看 last_reveal 的 steps、mounted、targetType、highlightState、code。不能以路由变化替代真实高亮断言。
+- 经用户明确确认后可调用 deviceforge.debug_ui_action，传 {"session_id":"当前会话","parameters":{"action":{"type":"rebuild_index","confirmed":true}}}，只重建当前浏览器插件功能索引；这是写操作，不是搜索或只读检查。完成后用 overview 回读 scan 和 cache。

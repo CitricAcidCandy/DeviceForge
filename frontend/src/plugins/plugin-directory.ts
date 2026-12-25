@@ -5,6 +5,7 @@ import { legacyModuleRoute } from './extensions/legacy-modules.ts';
 import { display, inventory, newPlugin } from './plugin-directory-inventory.ts';
 import { unavailable, type Control, type Feature, type createControlRegistry } from './control-registry.ts';
 import { liveNodes, type IndexedControl } from './function-index.ts';
+import { planPresentation, rememberedPlan } from './container-presentation.ts';
 
 export interface DirectoryTarget {
   indexed?: IndexedControl;
@@ -60,6 +61,7 @@ export function createPluginDirectory(context: HostContext, readRuntime?: () => 
 
     function add(kind: string, entry: Entry, parent: string, options: {
       route?: string; reason?: string | null; requirements?: readonly string[]; surfaceId?: string;
+      keywords?: string[];
       view?: { pluginId: string; viewId: string };
     } = {}) {
       const { pluginId, generation, id } = entry;
@@ -78,6 +80,7 @@ export function createPluginDirectory(context: HostContext, readRuntime?: () => 
       const pageTitle = options.route && kind !== 'page' && kind !== 'sidebar'
         ? display(pages.find(page => page.route === options.route)?.title) : '';
       const location = { locationId, title, surface, path: [pageTitle, display(parent), title].filter(Boolean),
+        ...(options.keywords?.length && { keywords: options.keywords }),
         available: !reason, reason, requirements: [...(device ? ['device:selected'] : []), ...options.requirements ?? []] };
       const list = targets.get(pluginId) ?? [];
       list.push({ pluginId, locationId, surface, entryId: id, location, generation, ...(options.view && { view: options.view }),
@@ -113,7 +116,13 @@ export function createPluginDirectory(context: HostContext, readRuntime?: () => 
       const view = typeof data.viewId === 'string' && data.pluginId === entry.provider.pluginId
         ? { pluginId: data.pluginId, viewId: data.viewId } : undefined;
       const pageId = entry.point.id.startsWith('deviceforge_shell.') && typeof data.pageId === 'string' ? data.pageId : undefined;
+      // Only this versioned public contribution contract exposes commandId.
+      const command = entry.state === 'active' && entry.point.id === 'deviceforge_devices.canvas-tools' &&
+        entry.point.version === '1' && data.kind === 'command' && typeof data.commandId === 'string' &&
+        extensions?.commands?.find(c => c.pluginId === entry.provider.pluginId &&
+          c.generation === entry.provider.generation && c.id === data.commandId);
       add('point', { ...entry.provider, id: entry.id, title }, definition?.title ?? entry.point.id, {
+        ...(command && { keywords: [command.id, display(command.title)].filter(word => word && word !== title) }),
         ...container(entry.point.id, definition?.provider?.pluginId, pageId), ...(view && { view }),
         surfaceId: entry.point.id,
         reason: entry.state !== 'active' ? 'unavailable'
@@ -138,7 +147,7 @@ export function createPluginDirectory(context: HostContext, readRuntime?: () => 
       add('surface', { ...entry.provider, id: entry.id, title: entry.title }, definition?.title ?? entry.surface.id, {
         surfaceId: entry.surface.id,
         ...container(entry.surface.id, definition?.provider?.pluginId, panelPage?.id),
-        reason: definition?.available === false ? 'unavailable'
+        reason: reason === 'permission_denied' && resolved.state !== 'active' ? reason : definition?.available === false ? 'unavailable'
           : resolved.state === 'active' || (panelPage && entry.state === 'active' && resolved.reason === 'condition_false') ? null : reason,
         requirements: [...(definition?.requirements.map(item => item.kind + ':' + item.id) ?? []),
           ...(panelPage ? ['page:' + panelPage.id] : [])],
@@ -209,25 +218,25 @@ export function createPluginDirectory(context: HostContext, readRuntime?: () => 
         continue;
       }
       const mounted = instances.length > 0;
-      const closed = instances.some(([node]) => node.closest('details:not([open])'));
-      const manual = mounted ? instances.every(([node, instance]) => {
-        for (let el: HTMLElement | null = node; el && el !== instance.root; el = el.parentElement) {
-          if (el.matches('[hidden],[aria-hidden="true"],dialog:not([open])') ||
-              el.style.display === 'none' || el.style.visibility === 'hidden') return true;
-        }
-        return false;
-      })
-        : indexed.manual;
+      // Use the same read-only presentation plan as reveal, including lazy tab
+      // content. A hidden or disabled duplicate must not mask a usable match.
+      const plans = mounted ? instances.map(([node, instance]) =>
+        instance.meta.disabled ? 'disabled' : planPresentation(node, instance.root))
+        : [rememberedPlan(indexed) ?? (indexed.manual ? 'manual_required' : undefined)];
+      const closed = !plans.includes(undefined) && plans.some(plan => typeof plan === 'object');
+      const disabled = plans.every(plan => plan === 'disabled');
+      const manual = !disabled && !closed && !plans.includes(undefined);
       const reason = indexed.pageId && !page || indexed.container && !container ? 'location_not_found'
         : route && duplicates.has(route) ? 'unavailable' : container?.location.reason ??
-        (mounted && instances.every(([, value]) => value.meta.disabled) ? 'disabled'
-          : manual ? 'manual_required' : !mounted && !route ? 'not_mounted' : null);
+        (disabled ? 'disabled'
+          : manual ? 'manual_required' : !mounted && !route && !closed ? 'not_mounted' : null);
       const path = [...new Set([display(page?.title), container?.location.title ?? '', ...indexed.path, title].filter(Boolean))];
       const location: PluginLocation = { pluginId, locationId, title, path, surface: 'control', controlType: type,
         ...(indexed.publicAnchor && { anchorId: id }), ...(page && { pageId: page.id }), ...(viewId && { viewId }),
-        keywords: [...indexed.keywords ?? []], description: indexed.description ?? '', priority: indexed.priority ?? 0,
+        keywords: [...new Set([...indexed.keywords ?? [], ...instances.flatMap(([, i]) => i.meta.keywords ?? [])])],
+        description: indexed.description ?? '', priority: indexed.priority ?? 0,
         requirements: [...container?.location.requirements ?? [], ...(manual ? ['manual:open_container'] : [])],
-        available: !reason, reason, mounted, precise: mounted && !manual, autoExpand: !!closed || !!route && !manual,
+        available: !reason, reason, mounted, precise: mounted && !manual, autoExpand: !reason && (closed || !!route),
         source: origin, confidence: mounted ? 'high' : 'medium' };
       list.push({ pluginId, generation, locationId, entryId: id, surface: 'control', location, indexed,
         ...(container?.surface === 'view' && { parent: container }),
@@ -369,7 +378,7 @@ export function createPluginDirectory(context: HostContext, readRuntime?: () => 
     if (controls) releases.push(controls.subscribe(notify));
     try {
       if (extensions) {
-        for (const name of ['host.browser-plugins.changed', 'host.server-plugins.changed', 'host.plugins.changed', 'host.ui-directory.changed'])
+        for (const name of ['host.browser-plugins.changed', 'host.server-plugins.changed', 'host.plugins.changed', 'host.ui-directory.changed', 'host.commands.changed'])
           releases.push(extensions.subscribeEvent(name, notify));
       }
       if (context.ui) releases.push(context.ui.subscribe(notify));
@@ -394,7 +403,8 @@ export function createPluginDirectory(context: HostContext, readRuntime?: () => 
     },
     async resolve(pluginId, locationId) {
       const entries = (await snapshot()).targets.get(pluginId) ?? [];
-      return locationId === undefined ? entries : entries.filter(item => item.locationId === locationId);
+      return locationId === undefined ? entries.filter(item => item.location.reason !== 'permission_denied')
+        : entries.filter(item => item.locationId === locationId);
     },
   };
 }

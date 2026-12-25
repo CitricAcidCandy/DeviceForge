@@ -2,7 +2,8 @@ import type { Dispose, NavigationAccess, PresentationRequest, RevealRequest, Rev
 import type { createPluginDirectory, DirectoryTarget } from './plugin-directory.ts';
 import { createControlRegistry, controlId, unavailable } from './control-registry.ts';
 import { createRevealFeedback } from './reveal-feedback.ts';
-import { liveNodes } from './function-index.ts';
+import { composedParent, liveNodes } from './function-index.ts';
+import { planPresentation, rememberedPlan, type PresentationPlan } from './container-presentation.ts';
 
 type Directory = ReturnType<typeof createPluginDirectory>;
 type Presenter = Parameters<NavigationAccess['registerPresenter']>[0];
@@ -20,7 +21,9 @@ export function registerNavigationDock(controller: object, dock: Dock) {
 }
 
 function visible(node: HTMLElement) {
-  if (!node.isConnected || node.closest('[hidden],[aria-hidden="true"]')) return false;
+  if (!node.isConnected) return false;
+  for (let el: HTMLElement | null = node; el; el = composedParent(el))
+    if (el.matches('[hidden],[aria-hidden="true"],[inert],dialog:not([open])')) return false;
   if (node.checkVisibility && !node.checkVisibility({ visibilityProperty: true })) return false;
   return node.getClientRects().length > 0;
 }
@@ -45,21 +48,25 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
   const feedback = createRevealFeedback();
   let active: AbortController | undefined;
 
-  function locate(stage: DirectoryTarget, presentation: PresentationRequest, present = false, steps?: string[]) {
+  function locate(stage: DirectoryTarget, presentation: PresentationRequest, plans?: PresentationPlan[]) {
+    function inspect(node: HTMLElement, root?: HTMLElement) {
+      if (!node.isConnected) return false;
+      const plan = planPresentation(node, root);
+      if (plan) { plans?.push(plan); return false; }
+      if (visible(node)) return true;
+      if (stage.surface === 'control') plans?.push('manual_required');
+      return false;
+    }
     if (stage.indexed && (!stage.control || !mountedBinding(stage.pluginId, stage.locationId))) {
       for (const [node, instance] of liveNodes(stage.indexed)) {
-        if (instance.meta.disabled) continue;
-        if (present) {
-          for (let el = node.parentElement; el && el !== instance.root; el = el.parentElement) {
-            if (el.tagName === 'DETAILS' && !el.hasAttribute('open')) {
-              el.setAttribute('open', '');
-              steps?.push('expand:details');
-            }
-          }
-        }
-        if (visible(node)) return node;
+        if (instance.meta.disabled) { plans?.push('disabled'); continue; }
+        if (inspect(node, instance.root)) return node;
       }
-      return undefined;
+      if (!stage.indexed.nodes.size && plans) {
+        const plan = rememberedPlan(stage.indexed);
+        if (plan) plans.push(plan);
+      }
+      if (!stage.control) return undefined;
     }
     const { pluginId } = stage;
     let node: HTMLElement | undefined;
@@ -69,17 +76,13 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
     if (stage.view) adapted.push({ ...presentation, pluginId: stage.view.pluginId, locationId: 'view:' + stage.view.viewId });
     for (const match of [presentation, ...adapted]) {
       for (const dock of docks.get(controller) ?? []) {
-        const candidate = dock(match, present);
-        if (candidate && visible(candidate)) { node = candidate; break; }
+        const candidate = dock(match, !!plans);
+        if (candidate && inspect(candidate)) { node = candidate; break; }
       }
       if (node) return node;
       for (const binding of bindings) {
         if (binding.pluginId !== match.pluginId || binding.locationId !== match.locationId || binding.signal.aborted) continue;
-        if (present && binding.target.isConnected) {
-          for (let el: HTMLElement | null = binding.target.parentElement; el; el = el.parentElement)
-            if (el.tagName === 'DETAILS' && !el.hasAttribute('open')) el.setAttribute('open', '');
-        }
-        if (visible(binding.target)) {
+        if (inspect(binding.target)) {
           node = binding.target;
           // A legacy one-action slot may only expose its mount wrapper.
           if (/^(point|view):/.test(match.locationId) && !node.matches('button,a,[role="button"]')) {
@@ -131,7 +134,7 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
       diagnostic.path = Object.freeze([...target.location.path]);
       const reason = requested.location.reason;
       if (!requested.location.available && reason && !['not_mounted', 'waiting'].includes(reason) &&
-          !(reason === 'manual_required' && target.indexed && [...presenters].some(p => p.id === pluginId)))
+          !(reason === 'manual_required' && target.indexed && !target.control))
         return fail(reason);
       // A server component has no browser scope. Its operation was resolved from the live server inventory.
       if (requested.link && requested.link.feature.source !== 'operation') {
@@ -148,6 +151,13 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
       const lifetime = AbortSignal.any([caller, targetOwner.signal, ...(providerSignal ? [providerSignal] : []),
         ...chain.flatMap(t => t.control ? [t.control.signal] : [])]);
       signal = AbortSignal.any([signal, lifetime]);
+      function blockedReason() {
+        for (const entry of chain) {
+          const reason = entry.control && unavailable(entry.control);
+          if (reason && !['waiting', 'not_mounted'].includes(reason)) return reason;
+        }
+      }
+      const expanded = new Set<HTMLElement>();
       for (const stage of chain) {
         diagnostic.steps.push(stage.surface + ':' + stage.locationId);
         // A shared/lazy parent view may not have an instance until the child's page is active.
@@ -159,8 +169,11 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
         // 页面切换可能在后续帧才产生内层容器。每个呈现者只调用一次，不模拟用户点击。
         const visited = new Set<Presenter>();
         let prepared = false;
+        let settleUntil = 0;
         for (;;) {
           signal.throwIfAborted();
+          const denied = blockedReason();
+          if (denied) return fail(denied);
           // Give the owner a chance to suppress automatic actions before the shell switches routes.
           // Never await a lazy child before its parent has had a chance to mount it.
           const tasks: Promise<void>[] = [];
@@ -174,20 +187,53 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
               if (!entry.signal.aborted) return entry.present(presentation, AbortSignal.any([signal, entry.signal]));
             }));
           }
-          if (tasks.length) await within(signal, Promise.all(tasks));
+          if (tasks.length) {
+            await within(signal, Promise.all(tasks));
+            diagnostic.steps.push('present:' + stage.surface);
+            settleUntil = Date.now() + 400;
+          }
           signal.throwIfAborted();
+          const afterRoute = blockedReason();
+          if (afterRoute) return fail(afterRoute);
           if (!prepared && stage.control?.present) {
             prepared = true;
             await within(signal, Promise.resolve(stage.control.present(signal)));
             signal.throwIfAborted();
+            diagnostic.steps.push('present:' + stage.control.type);
+            settleUntil = Date.now() + 400;
           }
-          const blocked = stage.control && unavailable(stage.control);
-          if (blocked && !['waiting', 'not_mounted'].includes(blocked)) return fail(blocked);
+          const blocked = blockedReason();
+          if (blocked) return fail(blocked);
           // A third-party view need not bind a separate outer element. Only the
           // final indexed node can satisfy the request after presenting the view.
           if (stage === target.parent && stage.surface === 'view' && target.indexed) break;
-          const node = locate(stage, presentation, true, diagnostic.steps);
-          if (!node && stage.indexed?.manual && !visited.size) return fail('manual_required');
+          if (stage.indexed?.candidate && stage.indexed.nodes.size) {
+            const matches = liveNodes(stage.indexed);
+            if (matches.length && matches.every(([, instance]) => instance.meta.disabled)) return fail('disabled');
+            if (matches.filter(([el, instance]) => !instance.meta.disabled && visible(el)).length > 1)
+              return fail('multiple_locations');
+          }
+          const plans: PresentationPlan[] = [];
+          const node = locate(stage, presentation, plans);
+          if (!node) {
+            const actions = plans.filter(plan => typeof plan !== 'string');
+            const next = actions[0];
+            if (next && actions.some(other => other.element !== next.element)) return fail('multiple_locations');
+            if (next && !expanded.has(next.element)) {
+              if (expanded.size >= 32) return fail('manual_required');
+              expanded.add(next.element);
+              signal.throwIfAborted();
+              if (!next.element.isConnected || await within(signal, Promise.resolve(next.run(signal))) === false)
+                return fail('manual_required');
+              diagnostic.steps.push('expand:' + next.kind);
+              settleUntil = Date.now() + 400;
+              continue;
+            }
+            if (plans.length && plans.every(p => p === 'disabled')) return fail('disabled');
+            if ((plans.length || stage.indexed?.manual) && Date.now() >= settleUntil) return fail('manual_required');
+            // A registered display-only parent may intentionally have no DOM binding.
+            if (stage !== target && prepared && !plans.length) break;
+          }
           if (node && stage !== target) break;
           if (node) {
             node.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });

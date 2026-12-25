@@ -5,20 +5,43 @@ import { StudioCount, studioSegmentClass } from '../StudioControls/index.tsx';
 import { cn } from '../../utils/classnames.ts';
 import { feedback } from '../Pressable/index.tsx';
 import { Tabs as TabsPrimitive } from 'radix-ui';
+import { registerContainerPresenter } from '../ContainerPresentation/index.ts';
+
+type LocalTabs = {
+  value: string;
+  select(value: string): void;
+  triggers: Map<HTMLElement, string>;
+};
+const LocalPresentation = React.createContext<LocalTabs | null>(null);
+
+function useTabRef<T extends HTMLElement>(forwarded: React.Ref<T> | undefined) {
+  const ref = React.useRef<T>(null);
+  React.useImperativeHandle(forwarded, () => ref.current!, []);
+  return ref;
+}
 
 function Tabs({
   className,
   orientation = 'horizontal',
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Root>) {
+  // Only take ownership of local display state. An onValueChange, even on
+  // otherwise uncontrolled tabs, may represent a business operation.
+  const [value, select] = React.useState(props.defaultValue ?? '');
+  const [triggers] = React.useState(() => new Map<HTMLElement, string>());
+  const local = props.value === undefined && !props.onValueChange && !props.asChild;
+  const presentation = React.useMemo(() => local ? { value, select, triggers } : null, [local, value, triggers]);
   return (
-    <TabsPrimitive.Root
-      data-slot="tabs"
-      data-orientation={orientation}
-      orientation={orientation}
-      className={cn('@container group/tabs flex min-w-0 gap-2 data-[orientation=horizontal]:flex-col', className)}
-      {...props}
-    />
+    <LocalPresentation.Provider value={presentation}>
+      <TabsPrimitive.Root
+        data-slot="tabs"
+        data-orientation={orientation}
+        orientation={orientation}
+        className={cn('@container group/tabs flex min-w-0 gap-2 data-[orientation=horizontal]:flex-col', className)}
+        {...props}
+        {...(local && { value, onValueChange: select })}
+      />
+    </LocalPresentation.Provider>
   );
 }
 
@@ -52,9 +75,19 @@ function TabsList({
   );
 }
 
-function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
+function TabsTrigger({ className, ref, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
+  const local = React.useContext(LocalPresentation);
+  const element = useTabRef(ref);
+  const managed = props.asChild || props.onClick || props.onMouseDown || props.onKeyDown || props.onFocus;
+  React.useLayoutEffect(() => {
+    const trigger = element.current;
+    if (!local || !trigger || managed) return;
+    local.triggers.set(trigger, props.value);
+    return () => { local.triggers.delete(trigger); };
+  }, [local, element, managed, props.value]);
   return (
     <TabsPrimitive.Trigger
+      ref={element}
       data-slot="tabs-trigger"
       className={cn(
         feedback.choice,
@@ -75,9 +108,27 @@ export function StudioTabsTrigger({ count, children, className, ...props }: Reac
   </TabsTrigger>;
 }
 
-function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Content>) {
+function TabsContent({ className, ref, ...props }: React.ComponentProps<typeof TabsPrimitive.Content>) {
+  const local = React.useContext(LocalPresentation);
+  const element = useTabRef(ref);
+  React.useLayoutEffect(() => {
+    const panel = element.current;
+    if (!local || !panel || props.asChild) return;
+    return registerContainerPresenter(panel, {
+      kind: 'tab',
+      isOpen: () => local.value === props.value,
+      present(signal) {
+        const matches = [...local.triggers].filter(([, value]) => value === props.value);
+        const trigger = matches.length === 1 && matches[0]?.[0];
+        if (!trigger || !trigger.isConnected || signal.aborted ||
+            trigger.closest(':disabled,[aria-disabled="true"],[hidden],[inert],[data-df-search="off"]')) return false;
+        local.select(props.value);
+      },
+    });
+  }, [local, element, props.asChild, props.value]);
   return (
     <TabsPrimitive.Content
+      ref={element}
       data-slot="tabs-content"
       className={cn('flex-1 outline-none', feedback.panel, className)}
       {...props}

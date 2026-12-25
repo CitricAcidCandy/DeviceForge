@@ -180,6 +180,27 @@ fn empty() -> Value {
     json!({})
 }
 
+fn inspect_schema() -> Value {
+    let mut schema = crate::openapi::schema::<CommandInput>();
+    schema["properties"]["parameters"] = json!({
+        "type":"object","additionalProperties":false,"properties":{
+            "function_index":{"oneOf":[
+                {"type":"object","additionalProperties":false,"required":["mode"],
+                 "properties":{"mode":{"const":"overview"}}},
+                {"type":"object","additionalProperties":false,"required":["mode"],
+                 "properties":{"mode":{"const":"list"},
+                    "query":{"type":"string","minLength":1,"maxLength":128,"pattern":"\\S"},
+                    "offset":{"type":"integer","minimum":0,"maximum":9007199254740991_u64,"default":0},
+                    "limit":{"type":"integer","minimum":1,"maximum":50,"default":20}}},
+                {"type":"object","additionalProperties":false,"required":["mode","locationId"],
+                 "properties":{"mode":{"const":"explain"},
+                    "locationId":{"type":"string","minLength":1,"maxLength":256,"pattern":"\\S"}}}
+            ]}
+        }
+    });
+    schema
+}
+
 // 同一工具可选浏览器或服务器目标；浏览器命令和可选结果不能被服务器专用模式隐藏。
 fn invocation_schema() -> Value {
     json!({"type":"object","additionalProperties":false,"required":["session_id","parameters"],
@@ -241,8 +262,8 @@ pub(crate) fn tools() -> Vec<Tool> {
         ),
         (
             "debug_inspect",
-            "检查选定插件的贡献、代次和已登记资源，不读取任意私有状态",
-            crate::openapi::schema::<CommandInput>(),
+            "检查选定插件的贡献、代次和已登记资源。浏览器可传 parameters.function_index：mode=overview 查统计与最近定位；list 按 query 检索，offset/limit 分页至 nextOffset 为空；explain 按 locationId 查来源、前置条件和最近匹配的定位步骤与高亮。只读，不触发定位",
+            inspect_schema(),
             true,
         ),
         (
@@ -313,7 +334,7 @@ pub(crate) fn tools() -> Vec<Tool> {
         ),
         (
             "debug_ui_action",
-            "动作放在parameters.action，root_id与可选expect放parameters；变更confirmed=true，未知副作用另需allowUnknownSideEffects；dispatched不代表成功，未知结果不重放",
+            "动作放在parameters.action，root_id与可选expect放parameters；变更confirmed=true，未知副作用另需allowUnknownSideEffects；rebuild_index 仅重建当前会话所选浏览器插件目录，只传 type 和 confirmed=true；dispatched不代表成功，未知结果不重放",
             crate::openapi::schema::<TypedCommandInput<UiActionInput>>(),
             false,
         ),
@@ -541,6 +562,22 @@ pub(crate) async fn invoke_with_ports(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debugger_inspect_keeps_empty_parameters_and_exposes_index_queries() {
+        let schema = inspect_schema();
+        assert_eq!(schema["required"], json!(["session_id"]));
+        let modes = &schema["properties"]["parameters"]["properties"]["function_index"]["oneOf"];
+        assert_eq!(modes[0]["properties"]["mode"]["const"], "overview");
+        assert_eq!(modes[1]["properties"]["limit"]["maximum"], 50);
+        assert_eq!(modes[2]["required"], json!(["mode", "locationId"]));
+        let parameters = json!({"function_index":{"mode":"explain","locationId":"view:main"}});
+        let command: CommandInput = serde_json::from_value(json!({
+            "session_id":"selected", "parameters":parameters
+        })).unwrap();
+        assert_eq!(command.parameters, parameters);
+        apk_application::debugger::validate_debug_command(DebugTool::Inspect, &parameters).unwrap();
+    }
 
     #[test]
     fn debugger_invoke_naming_schema_exposes_optional_label_only_for_server() {

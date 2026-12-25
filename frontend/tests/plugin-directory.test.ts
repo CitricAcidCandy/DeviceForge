@@ -189,6 +189,37 @@ test('发布停用或配置阻塞时，尚未撤销的旧入口不能误报可�
   assert.equal((await resolve('demo', 'page:demo.home'))[0]?.location.reason, 'unavailable');
 });
 
+test('多入口候选不返回未授权的工作区面板，页面可导航不代表面板已获授权', async () => {
+  const { context, page } = fixture();
+  const surface = {id:'deviceforge_shell.workspace-panels',version:'1'};
+  const entry = { id:'permission-test', provider:page, surface, title:'测试面板', state:'active',
+    when:[{path:'/context/pageId',equals:page.id},{path:'/context/permissions/test',equals:true}] };
+  Object.assign(context.extensions!.surfaces!, {catalog:()=>({
+    definitions:[],contributions:[entry],presentations:[{surface, entries:[
+      {id:entry.id, state:'unavailable',reason:'condition_false'},
+    ]}],
+  })});
+  const { plugins, resolve } = createPluginDirectory(context);
+  const id = 'surface:' + surface.id + ':' + entry.id;
+  assert.equal((await resolve('demo',id))[0]?.location.reason,'permission_denied');
+  assert.ok(!(await resolve('demo')).some(t => t.locationId === id));
+  assert.ok(!(await plugins.list()).some(p => p.locations.some(l => l.locationId === id)));
+});
+
+test('画布命令的公开名称可搜，仅关联本插件、同代次、明确引用的命令', async () => {
+  const { context, page } = fixture();
+  const point = {id:'deviceforge_devices.canvas-tools', version:'1'};
+  const command = { ...page, id:'demo.run', title:'检查画布' };
+  Object.assign(context.extensions!, { catalog:()=>({commands:[
+    {...command, generation:2, title:'过期'}, {...command, pluginId:'other', title:'其他插件'}, command,
+  ]}) });
+  Object.assign(context.extensions!.points!, {catalog:()=>({definitions:[],contributions:[
+    {id:'canvas', point, provider:page, state:'active', data:{title:'检测', kind:'command', commandId:command.id}},
+  ]})});
+  const { resolve } = createPluginDirectory(context);
+  assert.deepEqual((await resolve('demo','point:canvas'))[0]?.location.keywords, [command.id,command.title]);
+});
+
 test('冷启动按需读取安装目录，变更通知合并、可撤销并跟随宿主关闭', async () => {
   const { context, browser, backend, listeners, lifetime } = fixture();
   browser.installations.known = false;

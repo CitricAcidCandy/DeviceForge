@@ -1,4 +1,5 @@
 import type { HighlightAnimation } from '../plugin-sdk/index.ts';
+import { composedParent } from './control-shadow.ts';
 
 type FeedbackState = 'pending' | 'playing' | 'finished' | 'cancelled' | 'lost';
 const duration = 1500;
@@ -15,7 +16,7 @@ function contrastColor(node: HTMLElement) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return fallback;
   const backgrounds: string[] = [];
-  for (let el: HTMLElement | null = node; el; el = el.parentElement) {
+  for (let el: HTMLElement | null = node; el; el = composedParent(el)) {
     const color = view.getComputedStyle(el).backgroundColor;
     backgrounds.push(color);
     if (/^rgb\([\d, ]+\)$/.test(color)) break;

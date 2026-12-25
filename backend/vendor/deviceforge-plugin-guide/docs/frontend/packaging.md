@@ -257,4 +257,8 @@ import { Button, mountReact } from 'deviceforge-host';
 
 ## 新版应用能力的本地依赖
 
-使用应用级快捷键、浮层、目录或定位的开发者请用实际交付的 deviceforge-plugin-sdk-0.4.3.tgz：npm install -D ./deviceforge-plugin-sdk-0.4.3.tgz。旧版在线地址只适用于对应旧版本，不能推断 0.4.3 已发布。被定位的旧插件不需要升级、重装或重新打包。
+使用应用级快捷键、浮层、目录或定位的开发者请用实际交付的 deviceforge-plugin-sdk-0.4.4.tgz：npm install -D ./deviceforge-plugin-sdk-0.4.4.tgz。旧版在线地址只适用于对应旧版本，不能推断 0.4.4 已发布。被定位的旧插件不需要升级、重装或重新打包。
+
+## 浏览器构建期功能索引
+
+新版 @deviceforge/plugin-tools 0.1.2 和 @deviceforge/cli 0.1.27 在正常构建、plugin pack 时生成 feature-index.json，入口同级；不要求业务代码为每个控件写登记。索引仅是编译期静态线索，不能保证还原运行时拼接、权限、异步或第三方组件状态；旧包缺失此文件时继续使用宿主同修订 JS 只读分析及挂载后语义发现。

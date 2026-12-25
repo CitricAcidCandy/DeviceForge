@@ -15,6 +15,7 @@ import type { ProductPlatformServices } from './product/platform-services.ts';
 import { createNamedSlotAdapter } from '../plugins/index.ts';
 import { productServiceOrigin, probeProductConnection } from './product/connection.ts';
 import { createInstalledPackageImporter } from './installed-package-importer.ts';
+import { consumeFeatureAddress, installFeatureAddresses } from './feature-address.ts';
 import { installPublicUi } from './public-ui.ts';
 import { ApiError } from '../services/api/index.ts';
 import { HOST_SLOTS } from './product/slots.ts';
@@ -61,6 +62,7 @@ export async function startFrontendApp(documentRef: Document, windowRef: Window)
   ]);
   const root = createRoot(application);
   const lifetime = new AbortController();
+  let initialFeature = consumeFeatureAddress(windowRef);
   const initialHash = windowRef.location.hash;
   const shared = isSharedScreen(initialHash);
   // 普通工作区与分享播放器各自拥有独立的媒体生命周期。
@@ -133,6 +135,11 @@ export async function startFrontendApp(documentRef: Document, windowRef: Window)
       // 产品启动默认启用已安装插件；独立工厂的构造和静态渲染保持无网络副作用。
       const currentServices = services;
       const defaults = currentServices.pluginDefaults.start(lifetime.signal);
+      installFeatureAddresses(windowRef, initialFeature, defaults, currentServices.runtime.webPlugins.openFeature,
+        currentServices.runtime.host.signal, code => currentServices.messages.error('无法定位功能', {
+          description: '定位结果：' + code, logId: null,
+        }));
+      initialFeature = undefined;
       void defaults.catch(() => undefined).then(() => observeBootstrapInstallations({
         readStatus: (signal) => readBootstrapStatus(origin, windowRef.fetch.bind(windowRef), signal),
         restore: currentServices.runtime.pluginInstallations.restore,

@@ -287,6 +287,28 @@ fn ui_action_accepts_every_action_and_preserves_original_field_names() {
 }
 
 #[test]
+fn rebuild_index_requires_explicit_confirmation_and_session_target_only() {
+    let tool = DebugTool::UiAction;
+    let input = json!({"action":{"type":"rebuild_index","confirmed":true}});
+    valid(tool, &input);
+    let decoded: UiActionInput = serde_json::from_value(input.clone()).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), input);
+    for bad in [
+        json!({"action":{"type":"rebuild_index"}}),
+        json!({"action":{"type":"rebuild_index","confirmed":false}}),
+        json!({"action":{"type":"rebuild_index","confirmed":true,"pluginId":"other"}}),
+        json!({"action":input["action"],"plugin_id":"other"}),
+        json!({"action":input["action"],"root_id":"root"}),
+    ] {
+        invalid(tool, &bad);
+    }
+    invalid(
+        DebugTool::AutomationRun,
+        &plan(vec![step("rebuild", "ui_action", input)]),
+    );
+}
+
+#[test]
 fn navigate_location_is_exclusive_and_session_scoped() {
     let tool = DebugTool::UiAction;
     let input = json!({"action":{"type":"navigate","locationId":"view:main","confirmed":true}});

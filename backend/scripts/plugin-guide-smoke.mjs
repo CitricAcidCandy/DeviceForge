@@ -118,6 +118,13 @@ try {
   assert.equal(tool.annotations.readOnlyHint, true);
   assert.equal(tool.annotations.idempotentHint, true);
   report.checks.push('公开只读工具发现');
+  const inspect = listed.result.tools.find(entry => entry.name === 'deviceforge.debug_inspect');
+  const modes = inspect?.inputSchema?.properties?.parameters?.properties?.function_index?.oneOf;
+  assert.ok(Array.isArray(modes));
+  for (const name of ['overview','list','explain']) assert.ok(JSON.stringify(modes).includes('"' + name + '"'));
+  const action = listed.result.tools.find(entry => entry.name === 'deviceforge.debug_ui_action');
+  assert.ok(action?.description.includes('rebuild_index'));
+  report.checks.push('功能索引查询、解释与重建 MCP 契约');
   const topics = ['overview', 'manifest', 'sdk', 'lifecycle', 'examples', 'packaging', 'dependencies', 'validation'];
   const serviceTerms = {
     'frontend/sdk': ['whenAvailable', 'callTyped', 'interface ServiceRef', 'interface ServiceFeatureDiagnostic', 'ServerServiceAccess'],
@@ -127,8 +134,9 @@ try {
     'backend/sdk': ['serve_once_with_services', 'ServiceClient'],
     'backend/lifecycle': ['深度上限 8', '4 个活动后代'],
   };
-  serviceTerms['frontend/sdk'].push('registerFeature', 'publicAnchor', 'sources');
-  serviceTerms['frontend/validation'] = ['feature_links', 'anchors', 'last_reveal'];
+  serviceTerms['frontend/sdk'].push('registerFeature', 'publicAnchor', 'sources', 'persistentIndex', 'IndexedDB',
+    'feature-index.json', 'createLink', 'revealLink', 'rebuildIndex');
+  serviceTerms['frontend/validation'] = ['feature_links', 'anchors', 'last_reveal', 'rebuild_index', 'nextOffset'];
   const snapshot = JSON.parse(await readFile(join(sdkRoot, 'plugin-guide.json'), 'utf8'));
   assert.equal(snapshot.guide_version, guideVersion);
   report.documents = [];

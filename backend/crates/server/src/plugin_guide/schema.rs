@@ -58,7 +58,7 @@ pub(crate) fn tool() -> Tool {
     });
     Tool::new(
         super::TOOL_NAME,
-        "开发 DeviceForge 插件时读取此指南，无需获取宿主源码。frontend/fullstack 的 sdk、examples 查 runtime_notes 获取 Studio UI 风格化设计、主题接入与公共组件调用示例；sdk、examples、validation 查 runtime_notes 获取快捷键、浮层、插件目录与入口定位调试步骤。功能目录查 sdk 的 featureIndex、examples 的静态 JSON、validation 的 debug_inspect 与 function_index。直接返回开发流程、共享配置订阅（manifest 查 config_subscriptions，sdk 查读写边界，examples 查示例，deviceforge.get_shared_config_diagnostics 查脱敏状态）、公开能力和接口、约束、生命周期、调试与发布要求，包含独立工程示例和宿主扩展面/浮窗契约；不提供源码位置或文档物理地址。指南与类型不代表当前浏览器已开放某能力，运行时仍须检查 extensions.surfaces 与 features。只读、幂等，不联网、不执行代码、不创建任务。仅显式更新资料使用deviceforge.update_plugin_development_guide。",
+        "开发 DeviceForge 插件时读取此指南，无需获取宿主源码。frontend/fullstack 的 sdk、examples 查 runtime_notes 获取 Studio UI 风格化设计、主题接入与公共组件调用示例；sdk、examples、validation 查 runtime_notes 获取快捷键、浮层、插件目录与入口定位调试步骤。功能目录查 sdk 的 featureIndex、persistentIndex、featureLinks，examples 的静态 JSON 与直达链接、validation 的 debug_inspect 与 function_index。直接返回开发流程、共享配置订阅（manifest 查 config_subscriptions，sdk 查读写边界，examples 查示例，deviceforge.get_shared_config_diagnostics 查脱敏状态）、公开能力和接口、约束、生命周期、调试与发布要求，包含独立工程示例和宿主扩展面/浮窗契约；不提供源码位置或文档物理地址。指南与类型不代表当前浏览器已开放某能力，运行时仍须检查 extensions.surfaces 与 features。只读、幂等，不联网、不执行代码、不创建任务。仅显式更新资料使用deviceforge.update_plugin_development_guide。",
         schema.as_object().expect("固定指南模式为对象").clone(),
     )
     .with_annotations(

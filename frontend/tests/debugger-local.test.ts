@@ -135,6 +135,106 @@ test('navigate 只定位已选代次，拒绝跨插件、混合导航和业务�
   } finally { await f.close(); }
 });
 
+test('rebuild_index 只允许确认后重建本代插件，撤销不重放', async () => {
+  const f = fixture();
+  const action = { type: 'rebuild_index', confirmed: true };
+  const calls: string[] = [];
+  try {
+    const current = await f.load();
+    const target = f.target('example', String(current.generation));
+    await assert.rejects(f.execute('ui_action', { action }), code('target_not_selected'));
+    f.local.select([target]);
+    // 无安装包来源时，真实 manager 返回 false，不能上报成功。
+    assert.deepEqual(await f.execute('ui_action', { action }), { status: 'failed', rebuilt: false, target });
+    let started!: () => void;
+    const pending = new Promise<void>(resolve => { started = resolve; });
+    let finish!: (result: boolean) => void;
+    const completion = new Promise<boolean>(resolve => { finish = resolve; });
+    Object.assign(f.manager, { async rebuildApplicationIndex(id: string) {
+      calls.push(id);
+      if (calls.length === 1) return true;
+      started();
+      return completion;
+    } });
+    const capabilities = object(object(await f.execute('inspect')).capabilities);
+    assert.ok(Array.isArray(capabilities.supported_ui_actions) && capabilities.supported_ui_actions.includes(action.type));
+    await assert.rejects(f.execute('inspect', { action }), code('invalid_parameters'));
+    await assert.rejects(f.execute('ui_action', { action }, f.target('example', '999')), code('stale_generation'));
+    for (const bad of [{ action: { type: action.type } }, { action: { ...action, confirmed: false } },
+      { action: { ...action, pluginId: 'other' } }, { action, plugin_id: 'other' },
+      { action, root_id: 'root' }, { action, expect: {} }, { action: { ...action, locationId: 'view:main' } }]) {
+      await assert.rejects(f.execute('ui_action', json(bad)), code('invalid_parameters'));
+    }
+    assert.equal(calls.length, 0);
+    assert.deepEqual(await f.execute('ui_action', { action }), { status: 'applied', rebuilt: true, target });
+    const waiting = f.execute('ui_action', { action });
+    await pending;
+    f.local.select([]);
+    finish(true);
+    await assert.rejects(waiting, code('result_unconfirmed'));
+    assert.deepEqual(calls, ['example', 'example']);
+  } finally { await f.close(); }
+});
+
+test('功能索引聚焦已选代次，分页不截断统计，未挂载位置可查来源及前置条件', async () => {
+  const f = fixture();
+  try {
+    await f.load('other', { featureIndex: [{ id: 'outside', title: 'OTHER_PLUGIN', type: 'button' }] });
+    const current = await f.load('example', {
+      featureIndex: Array.from({ length: 120 }, (_, i) => ({
+        id: 'item.' + i, title: '选项' + i, type: 'button', priority: i, keywords: ['Alias'],
+      })),
+      async activate(ctx) {
+        ctx.navigation!.registerControl!({ id: 'device', title: '设备操作', type: 'button',
+          requirements: ['device:selected'] });
+        ctx.navigation!.registerControl!({ id: 'private', title: 'PRIVATE', type: 'button', searchable: false });
+      },
+    });
+    f.local.select([f.target('example', String(current.generation))]);
+    const inspect = async (query?: JsonValue) => {
+      const reply = object(await f.execute('inspect', query ? { function_index: query } : {}));
+      if (query) assert.equal('catalog' in reply, false);
+      return object(object(object(reply.capabilities).application).function_index);
+    };
+    const summary = await inspect({ mode: 'overview' });
+    assert.equal(object(summary.counts).static, 120);
+    assert.equal(summary.items, undefined);
+    assert.ok(summary.scan && summary.cache);
+    assert.equal(summary.excludedCount, 0);
+    assert.equal(summary.mergedCount, 0);
+    const legacy = await inspect();
+    assert.equal(legacy.truncated, true);
+    assert.equal(legacy.nextOffset, 40);
+    const ids = new Set<string>();
+    for (const offset of [0, 50, 100]) {
+      const page = await inspect({ mode: 'list', offset, limit: 50, query: 'alias' });
+      assert.equal(page.total, summary.total);
+      assert.equal(page.matched, 120);
+      assert.equal(page.nextOffset, offset === 100 ? null : offset + 50);
+      const rows = records(page.items);
+      assert.equal(rows[0]?.priority, 119 - offset);
+      for (const row of rows) {
+        assert.equal(row.mounted, false);
+        assert.equal(row.precise, false);
+        ids.add(String(row.locationId));
+      }
+    }
+    assert.equal(ids.size, 120);
+    const all = await inspect({ mode: 'list', query: '设备操作' });
+    const locationId = String(records(all.items)[0]?.locationId);
+    const details = await inspect({ mode: 'explain', locationId });
+    assert.equal(object(details.provenance).source, 'registered');
+    assert.deepEqual(details.prerequisites, { requirements: ['device:selected'], blockedBy: 'missing_context' });
+    assert.equal(details.reveal, null);
+    assert.equal((await inspect({ mode: 'explain', locationId: 'unknown' })).found, false);
+    for (const query of ['PRIVATE', 'OTHER_PLUGIN']) assert.equal((await inspect({ mode: 'list', query })).matched, 0);
+    for (const bad of [{ mode: 'list', limit: 51 }, { mode: 'list', offset: -1 }, { mode: 'explain' },
+      { mode: 'overview', pluginId: 'other' }, { mode: 'rebuild' }]) {
+      await assert.rejects(inspect(json(bad)), code('invalid_parameters'));
+    }
+  } finally { await f.close(); }
+});
+
 test('inspect 返回公开的跨插件锚点、提供者与最近定位，不返回节点或私有控件', async () => {
   const f = fixture();
   try {
@@ -173,6 +273,14 @@ test('inspect 返回公开的跨插件锚点、提供者与最近定位，不返
     assert.equal(object(reply.reveal).ok, true);
     assert.deepEqual((await inspect()).last_reveal, reply.reveal);
     assert.notEqual(object(reply.reveal).highlightState, 'disabled');
+    const focused = object(await f.execute('inspect', {
+      function_index: { mode: 'explain', locationId: String(link.locationId) },
+    }));
+    const details = object(object(object(focused.capabilities).application).function_index);
+    assert.equal(object(details.provenance).targetPluginId, 'viewer');
+    assert.equal(object(details.provenance).featureSource, 'declared');
+    assert.ok(Array.isArray(object(details.reveal).steps));
+    assert.notEqual(object(details.reveal).highlightState, 'disabled');
     await f.manager.unload('viewer');
     const after = await inspect();
     assert.equal(records(after.feature_links)[0]?.reason, 'target_not_installed');

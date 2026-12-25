@@ -459,7 +459,7 @@ deviceforge plugin pack examples/extensions/automation/manifest.json --out dist-
 
 依次用现有本地导入或 CLI 安装生成的 ZIP，并按启用意图激活。不要为了示例添加宿主清单字段或把模拟结果当作真实设备验收。四项示例的预期与验收边界见 `validation` 主题。
 
-## 应用交互示例（0.4.3 本地包）
+## 应用交互示例（0.4.4 本地包）
 
 独立 SDK 示例 examples/plugin-finder 使用 Mod+K 打开全局模态，订阅插件目录并以 pluginId 和 locationId 定位。第三方自己实现检索、排序与历史；不读取宿主私有 DOM。先检查各入口 version === 1；无快捷键时可由自有入口打开。
 
@@ -496,7 +496,7 @@ if (location.feature && location.available && context.navigation) {
 }
 ~~~
 
-## 静态功能目录示例（SDK 0.4.3）
+## 静态功能目录示例（SDK 0.4.4）
 
 插件内的 controls.json：
 
@@ -512,9 +512,25 @@ import controls from "./controls.json";
 const directory = { featureIndex: controls } satisfies Pick<WebPlugin, "featureIndex">;
 ~~~
 
-settings 视图中对应节点如下。第二个按钮用于验证子树排除；按 validation 主题的 function_index 步骤核对，不执行按钮动作。
+静态声明提供检索线索，正常启用后不一定能从已校验资源中提取。即使目录已有 settings.proxy，未挂载时仍是 mounted=false、precise=false。settings 视图中对应节点如下。第二个按钮用于验证子树排除；按 validation 主题的 function_index 步骤核对，不执行按钮动作。
 
 ~~~html
 <button data-df-control-id="settings.proxy" data-df-title="代理设置" data-df-public="true">代理设置</button>
 <div data-df-search="off"><button>临时操作</button></div>
 ~~~
+
+## 功能直达示例（SDK 0.4.4）
+
+```ts
+async function shareFeature(context: HostContext, pluginId: string, locationId: string) {
+  const nav = context.navigation;
+  if (nav?.featureLinks !== 1 || !nav.createLink) return null;
+  const link = await nav.createLink({pluginId, locationId});
+  return link ? location.origin + location.pathname + '#' + link : null;
+}
+// 用户明确选择后再打开应用内 URI，网页分享地址则交给浏览器。
+async function followFeature(context: HostContext, link: string) {
+  return context.navigation?.revealLink?.(link, {highlight:true, animation:'pulse'});
+}
+```
+旧宿主可在用户选择结果时用原 pluginId、locationId 调用 navigation.reveal。不要解析链接来模拟旧接口。

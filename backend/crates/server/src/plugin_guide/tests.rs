@@ -79,7 +79,7 @@ fn embedded_function_directory_matches_snapshot() {
     .unwrap();
     assert_eq!(
         (snapshot.guide_version, snapshot.compatibility_version),
-        (12, 12)
+        (14, 14)
     );
     let checked =
         apk_application::plugin_guides::embedded(snapshot.documents, snapshot.guide_version)

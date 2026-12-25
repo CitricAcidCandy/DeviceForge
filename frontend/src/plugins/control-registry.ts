@@ -1,6 +1,7 @@
 import type { ControlRegistration, Dispose, NavigationAccess } from '../plugin-sdk/index.ts';
 import { display } from './plugin-directory-inventory.ts';
 import { createFunctionIndex } from './function-index.ts';
+import { rememberPanels } from './container-presentation.ts';
 
 export function controlId(id: string) {
   if (typeof id !== 'string' || !id.trim() || id.length > 200) throw new Error('控件 ID 无效');
@@ -29,7 +30,10 @@ export function unavailable(control: Control): string | null {
 }
 export function createControlRegistry() {
   const entries = new Set<Control>();
-  const index = createFunctionIndex(notify);
+  const index = createFunctionIndex(() => {
+    rememberPanels(index.entries());
+    notify();
+  });
   const bound = new Map<HTMLElement, Set<{ pluginId: string; locationId: string }>>();
   const features = new Set<Feature>();
   const listeners = new Set<() => void>();

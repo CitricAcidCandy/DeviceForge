@@ -1,6 +1,6 @@
 {
   "name": "@deviceforge/cli",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "description": "DeviceForge 设备工坊的前后端启动与服务器插件安装入口",
   "type": "module",
   "license": "MIT",
@@ -51,6 +51,7 @@
     "format:check": "prettier --check \"frontend/src/**/*.{ts,tsx,css}\" \"frontend/scripts/**/*.ts\" \"frontend/tests/**/*.ts\" \"cli/**/*.{js,mjs,ts,json,md}\" \"scripts/**/*.{js,mjs,ts,json,md}\""
   },
   "dependencies": {
+    "acorn": "8.15.0",
     "semver": "7.8.5"
   },
   "devDependencies": {

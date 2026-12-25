@@ -1,5 +1,6 @@
 import type { InstalledPackageImporter } from '../plugins/index.ts';
 import type { OfficialPluginSource } from './composition/manifest-sources.ts';
+import { installedControlSource } from './installed-control-source.ts';
 
 // 只加载当前服务器已安装包的运行代次或不可变发布资源，业务页面不直接导入远端代码。
 export function installedPackageUrl(baseUrl: string, value: string): string {
@@ -24,7 +25,7 @@ export function createInstalledPackageImporter(
   baseUrl: string, developmentSources: readonly OfficialPluginSource[] = [],
 ): InstalledPackageImporter {
   const local = new Map(developmentSources.map((source) => [source.id, source]));
-  return async (value, signal, descriptor) => {
+  return async (value, signal, descriptor, onIndexSource) => {
     if (signal.aborted) throw new Error('浏览器插件加载已取消');
     const url = installedPackageUrl(baseUrl, value);
     const source = descriptor && local.get(descriptor.id);
@@ -32,6 +33,8 @@ export function createInstalledPackageImporter(
       ? await source.loader(signal)
       : await import(/* @vite-ignore */ url);
     if (signal.aborted) throw new Error('浏览器插件加载结果已撤销');
+    if (descriptor && (!source || source.version !== descriptor.version))
+      onIndexSource?.(installedControlSource(url));
     return loaded;
   };
 }
