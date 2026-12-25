@@ -29,7 +29,9 @@ const args = process.argv.slice(2);
 assert.ok(args.every((value) => value === '--release'), '仅支持 --release 参数');
 const profile = args.includes('--release') ? 'release' : 'debug';
 const suffix = process.platform === 'win32' ? '.exe' : '';
-const source = join(backend, 'target', profile, `apk-server${suffix}`);
+const source = profile === 'release' && process.platform === 'win32'
+  ? resolve(backend, '../artifacts/build-cache/backend/x86_64-pc-windows-msvc/release/apk-server.exe')
+  : join(backend, 'target', profile, `apk-server${suffix}`);
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const temporaryRoot = resolve(backend, '../artifacts');
 await mkdir(temporaryRoot, { recursive: true });
@@ -155,7 +157,9 @@ try {
         const expected = snapshot.documents.find(d => d.target === document.target && d.topic === topic)?.content;
         assert.ok(expected);
         assert.deepEqual(Object.keys(document).sort(), ['content', 'target', 'topic']);
-        assert.equal(digest(document.content), digest(expected), '重编宿主必须返回本次固定文档的完整字节');
+        // Git 在 Windows 检出时可能将 Markdown 转为 CRLF，JSON 字符串中的转义换行不变。
+        assert.equal(digest(document.content.replaceAll('\r\n', '\n')), digest(expected.replaceAll('\r\n', '\n')),
+          '重编宿主必须返回本次固定文档的完整内容（仅统一换行）');
         for (const term of serviceTerms[`${document.target}/${topic}`] ?? []) {
           assert.ok(document.content.includes(term), `${document.target}/${topic} 的真实 MCP 正文缺少 ${term}`);
         }
