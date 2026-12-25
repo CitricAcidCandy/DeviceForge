@@ -55,7 +55,7 @@ button.studio-action-button[data-shape="link"] {
 }
 .studio-action-button[data-shape="link"]::before {
   mask: linear-gradient(currentColor 0 0) left / calc(100% - 63px) 100% no-repeat,
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 42' preserveAspectRatio='none'%3E%3Cpath d='M0 0H3C14 0 15 7 21 7S30 0 43 0H64V42H43C30 42 27 35 21 35S14 42 3 42H0Z'/%3E%3C/svg%3E") right / 64px 100% no-repeat;
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 42' preserveAspectRatio='none'%3E%3Cpath d='M0 0H2C9 0 10 0 14 3.5S19 7 22 7S26 7 30 3.5S35 0 42 0H64V42H42C35 42 34 42 30 38.5S25 35 22 35S18 35 14 38.5S9 42 2 42H0Z'/%3E%3C/svg%3E") right / 64px 100% no-repeat;
 }
 .studio-action-button[data-shape="link"] .studio-action-symbol {
   width: 32px;
@@ -75,8 +75,9 @@ button.studio-action-button[data-shape="stub"] {
   gap: 13px;
 }
 .studio-action-button[data-shape="stub"]::before {
-  mask: radial-gradient(circle at 43px 0, transparent 4px, currentColor 5px) top / 100% 51% no-repeat,
-    radial-gradient(circle at 43px 100%, transparent 4px, currentColor 5px) bottom / 100% 51% no-repeat;
+  mask: linear-gradient(black 0 0) subtract,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 5' preserveAspectRatio='none'%3E%3Cpath d='M0 0C3 0 4 0 6 2.5S8 5 10 5S12 5 14 2.5S17 0 20 0Z'/%3E%3C/svg%3E") left 33px top 0 / 20px 5px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 5' preserveAspectRatio='none'%3E%3Cpath d='M0 5C3 5 4 5 6 2.5S8 0 10 0S12 0 14 2.5S17 5 20 5Z'/%3E%3C/svg%3E") left 33px bottom 0 / 20px 5px no-repeat;
 }
 .studio-action-button[data-shape="stub"] .studio-action-symbol {
   width: 30px;
@@ -85,10 +86,14 @@ button.studio-action-button[data-shape="stub"] {
   border-right: 1px dashed color-mix(in srgb, currentColor 32%, transparent);
 }
 button.studio-icon-button { width: 40px; height: 40px; }
-button.studio-icon-button[data-shape="pin"] { border-radius: 50% 50% 50% 12%; }
+button.studio-icon-button[data-shape="pin"] {
+  border-radius: 50% 50% 50% 16%;
+  corner-bottom-left-shape: squircle;
+}
 button.studio-icon-button[data-shape="bloom"]::before {
   border-radius: 0;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M14 3Q20-3 26 3Q35 2 37 12Q43 19 37 26Q37 36 27 37Q20 43 13 37Q3 36 3 26Q-3 19 3 12Q5 2 14 3Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  /* 闭合的周期样条，花瓣之间不出现尖点。 */
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' preserveAspectRatio='none'%3E%3Cpath d='M20 0.07C22.04 0.07 24.08 2.65 26.73 3.74S32.65 4.47 34.09 5.91S35.16 10.61 36.26 13.27S39.93 17.96 39.93 20S37.35 24.08 36.26 26.73S35.53 32.65 34.09 34.09S29.39 35.16 26.73 36.26S22.04 39.93 20 39.93S15.92 37.35 13.27 36.26S7.35 35.53 5.91 34.09S4.84 29.39 3.74 26.73S0.07 22.04 0.07 20S2.65 15.92 3.74 13.27S4.47 7.35 5.91 5.91S10.61 4.84 13.27 3.74S17.96 0.07 20 0.07Z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 button.studio-icon-button[aria-pressed="true"]::after {
   position: absolute;
@@ -183,8 +188,8 @@ button.studio-icon-button[aria-pressed="true"] { padding-bottom: 3px; }
   position: relative;
   width: fit-content;
   max-width: calc(100% - 42px);
-  padding: 12px 16px 4px;
-  border-radius: 18px 18px 0 0;
+  padding: 12px 6px 4px 16px;
+  border-top-left-radius: 18px;
   corner-shape: superellipse(1.3);
   background: var(--tab-face);
   line-height: 1.3;
@@ -193,11 +198,13 @@ button.studio-icon-button[aria-pressed="true"] { padding-bottom: 3px; }
 .studio-field[data-shape="tab"] > label::after {
   content: '';
   position: absolute;
-  left: 100%;
+  left: calc(100% - 1px);
   bottom: 0;
-  width: 18px;
-  height: 18px;
-  background: radial-gradient(circle at top right, transparent 17px, var(--tab-face) 18px);
+  width: 42px;
+  height: 100%;
+  background: var(--tab-face);
+  pointer-events: none;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 42 34' preserveAspectRatio='none'%3E%3Cpath d='M0 0H1C14 0 14 0 21 17S28 34 41 34H0Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
 .studio-field[data-shape="tab"] .studio-entry {
   background: var(--tab-face);
@@ -239,7 +246,7 @@ button.studio-icon-button[aria-pressed="true"] { padding-bottom: 3px; }
   background: var(--secondary);
   mask: linear-gradient(currentColor 0 0) top / 100% calc(100% - 39px) no-repeat,
     linear-gradient(currentColor 0 0) left / calc(100% - 109px) 100% no-repeat,
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 110 40'%3E%3Cpath d='M0 0H110Q110 10 96 10H38C13 10 28 40 2 40H0Z'/%3E%3C/svg%3E") right bottom / 110px 40px no-repeat;
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 110 40' preserveAspectRatio='none'%3E%3Cpath d='M0 0H110V1C110 10 110 10 96 10H42C29 10 29 10 22 25S15 40 2 40H0Z'/%3E%3C/svg%3E") right bottom / 110px 40px no-repeat;
 }
 .studio-memo[data-shape="pocket"] small {
   margin-right: -14px;

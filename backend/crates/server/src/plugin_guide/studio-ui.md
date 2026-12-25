@@ -48,4 +48,6 @@ export function ConnectForm({ connect, busy }: {
 
 ### 交付前
 
+异形控件先看轮廓的接缝。文件夹的凸肩、票根的内凹、连接按钮的收腰、输入框页签和计数区都应与直边平滑相切。优先选用公共变体，不用半圆挖孔或叠加矩形重画；自定义轮廓只作用于背景层，保留焦点和命中区域。
+
 组件和 Portal 都继承主题插件的语义变量，尤其是 --studio-control-ink / --studio-control-on-ink、--studio-control-accent / --studio-control-on-accent、--studio-control-danger。不要在业务页面覆盖根主题或写死皮肤颜色。常规矩形用连续圆角，胶囊和正圆保持原形。核对默认与替换主题、撤销恢复、窄窗口长文案、键盘焦点、禁用／加载／错误、减少动态效果；不靠颜色或动效单独传递状态。

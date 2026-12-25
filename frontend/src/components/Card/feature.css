@@ -57,16 +57,21 @@
 .studio-feature-card[data-shape="folder"]::before { top: 18px; border-top-left-radius: 0; }
 .studio-feature-card[data-shape="folder"]::after {
   inset: 0 auto auto 0;
-  width: 46%;
+  width: calc(46% + 22px);
   height: 36px;
-  border-radius: 24px 36px 0 0;
+  border-top-left-radius: 24px;
   corner-shape: superellipse(1.25);
   background: var(--face);
+  /* 双曲段在拐点对称，上下端水平且曲率为零，平接 18px 高差的两条顶边。 */
+  mask: linear-gradient(black 0 0) left / calc(100% - 49px) 100% no-repeat,
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 36'%3E%3Cpath d='M0 0H1C16 0 16 0 25 9S34 18 49 18H50V36H0Z'/%3E%3C/svg%3E") right / 50px 100% no-repeat;
 }
 
 .studio-feature-card[data-shape="ticket"]::before {
-  mask: radial-gradient(circle at left 74px, transparent 9px, black 10px) left / 51% 100% no-repeat,
-        radial-gradient(circle at right 74px, transparent 9px, black 10px) right / 51% 100% no-repeat;
+  /* 以 74px 撕线为中心扣除两个平滑凹口，边缘与卡片侧边相切。 */
+  mask: linear-gradient(black 0 0) subtract,
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 40' preserveAspectRatio='none'%3E%3Cpath d='M0 0C0 6 0 7 5 11S10 16 10 20S10 25 5 29S0 34 0 40Z'/%3E%3C/svg%3E") left 0 top 54px / 10px 40px no-repeat,
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 40' preserveAspectRatio='none'%3E%3Cpath d='M10 0C10 6 10 7 5 11S0 16 0 20S0 25 5 29S10 34 10 40Z'/%3E%3C/svg%3E") right 0 top 54px / 10px 40px no-repeat;
 }
 .studio-feature-card[data-shape="ticket"]::after {
   inset: 73px 20px auto;
