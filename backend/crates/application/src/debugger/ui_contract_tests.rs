@@ -287,6 +287,25 @@ fn ui_action_accepts_every_action_and_preserves_original_field_names() {
 }
 
 #[test]
+fn navigate_location_is_exclusive_and_session_scoped() {
+    let tool = DebugTool::UiAction;
+    let input = json!({"action":{"type":"navigate","locationId":"view:main","confirmed":true}});
+    valid(tool, &input);
+    let decoded: UiActionInput = serde_json::from_value(input.clone()).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), input);
+    for (key, value) in [
+        ("path", json!("/devices")), ("pluginId", json!("other")), ("target", node()),
+        ("click", json!(true)), ("command", json!("run")), ("confirmed", json!(false)),
+        ("locationId", json!(" ")), ("locationId", Value::Null),
+    ] {
+        let mut bad = input.clone();
+        bad["action"][key] = value;
+        invalid(tool, &bad);
+    }
+    invalid(tool, &json!({"action":{"type":"navigate","confirmed":true}}));
+}
+
+#[test]
 fn mutating_actions_require_nested_confirmation_even_with_other_authorization() {
     for kind in ["click", "scroll", "fill", "select", "navigate"] {
         let mut unconfirmed = action(kind);

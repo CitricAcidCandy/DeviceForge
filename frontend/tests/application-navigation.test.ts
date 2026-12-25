@@ -25,6 +25,73 @@ function createFixture(t: test.TestContext) {
   return { manager, window, root, register, async load() { await manager.load('consumer'); return current; } };
 }
 
+test('功能索引：旧面板自动发现、数据行合并、隐私过滤、跨插件定位、卸载与重建', async t => {
+  const { manager, register, load, root } = createFixture(t);
+  const ctx = await load();
+  assert.equal(ctx.plugins?.featureIndex, 1);
+  let clicks = 0, changes = 0;
+  const list = async () => (await ctx.plugins!.list()).find(p => p.pluginId === 'explorer')?.locations ?? [];
+  const tick = () => new Promise(resolve => setTimeout(resolve, 110));
+  register({ id: 'explorer', version: '1', apiVersion: 2,
+    featureIndex: [{ id: 'create', type: 'button', title: '新建项目', keywords: ['create'] }],
+    panels: [{ id: 'explorer.main', title: '主面板', async mount(container, host) {
+      container.innerHTML = '<details><summary>项目管理</summary><button data-df-control-id="create">新建</button></details>' +
+        '<input placeholder="搜索项目" value="PRIVATE"><input type="password" aria-label="PRIVATE">' +
+        '<div data-df-search="off"><button>PRIVATE</button></div><button data-df-control-id="download" data-df-public="true">导出</button>' +
+        '<button data-df-control-id="hidden">PRIVATE</button><div data-deviceforge-plugin="other"><button>PRIVATE</button></div>' +
+        '<table><tbody>' + '<tr><td>PRIVATE</td><td><button>编辑</button><button>删除</button></td></tr>'.repeat(100) + '</tbody></table>';
+      for (const b of container.querySelectorAll('button')) {
+        b.onclick = () => { clicks++; };
+        b.getClientRects = () => [b.getBoundingClientRect()] as unknown as DOMRectList;
+      }
+      host.navigation!.registerControl!({ id: 'hidden', title: 'PRIVATE', type: 'button', searchable: false });
+      return () => {};
+    } }] });
+  await manager.load('explorer');
+  const entry = (await list()).find(l => l.title === '新建项目')!;
+  assert.equal(entry.source, 'static');
+  assert.equal(entry.mounted, false);
+  const unsubscribe = ctx.plugins!.subscribe(() => changes++);
+  await manager.mount('explorer', 'explorer.main');
+  const mounted = await list();
+  assert.equal(mounted.filter(l => l.title === '编辑').length, 1);
+  assert.equal(mounted.filter(l => l.title === '删除').length, 1);
+  assert.doesNotMatch(JSON.stringify(mounted), /PRIVATE/);
+  assert.equal(mounted.find(l => l.locationId === entry.locationId)?.mounted, true);
+  assert.equal(mounted.filter(l => l.title === '新建').length, 0);
+  const request = { pluginId: 'explorer', locationId: entry.locationId, highlight: false };
+  const result = await ctx.navigation!.reveal(request);
+  assert.equal(result.ok, true);
+  assert.ok(result.steps?.includes('expand:details'));
+  assert.equal(root.querySelector('details')?.open, true);
+  ctx.navigation!.registerFeature!({ id: 'export', title: '增强导出', targets: [{pluginId: 'explorer', controlId: 'download'}] });
+  const feature = (await ctx.plugins!.list()).find(p => p.pluginId === 'consumer')!.locations.find(l => l.feature)!;
+  assert.equal((await ctx.navigation!.reveal({ pluginId: 'consumer', locationId: feature.locationId, highlight: false })).ok, true);
+  const input = root.querySelector('input')!;
+  const previous = mounted.find(l => l.title === '搜索项目')!;
+  assert.equal(previous.source, 'automatic');
+  input.disabled = true;
+  await tick();
+  assert.equal((await list()).find(l => l.locationId === previous.locationId)?.reason, 'disabled');
+  input.dataset.dfSearch = 'off';
+  await tick();
+  assert.ok(!(await list()).some(l => l.locationId === previous.locationId));
+  const report = await manager.inspectApplication('explorer');
+  assert.ok(report?.function_index.merged.some(m => m.count === 100));
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE/);
+  await manager.unmount('explorer', 'explorer.main');
+  assert.equal((await list()).find(l => l.title === '导出')?.mounted, false);
+  await manager.mount('explorer', 'explorer.main');
+  assert.equal((await list()).find(l => l.title === '搜索项目')?.locationId, previous.locationId);
+  await manager.unload('explorer');
+  assert.deepEqual(await list(), []);
+  await manager.load('explorer');
+  assert.ok(!(await list()).some(l => l.source === 'automatic'));
+  assert.equal(clicks, 0);
+  assert.ok(changes > 0);
+  await unsubscribe();
+});
+
 test('功能声明仅引用公开锚点，解析多目标、异步挂载、失效和重载；不调用业务动作', async t => {
   const { manager, register, load, root } = createFixture(t);
   const consumer = await load();
@@ -158,7 +225,7 @@ test('声明的控件跨异步父容器、折叠区定位，清理后不残留�
   const { manager, register, load, root } = createFixture(t);
   const ctx = await load();
   const presented: string[] = [];
-  let clicks = 0, scroll = 0, changed = 0;
+  let clicks = 0, scroll = 0, changed = 0, denied = '';
   const release = ctx.plugins!.subscribe(() => changed++);
   const doc = root.ownerDocument;
   const container = doc.createElement('section');
@@ -186,7 +253,7 @@ test('声明的控件跨异步父容器、折叠区定位，清理后不残留�
           nav.bindControl!(button, 'sample');
         }, 30);
       } });
-    nav.registerControl!({ id: 'denied', type: 'switch', title: '权限', available: false, reason: 'permission_denied' });
+    denied = nav.registerControl!({ id: 'denied', type: 'switch', title: '权限', available: false, reason: 'permission_denied' }).locationId;
     assert.throws(() => nav.registerControl!({ id: 'sample', title: '重复', type: 'button' }));
   } });
   await manager.load('controls');
@@ -207,8 +274,8 @@ test('声明的控件跨异步父容器、折叠区定位，清理后不残留�
   assert.equal(clicks, 0);
   assert.deepEqual(presented, ['tab', 'sample']);
   assert.equal(manager.applicationDiagnostics('consumer')?.last_reveal?.highlightState, 'disabled');
-  assert.equal((await ctx.navigation!.reveal({ ...request,
-    locationId: entries.find(l => l.title === '权限')!.locationId })).code, 'permission_denied');
+  assert.ok(!entries.some(l => l.title === '权限'));
+  assert.equal((await ctx.navigation!.reveal({ ...request, locationId: denied })).code, 'permission_denied');
   await manager.unload('controls');
   assert.deepEqual(await list(), []);
   assert.ok(changed > 0);

@@ -70,6 +70,36 @@ fn assert_document_shape(response: &Value, expected_count: usize) {
     }
 }
 
+#[test]
+fn embedded_function_directory_matches_snapshot() {
+    let snapshot: GuideSnapshot = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../vendor/deviceforge-plugin-guide/plugin-guide.json"
+    )))
+    .unwrap();
+    assert_eq!(
+        (snapshot.guide_version, snapshot.compatibility_version),
+        (12, 12)
+    );
+    let checked =
+        apk_application::plugin_guides::embedded(snapshot.documents, snapshot.guide_version)
+            .unwrap();
+    assert_eq!(checked.content_sha256, snapshot.content_sha256);
+    let builtin = catalog::builtin().unwrap();
+    assert_eq!(builtin.guide_version, checked.guide_version);
+    assert_eq!(builtin.documents.len(), checked.documents.len());
+    for (actual, expected) in builtin.documents.iter().zip(&checked.documents) {
+        assert_eq!(actual.target, expected.target);
+        assert_eq!(actual.topic, expected.topic);
+        assert!(
+            actual.content.replace("\r\n", "\n") == expected.content.replace("\r\n", "\n"),
+            "{}/{}",
+            actual.target,
+            actual.topic
+        );
+    }
+}
+
 #[tokio::test]
 async fn current_preserves_three_targets_and_eight_topics_without_network_or_document_metadata() {
     let store = Arc::new(MemoryStore::default());

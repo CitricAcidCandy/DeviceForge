@@ -1,5 +1,6 @@
 import type { ControlRegistration, Dispose, NavigationAccess } from '../plugin-sdk/index.ts';
 import { display } from './plugin-directory-inventory.ts';
+import { createFunctionIndex } from './function-index.ts';
 
 export function controlId(id: string) {
   if (typeof id !== 'string' || !id.trim() || id.length > 200) throw new Error('控件 ID 无效');
@@ -28,6 +29,8 @@ export function unavailable(control: Control): string | null {
 }
 export function createControlRegistry() {
   const entries = new Set<Control>();
+  const index = createFunctionIndex(notify);
+  const bound = new Map<HTMLElement, Set<{ pluginId: string; locationId: string }>>();
   const features = new Set<Feature>();
   const listeners = new Set<() => void>();
   function notify() { for (const listener of listeners) listener(); }
@@ -35,7 +38,7 @@ export function createControlRegistry() {
     return Object.freeze((input ?? []).map(display).filter(Boolean));
   }
   return {
-    entries, features, notify,
+    entries, features, notify, index, bound,
     registerFeature(pluginId: string, generation: number, signal: AbortSignal, track: (fn: Dispose) => Dispose,
       input: FeatureInput) {
       signal.throwIfAborted();
@@ -97,6 +100,6 @@ export function createControlRegistry() {
       notify();
       return { locationId, dispose };
     },
-    clear() { entries.clear(); features.clear(); listeners.clear(); },
+    clear() { entries.clear(); features.clear(); listeners.clear(); bound.clear(); index.clear(); },
   };
 }

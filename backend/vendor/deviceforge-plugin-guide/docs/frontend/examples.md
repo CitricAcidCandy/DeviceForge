@@ -459,7 +459,7 @@ deviceforge plugin pack examples/extensions/automation/manifest.json --out dist-
 
 依次用现有本地导入或 CLI 安装生成的 ZIP，并按启用意图激活。不要为了示例添加宿主清单字段或把模拟结果当作真实设备验收。四项示例的预期与验收边界见 `validation` 主题。
 
-## 应用交互示例（0.4.2 本地包）
+## 应用交互示例（0.4.3 本地包）
 
 独立 SDK 示例 examples/plugin-finder 使用 Mod+K 打开全局模态，订阅插件目录并以 pluginId 和 locationId 定位。第三方自己实现检索、排序与历史；不读取宿主私有 DOM。先检查各入口 version === 1；无快捷键时可由自有入口打开。
 
@@ -494,4 +494,27 @@ if (location.feature && location.available && context.navigation) {
   const result = await context.navigation.reveal({ pluginId, locationId })
   if (!result.ok) console.warn(result.code)
 }
+~~~
+
+## 静态功能目录示例（SDK 0.4.3）
+
+插件内的 controls.json：
+
+~~~json
+[{"id":"settings.proxy","title":"代理设置","type":"button","viewId":"settings","group":"网络","description":"查看代理设置","keywords":["代理"],"priority":10,"publicAnchor":true}]
+~~~
+
+启用 JSON 模块导入后，在现有 WebPlugin 对象中展开 ...directory：
+
+~~~ts
+import type { WebPlugin } from "@deviceforge/plugin-sdk";
+import controls from "./controls.json";
+const directory = { featureIndex: controls } satisfies Pick<WebPlugin, "featureIndex">;
+~~~
+
+settings 视图中对应节点如下。第二个按钮用于验证子树排除；按 validation 主题的 function_index 步骤核对，不执行按钮动作。
+
+~~~html
+<button data-df-control-id="settings.proxy" data-df-title="代理设置" data-df-public="true">代理设置</button>
+<div data-df-search="off"><button>临时操作</button></div>
 ~~~

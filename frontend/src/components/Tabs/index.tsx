@@ -1,3 +1,4 @@
+import { controlProps, type ControlAttributes } from '../../../plugins/business-kit/src/react/control.ts';
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { StudioCount, studioSegmentClass } from '../StudioControls/index.tsx';
@@ -66,10 +67,10 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
   );
 }
 
-export function StudioTabsTrigger({ count, children, className, ...props }: React.ComponentProps<typeof TabsTrigger> & {
+export function StudioTabsTrigger({ count, children, className, ...props }: React.ComponentProps<typeof TabsTrigger> & ControlAttributes & {
   count?: number; 'data-current'?: boolean;
 }) {
-  return <TabsTrigger {...props} className={cn(studioSegmentClass, '@max-[640px]:min-h-8 @max-[640px]:flex-none', className)}>
+  return <TabsTrigger {...props} {...controlProps(props, props['aria-label'] ?? children)} className={cn(studioSegmentClass, '@max-[640px]:min-h-8 @max-[640px]:flex-none', className)}>
     {children}{count !== undefined && <StudioCount active={Boolean(props['data-current'])}>{count}</StudioCount>}
   </TabsTrigger>;
 }

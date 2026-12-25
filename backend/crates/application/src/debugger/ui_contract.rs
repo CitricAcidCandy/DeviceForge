@@ -273,8 +273,15 @@ pub enum UiAction {
         #[schemars(with = "u32", range(max = 10000))]
         timeout_ms: Option<u32>,
     },
+    #[schemars(extend("oneOf" = [{"required":["path"]},{"required":["locationId"]}]))]
     Navigate {
-        path: UiText,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "UiText")]
+        path: Option<UiText>,
+        /// 仅定位当前会话选中插件的公开位置，不执行点击或命令。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "UiText")]
+        location_id: Option<UiText>,
         #[schemars(extend("const" = true))]
         confirmed: bool,
     },
@@ -490,6 +497,13 @@ pub(super) fn validate(tool: DebugTool, parameters: &Value) -> Result<()> {
                 ));
             }
             if let Some(kind) = action.get("type").and_then(Value::as_str) {
+                if kind == "navigate" && action.get("path").is_none() && action.get("locationId").is_none() {
+                    return Err(invalid(
+                        "parameters.action.path",
+                        "必须且只能提供 path 或 locationId 之一",
+                        json!({"action":{"type":"navigate","locationId":"view:main","confirmed":true}}),
+                    ));
+                }
                 let checked = schemas.actions.get(kind).ok_or_else(|| {
                     invalid(
                         "parameters.action.type",

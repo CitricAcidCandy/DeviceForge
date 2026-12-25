@@ -115,3 +115,4 @@ tmp/
 .DS_Store
 Thumbs.db
 Desktop.ini
+/scripts/function-index-check/.edge-*/

@@ -87,7 +87,6 @@ export interface PluginLifecycleObservation {
 export function createPluginManager(options: ManagerOptions) {
   const registry = options.extensionRegistry ?? createExtensionRegistry();
   const timeouts = lifecycleTimeouts(options.timeouts);
-  const mounts = createExtensionMounts(timeouts);
   const sources = new Map<string, TrustedRegistration>();
   const running = new Map<string, Runtime>();
   const diagnosticSnapshot = () => [...running.values()].map(({ id, generation, state, plugin, panels }) => ({
@@ -98,7 +97,9 @@ export function createPluginManager(options: ManagerOptions) {
     const runtime = running.get(id);
     return runtime && { generation: runtime.generation, signal: runtime.scope.context.signal };
   }, options.isPlatformContainer ?? (() => false));
+  const mounts = createExtensionMounts(timeouts, application.observeRoot);
   const workspaceMounts = createWorkspaceMounts({
+    observeRoot: application.observeRoot,
     registry: registry.workspaces,
     timeouts,
     ...(options.decorateWorkspaceMount ? { decorateMount: options.decorateWorkspaceMount } : {}),
@@ -259,7 +260,7 @@ export function createPluginManager(options: ManagerOptions) {
         true,
         plugin.version,
       );
-      runtime.context = application.attach(id, runtime.context);
+      runtime.context = application.attach(id, runtime.context, plugin.featureIndex);
       if (plugin.contributions)
         runtime.scope.track(
           registry.register(
@@ -319,6 +320,7 @@ export function createPluginManager(options: ManagerOptions) {
       if (typeof release !== 'function') throw new Error('面板挂载必须返回释放函数');
       scope.track(release);
       scope.context.navigation?.bind(root, 'panel:' + panelId);
+      application.observeRoot(root, id, runtime.generation, 'panel:' + panelId, scope.context.signal);
       active(runtime);
       if (scope.context.signal.aborted)
         throw new HostError('cancelled', 'panel_unmounted', '面板已撤销');
@@ -528,6 +530,7 @@ export function createPluginManager(options: ManagerOptions) {
     diagnosticSnapshot,
     applicationDiagnostics: application.diagnostics,
     inspectApplication: application.inspect,
+    revealApplication: application.reveal,
     // 每个插件仅保留最近一条清理诊断；成功新代不会抹掉旧故障，也不受其封锁。
     cleanupSnapshot: (): readonly CleanupDiagnostic[] => [...cleanupFailures.values()],
     workspaceCleanupSnapshot: workspaceMounts.cleanupSnapshot,

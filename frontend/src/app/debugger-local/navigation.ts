@@ -1,4 +1,4 @@
-import type { LocalDebuggerOptions, HostDebugRoute } from './types.ts';
+import type { LocalDebuggerOptions, HostDebugRoute, ResolvedTarget } from './types.ts';
 import { bounded, fail, text } from './validation.ts';
 
 export function readHostRoutes(options: LocalDebuggerOptions): readonly HostDebugRoute[] {
@@ -13,6 +13,15 @@ export function readHostRoutes(options: LocalDebuggerOptions): readonly HostDebu
     if ((route.slotIds?.length ?? 0) > 128) return fail('limit_exceeded', '单个路由的公开槽位最多128项');
     return { path, label: text(route.label, '路由名称'), ...(route.slotIds ? { slotIds: route.slotIds.map((id) => text(id, '槽位标识')) } : {}) };
   });
+}
+export async function revealLocation(options: LocalDebuggerOptions, target: ResolvedTarget,
+  locationId: string, signal: AbortSignal) {
+  const manager = options.manager();
+  const reveal = manager.revealApplication;
+  if (!reveal) return fail('capability_unavailable', '宿主未提供插件位置定位能力');
+  const current = AbortSignal.any([signal, AbortSignal.timeout(10000)]);
+  const result = await bounded(() => reveal.call(manager, target.plugin_id, locationId, current), current, true);
+  return { status: result.ok ? 'applied' : 'failed', reveal: result, businessOutcome: 'unknown' };
 }
 export async function navigate(options: LocalDebuggerOptions, path: string, confirmed: boolean, signal: AbortSignal) {
   const callback = options.navigate;

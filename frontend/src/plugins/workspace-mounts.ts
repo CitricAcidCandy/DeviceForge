@@ -16,6 +16,7 @@ export interface WorkspaceMountDiagnostic {
   readonly error: unknown;
 }
 export interface WorkspaceMountOptions {
+  readonly observeRoot?: import('./function-index.ts').ObserveRoot;
   readonly registry: ReturnType<typeof createWorkspaceRegistry>;
   readonly contextFor: (pluginId: string, generation: number) => HostContext | null | Promise<HostContext | null>;
   readonly timeouts?: Partial<LifecycleTimeouts>;
@@ -111,6 +112,8 @@ export function createWorkspaceMounts(options: WorkspaceMountOptions) {
         const release = await (options.decorateMount?.(resolved.definition.mount) ?? resolved.definition.mount)(root, context, resolved.instance);
         if (!context.signal.aborted) {
           context.navigation?.bind(root, 'view:' + resolved.definition.id);
+          options.observeRoot?.(root, resolved.owner.pluginId, resolved.owner.generation,
+            'view:' + resolved.definition.id, context.signal);
           context.navigation?.bind(root, 'page:' + resolved.definition.id);
         }
         return release;

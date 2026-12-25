@@ -11,6 +11,7 @@ export function createApplicationAccess(controller: object, readRuntime: () => r
     ? createGlobalInput(document) : null;
   const reports = new Map<string, () => { last_reveal: RevealResult | null }>();
   const directories = new Map<string, PluginDirectoryAccess>();
+  const revealers = new Map<string, (locationId: string, signal: AbortSignal) => Promise<RevealResult>>();
   async function inspect(id: string) {
     const directory = directories.get(id);
     if (!directory) return null;
@@ -30,14 +31,22 @@ export function createApplicationAccess(controller: object, readRuntime: () => r
             navigation.mounted(feature.targetPluginId, feature.targetLocationId) });
       }
     }
-    return { ...reports.get(id)?.(), anchors, feature_links };
+    const items = plugins.find(plugin => plugin.pluginId === id)?.locations ?? [];
+    const counts: Record<string, number> = {};
+    for (const item of items) {
+      const source = item.source ?? 'entry';
+      counts[source] = (counts[source] ?? 0) + 1;
+    }
+    return { ...reports.get(id)?.(), anchors, feature_links,
+      function_index: { items, counts, ...navigation.controls.index.diagnostics(id) } };
   }
-  function attach(id: string, context: HostContext): HostContext {
+  function attach(id: string, context: HostContext, declarations?: readonly import('../plugin-sdk/index.ts').StaticControl[]) {
+    navigation.controls.index.start(id, owner(id)?.generation ?? 0, context.signal, declarations);
     const directory = createPluginDirectory(context, readRuntime, navigation.isAlias, navigation.controls);
     let last: RevealResult | null = null;
     const create = scopeApplication((signal, track) => {
       const plugins: PluginDirectoryAccess = {
-        version: 1,
+        version: 1, featureIndex: 1,
         async list() {
           signal.throwIfAborted();
           const result = await directory.plugins.list();
@@ -59,6 +68,10 @@ export function createApplicationAccess(controller: object, readRuntime: () => r
     });
     const access = create(context.signal, context.onDispose);
     directories.set(id, directory.plugins);
+    if (access.navigation) {
+      const nav = access.navigation;
+      revealers.set(id, (locationId, signal) => nav.reveal({ pluginId: id, locationId, signal, highlight: true }));
+    }
     reports.set(id, () => ({
       features: 1,
       shortcuts: access.shortcuts?.version ?? 0, overlays: access.overlays?.version ?? 0,
@@ -67,10 +80,13 @@ export function createApplicationAccess(controller: object, readRuntime: () => r
       shortcut_status: access.shortcuts?.list() ?? [], last_reveal: last ? { ...last } : null,
     }));
     context.onDispose(() => {
-      if (directories.get(id) === directory.plugins) { directories.delete(id); reports.delete(id); }
+      if (directories.get(id) === directory.plugins) { directories.delete(id); reports.delete(id); revealers.delete(id); }
     });
     return Object.freeze({ ...context, ...access });
   }
-  return { attach, inspect, diagnostics: (id: string) => reports.get(id)?.() ?? null,
-    dispose() { navigation.dispose(); reports.clear(); directories.clear(); return input?.dispose(); } };
+  async function reveal(id: string, locationId: string, signal: AbortSignal): Promise<RevealResult> {
+    return revealers.get(id)?.(locationId, signal) ?? { ok: false, code: 'plugin_unloaded' };
+  }
+  return { attach, inspect, reveal, observeRoot: navigation.controls.index.observe, diagnostics: (id: string) => reports.get(id)?.() ?? null,
+    dispose() { navigation.dispose(); reports.clear(); directories.clear(); revealers.clear(); return input?.dispose(); } };
 }

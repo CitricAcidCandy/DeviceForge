@@ -8,7 +8,7 @@ import { verifyAction } from './verification.ts';
 import { fail, integer, json, keys, object, text } from './validation.ts';
 import { publicOverview } from './overview.ts';
 import { currentView } from './current-view.ts';
-import { navigate } from './navigation.ts';
+import { navigate, revealLocation } from './navigation.ts';
 import { hostPick } from './host-pick.ts';
 import { isManagedPortalRoot, resolveOwnedPortalRoot } from '../portal-ownership.ts';
 
@@ -165,6 +165,12 @@ export function createLocalUi(options: LocalDebuggerOptions, entries: () => Iter
     };
     if (request?.type === 'navigate') {
       if (input.root_id !== undefined) return fail('invalid_parameters', '导航不接受挂载根');
+      if ('locationId' in request) {
+        keys(request, ['type', 'locationId', 'confirmed']);
+        if (request.confirmed !== true) return fail('invalid_parameters', '位置定位需要 confirmed=true');
+        const locationId = text(request.locationId, '插件位置标识');
+        return json(await withVerification(await revealLocation(options, target, locationId, signal)));
+      }
       const parsed = action(request);
       if (parsed.type === 'navigate') return json(await withVerification(await navigate(options, parsed.path, parsed.confirmed === true, signal)));
     }

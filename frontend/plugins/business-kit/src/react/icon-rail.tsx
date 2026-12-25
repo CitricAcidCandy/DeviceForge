@@ -1,8 +1,9 @@
+import { controlProps, type ControlAttributes } from './control.ts';
 import { useRef, useState, type ReactNode } from 'react';
 
-interface IconRailProps {
+interface IconRailProps extends ControlAttributes {
   label: string;
-  options: readonly { value: string; label: string; icon: ReactNode; accessibleLabel?: string }[];
+  options: readonly (ControlAttributes & { value: string; label: string; icon: ReactNode; accessibleLabel?: string })[];
   value: string;
   onChange(value: string): void;
   /** 按插入位置排序，调用方负责更新受控选项及选中项。 */
@@ -16,7 +17,7 @@ interface Drag {
 }
 
 /** 等宽单选条；拖动只预览位置，松手才提交。 */
-export function WorkbenchIconRail({ label, options, value, onChange, onReorder }: IconRailProps) {
+export function WorkbenchIconRail({ label, options, value, onChange, onReorder, ...attrs }: IconRailProps) {
   const start = useRef<{ pointer: number; x: number; width: number } | null>(null);
   const suppressClick = useRef(false);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -33,7 +34,7 @@ export function WorkbenchIconRail({ label, options, value, onChange, onReorder }
     if (drag.from < index && index <= drag.to) return 'translateX(-100%)';
     if (drag.to <= index && index < drag.from) return 'translateX(100%)';
   }
-  return <div role="group" aria-label={label} className="relative isolate flex min-w-0 select-none">
+  return <div {...controlProps(attrs, label)} role="group" aria-label={label} className="relative isolate flex min-w-0 select-none">
     <span aria-hidden className="absolute inset-x-0 top-1 -z-10 h-[42px] rounded-full bg-secondary" />
     {selected >= 0 && <span aria-hidden
       className="absolute top-0 left-0 -z-10 h-[50px] rounded-full bg-[var(--studio-control-ink)] motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out"
@@ -41,7 +42,7 @@ export function WorkbenchIconRail({ label, options, value, onChange, onReorder }
         transform: `translateX(calc(${selected * 100}% + ${drag?.offset ?? 0}px))` }} />}
     {options.map((option, index) => {
       const moving = drag?.from === index;
-      return <button type="button" key={option.value}
+      return <button {...controlProps(option, option.label)} type="button" key={option.value}
         title={onReorder ? option.label + ' · 拖动排序或按 Alt + ← / →' : option.label}
         aria-keyshortcuts={onReorder ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined}
         aria-label={option.accessibleLabel ?? option.label} aria-pressed={selected === index}

@@ -92,6 +92,49 @@ test('本地装配写集保持严格类型，不用断言绕过公共契约', ()
   }
 });
 
+test('navigate 只定位已选代次，拒绝跨插件、混合导航和业务动作，撤销选择中止等待', async () => {
+  const f = fixture();
+  const action = { type: 'navigate', locationId: 'view:main', confirmed: true };
+  const calls: AbortSignal[] = [];
+  let notifyStarted!: () => void;
+  const started = new Promise<void>(resolve => { notifyStarted = resolve; });
+  Object.assign(f.manager, {
+    async revealApplication(id: string, location: string, signal: AbortSignal) {
+      assert.equal(id, 'example');
+      calls.push(signal);
+      if (location === 'missing') return { ok: false, code: 'not_found' };
+      if (location === 'pending') {
+        notifyStarted();
+        await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+      }
+      return { ok: true, code: 'revealed', locationId: location, mounted: true };
+    },
+  });
+  try {
+    await f.load();
+    await assert.rejects(f.execute('ui_action', { action }), code('target_not_selected'));
+    f.local.select([f.target()]);
+    await assert.rejects(f.execute('ui_action', { action }, f.target('example', '999')), code('stale_generation'));
+    for (const extra of [{ path: '/devices' }, { pluginId: 'other' }, { command: 'run' }, { click: true },
+      { target: {} }, { confirmed: false }, { locationId: ' ' }]) {
+      await assert.rejects(f.execute('ui_action', { action: { ...action, ...extra } }), code('invalid_parameters'));
+    }
+    assert.equal(calls.length, 0);
+    assert.equal(object(object(await f.execute('inspect')).capabilities).navigate_location, true);
+    const reply = object(await f.execute('ui_action', { action }));
+    assert.equal(reply.status, 'applied');
+    assert.equal(object(reply.reveal).locationId, action.locationId);
+    const failed = object(await f.execute('ui_action', { action: { ...action, locationId: 'missing' } }));
+    assert.equal(failed.status, 'failed');
+    assert.equal(object(failed.reveal).code, 'not_found');
+    const pending = f.execute('ui_action', { action: { ...action, locationId: 'pending' } });
+    await started;
+    f.local.select([]);
+    await assert.rejects(pending, code('result_unconfirmed'));
+    assert.equal(calls[2]?.aborted, true);
+  } finally { await f.close(); }
+});
+
 test('inspect 返回公开的跨插件锚点、提供者与最近定位，不返回节点或私有控件', async () => {
   const f = fixture();
   try {
@@ -124,6 +167,12 @@ test('inspect 返回公开的跨插件锚点、提供者与最近定位，不返
     const last = object((await inspect()).last_reveal);
     assert.equal(object(last.feature).targetPluginId, 'viewer');
     assert.equal(last.highlightState, 'disabled');
+    const reply = object(await f.execute('ui_action', {
+      action: { type: 'navigate', locationId: String(link.locationId), confirmed: true },
+    }));
+    assert.equal(object(reply.reveal).ok, true);
+    assert.deepEqual((await inspect()).last_reveal, reply.reveal);
+    assert.notEqual(object(reply.reveal).highlightState, 'disabled');
     await f.manager.unload('viewer');
     const after = await inspect();
     assert.equal(records(after.feature_links)[0]?.reason, 'target_not_installed');

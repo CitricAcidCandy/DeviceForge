@@ -2,7 +2,9 @@
 
 ## 当前版本：跨插件功能定位
 
-宿主内置 `guide_version=11`、`guide_compatibility_version=11`，浏览器 SDK 0.4.2、apiVersion 2。在线缓存按版本隔离至 `plugin-guides/v11/current.json`。下方带日期的旧版本构建和在线更新记录仅为历史，不代表当前服务已升级。
+宿主当前 `guide_version=12`、`guide_compatibility_version=12`，浏览器 SDK 0.4.3、apiVersion 2。在线缓存按版本隔离至 `plugin-guides/v12/current.json`。下方带日期的旧版本构建和在线更新记录仅为历史，不代表当前服务已升级。
+
+自动功能索引：查询 frontend/sdk、frontend/examples、frontend/validation；用 deviceforge.debug_inspect 查看 capabilities.application.function_index 和 last_reveal。deviceforge.debug_ui_action 的 navigate 仅定位已选插件的公开位置，须显式确认，不执行命令。
 
 增强插件零适配，ApkTool 原包不改。控件所有者通过 `publicAnchor: true` 和 `sources` 提供定位依据。设备名称解析按 `deviceforge_devices.profiles@1` 精确匹配锚点所有者定义的扩展点和 active 浏览器贡献；应用名称解析按 `/api/v2/plugins` 中 loaded 服务器组件的 operations[] 精确匹配 `plugin.apktool_package_names.resolve`，不执行任务。同提供者同目标主动声明优先。
 

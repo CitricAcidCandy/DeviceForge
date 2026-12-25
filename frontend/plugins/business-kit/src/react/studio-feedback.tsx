@@ -1,3 +1,4 @@
+import { controlProps, type ControlAttributes } from './control.ts';
 import type { ReactNode } from 'react';
 import { Check, Plus, Info, X } from 'lucide-react';
 import { hostUi } from '@deviceforge/plugin-sdk';
@@ -51,11 +52,11 @@ export function WorkbenchTimeline({ label, items }: {
   </ol>;
 }
 
-export function WorkbenchDisclosure({ label, children, defaultOpen = false }: {
+export function WorkbenchDisclosure({ label, children, defaultOpen = false, ...attrs }: ControlAttributes & {
   label: string; children: ReactNode; defaultOpen?: boolean;
 }) {
-  return <details className="studio-disclosure" open={defaultOpen}>
-    <summary>{label}<Plus size={16} aria-hidden /></summary>
+  return <details data-df-search={attrs['data-df-search']} className="studio-disclosure" open={defaultOpen}>
+    <summary {...controlProps(attrs, label)}>{label}<Plus size={16} aria-hidden /></summary>
     <div>{children}</div>
   </details>;
 }

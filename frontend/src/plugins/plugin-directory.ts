@@ -4,8 +4,10 @@ import type {
 import { legacyModuleRoute } from './extensions/legacy-modules.ts';
 import { display, inventory, newPlugin } from './plugin-directory-inventory.ts';
 import { unavailable, type Control, type Feature, type createControlRegistry } from './control-registry.ts';
+import { liveNodes, type IndexedControl } from './function-index.ts';
 
 export interface DirectoryTarget {
+  indexed?: IndexedControl;
   pageOwner?: string;
   link?: { feature: Feature; target?: DirectoryTarget };
   control?: Control;
@@ -183,10 +185,61 @@ export function createPluginDirectory(context: HostContext, readRuntime?: () => 
       plugins.set(pluginId, plugin);
     }
     for (const control of pending) include(control);
+    // Only host-assigned mount roots feed this index. An arbitrary navigation.bind target is never scanned.
+    for (const indexed of controls?.index.entries() ?? []) {
+      const { pluginId, generation, locationId, id, type, title, origin } = indexed;
+      if (indexed.signal.aborted || (readRuntime && generations.get(pluginId) !== generation)) continue;
+      const plugin = plugins.get(pluginId);
+      if (!plugin || plugin.enabled === false) continue;
+      const list = targets.get(pluginId) ?? [];
+      const container = list.find(t => t.locationId === indexed.container);
+      const viewId = indexed.viewId ?? (container?.surface === 'view' ? container.entryId : undefined);
+      const destinations = pages.filter(p => p.pluginId === pluginId &&
+        (indexed.pageId ? indexed.pageId === p.id : container?.route ? p.route === container.route :
+          !viewId || p.viewId === viewId || p.id === viewId));
+      const page = destinations.length === 1 ? destinations[0] : undefined;
+      const route = page?.route ?? container?.route;
+      const instances = liveNodes(indexed);
+      const existing = list.find(t => t.locationId === locationId || t.control &&
+        (instances.some(([node]) => [...controls?.bound.get(node) ?? []].some(b =>
+          b.pluginId === pluginId && b.locationId === t.locationId)) ||
+          t.location.title === title && t.location.controlType === type && (!route || !t.route || t.route === route)));
+      if (existing) {
+        if (existing.control && existing.locationId === locationId) existing.indexed = indexed;
+        continue;
+      }
+      const mounted = instances.length > 0;
+      const closed = instances.some(([node]) => node.closest('details:not([open])'));
+      const manual = mounted ? instances.every(([node, instance]) => {
+        for (let el: HTMLElement | null = node; el && el !== instance.root; el = el.parentElement) {
+          if (el.matches('[hidden],[aria-hidden="true"],dialog:not([open])') ||
+              el.style.display === 'none' || el.style.visibility === 'hidden') return true;
+        }
+        return false;
+      })
+        : indexed.manual;
+      const reason = indexed.pageId && !page || indexed.container && !container ? 'location_not_found'
+        : route && duplicates.has(route) ? 'unavailable' : container?.location.reason ??
+        (mounted && instances.every(([, value]) => value.meta.disabled) ? 'disabled'
+          : manual ? 'manual_required' : !mounted && !route ? 'not_mounted' : null);
+      const path = [...new Set([display(page?.title), container?.location.title ?? '', ...indexed.path, title].filter(Boolean))];
+      const location: PluginLocation = { pluginId, locationId, title, path, surface: 'control', controlType: type,
+        ...(indexed.publicAnchor && { anchorId: id }), ...(page && { pageId: page.id }), ...(viewId && { viewId }),
+        keywords: [...indexed.keywords ?? []], description: indexed.description ?? '', priority: indexed.priority ?? 0,
+        requirements: [...container?.location.requirements ?? [], ...(manual ? ['manual:open_container'] : [])],
+        available: !reason, reason, mounted, precise: mounted && !manual, autoExpand: !!closed || !!route && !manual,
+        source: origin, confidence: mounted ? 'high' : 'medium' };
+      list.push({ pluginId, generation, locationId, entryId: id, surface: 'control', location, indexed,
+        ...(container?.surface === 'view' && { parent: container }),
+        ...(page && { pageOwner: page.pluginId }), ...(route && { route }) });
+      targets.set(pluginId, list);
+    }
+    for (const [id, list] of targets) targets.set(id, list.filter(t => t.control?.searchable !== false));
     // Only explicit anchors from this snapshot can be destinations. Never chain features or resolve aliases.
     const anchors = new Map<string, DirectoryTarget>();
     for (const entries of targets.values()) for (const entry of entries) {
-      if (entry.location.anchorId) anchors.set(entry.pluginId + ':' + entry.location.anchorId, entry);
+      if (entry.location.anchorId && entry.location.reason !== 'permission_denied')
+        anchors.set(entry.pluginId + ':' + entry.location.anchorId, entry);
     }
     const features = [...controls?.features ?? []].filter(f => !f.signal.aborted &&
       (!readRuntime || generations.get(f.pluginId) === f.generation));
@@ -256,6 +309,36 @@ export function createPluginDirectory(context: HostContext, readRuntime?: () => 
       }
       targets.set(pluginId, list);
     }
+    const bound = new Set<string>();
+    for (const [node, bindings] of controls?.bound ?? []) {
+      if (node.isConnected) for (const b of bindings) bound.add(b.pluginId + ':' + b.locationId);
+    }
+    for (const [pluginId, entries] of targets) {
+      const plugin = plugins.get(pluginId);
+      for (const target of entries) {
+        const location = target.location;
+        const actual = target.link?.target ?? target;
+        const control = actual.control;
+        const source = target.link ? 'feature' : target.control ? 'registered' : location.source ?? 'entry';
+        const page = pages.find(p => p.route === actual.route);
+        const viewId = actual.location.viewId ?? actual.view?.viewId ?? (actual.surface === 'view' ? actual.entryId : page?.viewId);
+        const pageId = actual.location.pageId ?? page?.id;
+        const mounted = actual.location.mounted ?? (bound.has(actual.pluginId + ':' + actual.locationId) ||
+          !!(actual.indexed && liveNodes(actual.indexed).length));
+        const commands = (extensions?.commands ?? []).filter(c => c.pluginId === pluginId &&
+          c.generation === target.generation && display(c.title) === location.title);
+        const logicalId = pageId && ['page','sidebar','view','workspace'].includes(target.surface)
+          ? pluginId + ':page:' + pageId : pluginId + ':' + target.locationId;
+        target.location = { ...location, source, pluginId, logicalId, functionId: location.feature?.id ?? target.entryId,
+          ...(commands.length && { keywords: [...new Set([...location.keywords ?? [], ...commands.map(c => c.id)])] }),
+          providerPluginId: pluginId, targetPluginId: location.feature?.targetPluginId ?? pluginId,
+          ...(plugin?.packageId && { packageId: plugin.packageId }), ...(pageId && { pageId }), ...(viewId && { viewId }),
+          description: display(location.feature?.description ?? control?.description ?? location.description),
+          priority: control?.priority ?? location.priority ?? 0, mounted,
+          precise: actual.location.precise ?? (mounted && !!control), autoExpand: actual.location.autoExpand ?? !!(control?.present || actual.route),
+          confidence: actual.location.confidence ?? (control ? 'high' : 'medium') };
+      }
+    }
     return { plugins, targets };
   }
 
@@ -299,12 +382,13 @@ export function createPluginDirectory(context: HostContext, readRuntime?: () => 
 
   return {
     plugins: {
-      version: 1, subscribe,
+      version: 1, featureIndex: 1, subscribe,
       async list(): Promise<readonly DirectoryPlugin[]> {
         const { plugins, targets } = await snapshot();
         return [...plugins.values()].map(plugin => ({
-          ...plugin, locations: (targets.get(plugin.pluginId) ?? [])
-            .sort((a, b) => Number(!!(b.control || b.link)) - Number(!!(a.control || a.link))).map(target => target.location),
+          ...plugin, locations: (targets.get(plugin.pluginId) ?? []).filter(t => t.location.reason !== 'permission_denied')
+            .sort((a, b) => (b.location.priority ?? 0) - (a.location.priority ?? 0) ||
+              Number(!!(b.control || b.link || b.indexed)) - Number(!!(a.control || a.link || a.indexed))).map(target => target.location),
         }));
       },
     },

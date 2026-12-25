@@ -1,3 +1,4 @@
+import type { ControlAttributes } from '../../../plugins/business-kit/src/react/control.ts';
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../utils/classnames.ts';
@@ -41,7 +42,7 @@ function Button({
   size = 'default',
   asChild = false,
   ...props
-}: React.ComponentProps<'button'> &
+}: React.ComponentProps<'button'> & ControlAttributes &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
   }) {
@@ -53,6 +54,8 @@ function Button({
       data-size={size}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
+      {...(!asChild && size?.startsWith('icon') && !props['aria-label'] && !props['aria-labelledby'] &&
+        { 'aria-label': props.title || props['data-df-title'] })}
     />
   );
 }

@@ -1,3 +1,4 @@
+import { controlProps, type ControlAttributes } from '../../../plugins/business-kit/src/react/control.ts';
 import { useId } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '../../utils/classnames.ts';
@@ -11,7 +12,7 @@ export interface SelectFieldOption {
   readonly disabled?: boolean;
 }
 
-export type SelectFieldProps = Omit<ComponentProps<typeof Select>, 'children'> & {
+export type SelectFieldProps = ControlAttributes & Omit<ComponentProps<typeof Select>, 'children'> & {
   readonly options: readonly SelectFieldOption[];
   readonly id?: string;
   readonly label?: ReactNode;
@@ -20,6 +21,7 @@ export type SelectFieldProps = Omit<ComponentProps<typeof Select>, 'children'> &
   readonly error?: string;
   readonly className?: string;
   readonly triggerClassName?: string;
+  readonly 'aria-labelledby'?: string;
   readonly 'aria-label'?: string;
   readonly 'aria-describedby'?: string;
   readonly 'aria-invalid'?: boolean;
@@ -27,7 +29,7 @@ export type SelectFieldProps = Omit<ComponentProps<typeof Select>, 'children'> &
 
 export function SelectField({
   options, id, label, placeholder = '请选择', hint, error, className,
-  triggerClassName, 'aria-label': ariaLabel, 'aria-describedby': describedBy,
+  triggerClassName, 'aria-label': ariaLabel, 'aria-labelledby': labelledBy, 'aria-describedby': describedBy,
   'aria-invalid': ariaInvalid, ...props
 }: SelectFieldProps) {
   const generatedId = useId();
@@ -38,17 +40,18 @@ export function SelectField({
     <div className={cn('ui-select-field', className)}>
       {label !== undefined && <Label htmlFor={controlId}>{label}{props.required && <span className="ui-field-required" aria-hidden="true"> *</span>}</Label>}
       <Select {...props}>
-        <SelectTrigger
+        <SelectTrigger {...controlProps(props, label ?? ariaLabel ?? placeholder)}
           id={controlId}
           className={cn('ui-select-field-trigger', triggerClassName)}
-          aria-label={ariaLabel}
+          aria-labelledby={labelledBy}
+          aria-label={ariaLabel ?? (labelledBy || label != null ? undefined : props['data-df-title'] || placeholder)}
           aria-describedby={description || undefined}
           aria-invalid={error ? true : ariaInvalid}
           aria-required={props.required}
         >
           <SelectValue placeholder={placeholder} />
         </SelectTrigger>
-        <SelectContent position="popper" align="start">
+        <SelectContent data-df-search={props['data-df-search']} position="popper" align="start">
           {options.map((option) => (
             <SelectItem key={option.value} value={option.value} disabled={option.disabled ?? false}>
               {option.label}

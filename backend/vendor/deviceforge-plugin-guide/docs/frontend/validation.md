@@ -294,3 +294,16 @@ export default function createPlugin({ id, version, apiVersion }: Identity): Web
 分别验证目标未安装 target_not_installed、已禁用 target_disabled、未加载 target_not_loaded、缺少公开锚点 anchor_not_found、缺上下文 missing_context、无数据 no_data、节点未挂载 not_mounted。显示实际原因；恢复条件并通知变化后重新读目录再定位，不自动触发目标业务。
 
 零适配验证：保持 ApkTool 原包不变。从目录与 debug_inspect 的 feature_links 核对 source、提供者和目标，成功定位后核对 last_reveal.feature。设备名称解析 deviceforge_devices.profiles@1 应归 active 贡献浏览器组件；应用名称解析 plugin.apktool_package_names.resolve 应归 loaded 服务器组件，定位不执行任务。分别用非公开控件、错误定义者、缺失或错误版本、非 active 贡献、未加载组件和仅前缀匹配的操作验证不生成对应自动关联。相同提供者和目标另有声明时只显示 declared，撤销声明后恢复仍匹配的自动关联。
+
+## 功能目录诊断（指南 12）
+
+在当前插件调试会话调用 deviceforge.debug_inspect，查看 capabilities.application.function_index = { items, counts, excluded, merged }。items 仅含当前插件公开位置，不是全局目录。字段缺失先核对宿主能力与会话，不要判成零结果。
+
+1. 对照 context.plugins.list() 的 locations 和 counts，按 viewId、source、logicalId 区分同名项。缺项查 excluded，检查祖先 data-df-search="off"、searchable: false、公开 ID 和挂载状态；条数偏少查 merged，核对同一控件的静态、自动与登记信息是否合并。
+2. 用显式 ID 和同视图同名同类型控件复测，切换视图再查。低置信度或多候选交给用户选择。安全定位仅限当前插件。经用户确认后调用 deviceforge.debug_ui_action，session_id 使用当前已选会话，locationId 原样取自该会话 function_index.items，不传其他插件的位置，不模拟点击。参数如下：
+
+~~~json
+{"session_id":"当前已选会话ID","parameters":{"action":{"type":"navigate","locationId":"公开位置ID","confirmed":true}}}
+~~~
+
+3. 再查 capabilities.application.last_reveal 的 locationId、ok、code、mounted、highlightState，确认未触发业务操作。目录命中不等于定位或高亮完成。

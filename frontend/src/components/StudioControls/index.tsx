@@ -1,3 +1,4 @@
+import { controlProps, searchName, type ControlAttributes } from '../../../plugins/business-kit/src/react/control.ts';
 import type { ComponentProps, ReactNode } from 'react';
 import { feedback, Pressable } from '../Pressable/index.tsx';
 
@@ -63,22 +64,22 @@ export function StudioCount({ children, active }: { children: ReactNode; active:
   return <span className={`${active ? 'bg-white/15' : 'bg-[var(--studio-white)]'} min-w-5 rounded-[2px] px-1 text-center font-mono text-xs font-medium leading-[18px] tabular-nums`}>{children}</span>;
 }
 
-export function StudioSegments<Value extends string>({ label, options, value, onChange, roomy = false }: {
+export function StudioSegments<Value extends string>({ label, options, value, onChange, roomy = false, ...attrs }: ControlAttributes & {
   roomy?: boolean;
-  label: string; options: readonly { value: Value; disabled?: boolean; label: string; count?: number | undefined }[]; value: Value; onChange: (value: Value) => void;
+  label: string; options: readonly (ControlAttributes & { value: Value; disabled?: boolean; label: string; count?: number | undefined })[]; value: Value; onChange: (value: Value) => void;
 }) {
-  return <div data-slot="studio-segments" role="group" aria-label={label} className={roomy ? 'flex w-full max-w-[310px] overflow-x-auto' : 'inline-flex max-w-full overflow-x-auto'}>
-    {options.map(option => <button key={option.value} type="button" disabled={option.disabled} aria-pressed={value === option.value}
+  return <div {...controlProps(attrs, label)} data-slot="studio-segments" role="group" aria-label={label} className={roomy ? 'flex w-full max-w-[310px] overflow-x-auto' : 'inline-flex max-w-full overflow-x-auto'}>
+    {options.map(option => <button {...controlProps(option, option.label)} key={option.value} type="button" disabled={option.disabled} aria-pressed={value === option.value}
       data-state={value === option.value ? 'active' : 'inactive'} className={`${studioSegmentClass} ${roomy ? 'grow! basis-0! min-w-max' : ''}`} onClick={() => onChange(option.value)}>
       {option.label}{option.count !== undefined && <StudioCount active={value === option.value}>{option.count}</StudioCount>}
     </button>)}
   </div>;
 }
 
-export function StudioSearch({ className = '', ...props }: Omit<ComponentProps<'input'>, 'type'>) {
+export function StudioSearch({ className = '', ...props }: ControlAttributes & Omit<ComponentProps<'input'>, 'type'>) {
   return <label data-slot="studio-search" className={`motion-safe:transition-[box-shadow,color,background-color] motion-safe:duration-150 hover:bg-studio-selected focus-within:bg-card focus-within:text-foreground flex min-h-9 min-w-0 items-center gap-2 rounded-lg bg-[var(--surface-chrome)] px-3 text-[color:var(--text-muted)] focus-within:ring-2 focus-within:ring-[var(--ring)] ${className}`}>
     <StudioIcon name="search" size={16} />
-    <input type="search" {...props} className="min-w-0 flex-1 bg-transparent py-1.5 outline-none text-[13px] text-[color:var(--foreground)] placeholder:text-[color:var(--text-muted)]" />
+    <input type="search" {...props} {...controlProps(props, searchName(props))} aria-label={searchName(props)} className="min-w-0 flex-1 bg-transparent py-1.5 outline-none text-[13px] text-[color:var(--foreground)] placeholder:text-[color:var(--text-muted)]" />
   </label>;
 }
 

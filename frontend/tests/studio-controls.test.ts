@@ -9,7 +9,8 @@ const browser = new JSDOM('<!doctype html><main></main>', { url: 'https://studio
 const { window } = browser;
 const saved = new Map<string, PropertyDescriptor | undefined>();
 for (const [name, value] of Object.entries({
-  window, document: window.document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true,
+  window, document: window.document, HTMLElement: window.HTMLElement,
+  HTMLFormElement: window.HTMLFormElement, IS_REACT_ACT_ENVIRONMENT: true,
 })) {
   saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
@@ -83,6 +84,7 @@ test('密码显隐保留输入值，错误说明与字段关联', async () => {
   for (const type of ['text', 'password']) {
     await act(async () => main.querySelector('button')!.click());
     assert.equal(input.type, type);
+    assert.ok(input.closest('[data-df-search="off"]'));
     assert.equal(input.value, 'test');
   }
 });
@@ -132,4 +134,33 @@ test('进度与仪表把读数约束在百分比范围', async () => {
     h(kit.WorkbenchMeter, { label: '负载', percent: -1 }))));
   assert.equal(main.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow'), '100');
   assert.equal(main.querySelector('[role="meter"]')?.getAttribute('aria-valuenow'), '0');
+});
+
+test('公开声明只落到操作节点，不从字段值或生成的 DOM id 推导公开锚点', async () => {
+  const attrs = kit.controlAttributes({ id: ' sync ', title: '同步', description: '立即同步',
+    group: '传输', keywords: ['推送', '更新'], priority: 0, publicAnchor: true });
+  assert.deepEqual(kit.controlAttributes({ id: ' ', publicAnchor: true, priority: NaN }), {});
+  await act(async () => root.render(h(Fragment, null,
+    h(kit.WorkbenchSwitch, { ...attrs, label: '开启同步', checked: false, onChange() {} }),
+    h(kit.WorkbenchInput, { label: '名称', defaultValue: 'private', 'data-df-public': 'true' }),
+    h(kit.WorkbenchSearch, { placeholder: '查找设备', defaultValue: 'secret' }),
+  )));
+  const target = main.querySelector('[role=switch]')!;
+  assert.equal(main.querySelectorAll('[data-df-public]').length, 1);
+  for (const [key, value] of Object.entries(attrs)) assert.equal(target.getAttribute(key), String(value));
+  assert.equal(target.getAttribute('aria-label'), '开启同步');
+  assert.equal(main.querySelector('input[type=text]')?.getAttribute('data-df-title'), '名称');
+  assert.equal(main.querySelector('input[type=search]')?.getAttribute('aria-label'), '查找设备');
+});
+
+test('选项名称不含计数，动态标签和分页不参与检索', async () => {
+  await act(async () => root.render(h(Fragment, null,
+    h(kit.WorkbenchSegments, { label: '状态', value: 'all', onChange() {},
+      options: [{ value: 'all', label: '全部', count: 12, ...kit.controlAttributes({ id: 'all' }) }] }),
+    h(kit.WorkbenchTagInput, { label: '标签', value: ['private'], onChange() {} }),
+    h(kit.WorkbenchPagination, { label: '页码', page: 1, pages: 4, onChange() {} }),
+  )));
+  assert.equal(main.querySelector('[data-df-control-id=all]')?.getAttribute('data-df-title'), '全部');
+  assert.ok(main.querySelector('[aria-label*="private"]')?.closest('[data-df-search=off]'));
+  assert.ok(main.querySelector('nav[data-df-search=off]'));
 });

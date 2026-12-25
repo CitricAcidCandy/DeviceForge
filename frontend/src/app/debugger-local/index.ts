@@ -36,6 +36,8 @@ export function createLocalDebugger(options: LocalDebuggerOptions): LocalDebugge
     return entry?.generation === current.generation && !entry.lifetime.signal.aborted ? entry : undefined;
   }
   async function inspect(current: ResolvedTarget) {
+    const navigateLocation = typeof options.manager().revealApplication === 'function';
+    const navigate = navigateLocation || !!options.navigate && !!options.readHostRoutes;
     const runtime = options.manager().diagnosticSnapshot().find((item) => item.id === current.plugin_id);
     const entry = entryFor(current);
     const snapshot = entry?.registry.snapshot();
@@ -56,12 +58,12 @@ export function createLocalDebugger(options: LocalDebuggerOptions): LocalDebugge
       capabilities: { inspect: true, ui_tree: true, ui_query: true, ui_assert: true, ui_diff: true,
         application: await options.manager().inspectApplication?.(current.plugin_id)
           ?? options.manager().applicationDiagnostics?.(current.plugin_id) ?? null,
-        ui_action: true, invoke: true, reload: true, report: true, navigate: !!options.navigate && !!options.readHostRoutes,
+        ui_action: true, invoke: true, reload: true, report: true, navigate, navigate_location: navigateLocation,
         data_catalog: true, data_read: sources.length > 0,
         data_write: sources.some(source => source.writable),
         pick: true, persistent_reports: false,
         supported_ui_actions: ['highlight', 'click', 'fill', 'select', 'scroll', 'wait', 'pick',
-          ...(options.navigate && options.readHostRoutes ? ['navigate'] : [])],
+          ...(navigate ? ['navigate'] : [])],
         layout_measurement: true, public_overview: true,
         pixel_visibility: false, framework_state: false, arbitrary_evaluation: false },
       coverage: '仅当前明确选择的插件代次；没有主动打开页面、扫描其他插件或执行设备动作',

@@ -35,7 +35,7 @@ export function WorkbenchJsonEditor({raw,schema,locked,change}:{
     }).catch(()=>{if(!disposed)setStatus('plain');});
     return ()=>{disposed=true;instance.current?.dispose();instance.current=null;};
   },[change,schema]);
-  return <div className="min-w-0">
+  return <div data-df-search="off" className="min-w-0">
     <div className="relative h-[clamp(18rem,52vh,48rem)] overflow-hidden rounded-xl border border-hairline">
       <div ref={target} className="absolute inset-0"/>
       {status==='loading' && <p className="absolute inset-0 grid place-items-center text-faint" role="status">正在加载编辑器…</p>}

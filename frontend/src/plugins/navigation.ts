@@ -2,6 +2,7 @@ import type { Dispose, NavigationAccess, PresentationRequest, RevealRequest, Rev
 import type { createPluginDirectory, DirectoryTarget } from './plugin-directory.ts';
 import { createControlRegistry, controlId, unavailable } from './control-registry.ts';
 import { createRevealFeedback } from './reveal-feedback.ts';
+import { liveNodes } from './function-index.ts';
 
 type Directory = ReturnType<typeof createPluginDirectory>;
 type Presenter = Parameters<NavigationAccess['registerPresenter']>[0];
@@ -44,7 +45,22 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
   const feedback = createRevealFeedback();
   let active: AbortController | undefined;
 
-  function locate(stage: DirectoryTarget, presentation: PresentationRequest, present = false) {
+  function locate(stage: DirectoryTarget, presentation: PresentationRequest, present = false, steps?: string[]) {
+    if (stage.indexed && (!stage.control || !mountedBinding(stage.pluginId, stage.locationId))) {
+      for (const [node, instance] of liveNodes(stage.indexed)) {
+        if (instance.meta.disabled) continue;
+        if (present) {
+          for (let el = node.parentElement; el && el !== instance.root; el = el.parentElement) {
+            if (el.tagName === 'DETAILS' && !el.hasAttribute('open')) {
+              el.setAttribute('open', '');
+              steps?.push('expand:details');
+            }
+          }
+        }
+        if (visible(node)) return node;
+      }
+      return undefined;
+    }
     const { pluginId } = stage;
     let node: HTMLElement | undefined;
     const adapted = [...aliases].filter(item => item.source.pluginId === pluginId &&
@@ -91,9 +107,9 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
     const { pluginId: providerId, locationId } = input;
     let targetOwner: Owner | undefined;
     let providerSignal: AbortSignal | undefined;
-    const diagnostic: { mounted: boolean; highlightState: NonNullable<RevealResult['highlightState']>;
+    const diagnostic: { mounted: boolean; steps: string[]; highlightState: NonNullable<RevealResult['highlightState']>;
       feature?: DirectoryTarget['location']['feature'];
-      targetType?: string; path?: readonly string[]; locationId?: string } = { mounted: false, highlightState: 'disabled' };
+      targetType?: string; path?: readonly string[]; locationId?: string } = { mounted: false, steps: [], highlightState: 'disabled' };
     const fail = (code: string) => ({ ...diagnostic, ok: false, code });
     try {
       const initial = owner(providerId);
@@ -114,7 +130,8 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
       diagnostic.targetType = target.location.controlType ?? target.surface;
       diagnostic.path = Object.freeze([...target.location.path]);
       const reason = requested.location.reason;
-      if (!requested.location.available && reason && !['not_mounted', 'waiting'].includes(reason))
+      if (!requested.location.available && reason && !['not_mounted', 'waiting'].includes(reason) &&
+          !(reason === 'manual_required' && target.indexed && [...presenters].some(p => p.id === pluginId)))
         return fail(reason);
       // A server component has no browser scope. Its operation was resolved from the live server inventory.
       if (requested.link && requested.link.feature.source !== 'operation') {
@@ -132,6 +149,7 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
         ...chain.flatMap(t => t.control ? [t.control.signal] : [])]);
       signal = AbortSignal.any([signal, lifetime]);
       for (const stage of chain) {
+        diagnostic.steps.push(stage.surface + ':' + stage.locationId);
         // A shared/lazy parent view may not have an instance until the child's page is active.
         const route = target.route ?? stage.route;
         const presentation: PresentationRequest = Object.freeze({
@@ -165,13 +183,18 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
           }
           const blocked = stage.control && unavailable(stage.control);
           if (blocked && !['waiting', 'not_mounted'].includes(blocked)) return fail(blocked);
-          const node = locate(stage, presentation, true);
+          // A third-party view need not bind a separate outer element. Only the
+          // final indexed node can satisfy the request after presenting the view.
+          if (stage === target.parent && stage.surface === 'view' && target.indexed) break;
+          const node = locate(stage, presentation, true, diagnostic.steps);
+          if (!node && stage.indexed?.manual && !visited.size) return fail('manual_required');
           if (node && stage !== target) break;
           if (node) {
             node.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
             signal.throwIfAborted();
             if (visible(node)) {
               diagnostic.mounted = true;
+              diagnostic.steps.push('mounted', 'scroll:visible');
               const result = { ...diagnostic, ok: true, code: 'revealed', locationId: requested.locationId };
               if (input.highlight !== false) {
                 result.highlightState = 'pending';
@@ -201,9 +224,14 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
       const registered = [...controls.entries].find(item => item.pluginId === pluginId && item.locationId === locationId);
       const binding = { target, pluginId, locationId, signal };
       bindings.add(binding);
+      const associated = controls.bound.get(target) ?? new Set();
+      associated.add(binding);
+      controls.bound.set(target, associated);
       const remove = () => {
         registered?.signal.removeEventListener('abort', remove);
         bindings.delete(binding);
+        associated.delete(binding);
+        if (!associated.size) controls.bound.delete(target);
       };
       registered?.signal.addEventListener('abort', remove, { once: true });
       return track(remove);
@@ -241,6 +269,11 @@ export function createNavigation(controller: object, owner: (id: string) => Owne
     };
   }
   function mounted(pluginId: string, locationId: string) {
+    const indexed = controls.index.entries().find(i => i.pluginId === pluginId && i.locationId === locationId);
+    if (indexed && liveNodes(indexed).length) return true;
+    return mountedBinding(pluginId, locationId);
+  }
+  function mountedBinding(pluginId: string, locationId: string) {
     return [...bindings].some(b => b.pluginId === pluginId && b.locationId === locationId &&
       !b.signal.aborted && visible(b.target));
   }

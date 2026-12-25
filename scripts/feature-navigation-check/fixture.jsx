@@ -7,7 +7,7 @@ import { registerDeviceName } from '../../frontend/plugins/devices/src/device-na
 import { DEFAULT_DEVICE_LAYOUT, DEVICES_WORKSPACE_ID, DEVICE_WORKBENCH_INSTANCE_ID, DEVICE_WORKBENCH_VIEW_ID } from '../../frontend/plugins/devices/src/contracts.ts';
 import { createShellController, normalizeRoute } from '../../frontend/plugins/default-shell/src/controller.ts';
 import { presentView, resolvePresentation } from '../../frontend/plugins/default-shell/src/navigation.ts';
-import createSearch from '../../../DeviceForge_plugin/global_search/src/index.ts';
+import createSearch from '../../../DeviceForge_plugin/global_search/dist/browser/index.js';
 import searchManifest from '../../../DeviceForge_plugin/global_search/manifest.json';
 import createHelper from '../../../DeviceForge_plugin/apktool_package_names/browser/index.js';
 import manifest from '../../../DeviceForge_plugin/apktool_package_names/manifest.json';

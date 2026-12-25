@@ -125,7 +125,7 @@ pub(crate) fn get(input: Value) -> Result<Value> {
         let note = match response["topic"].as_str() {
             Some("sdk" | "examples") => Some(include_str!("studio-ui.md")),
             Some("overview" | "validation") => Some(
-                "Studio UI 统一设计语言，不统一外形。查询当前 target 的 sdk 或 examples 主题，在 runtime_notes 查看公共控件选型、主题适配与可调用的 TSX 示例。",
+                "Studio UI 统一设计语言，不统一外形。查询当前 target 的 sdk 或 examples 主题，在 runtime_notes 查看公共控件选型、主题适配与可调用的 TSX 示例。功能目录查 sdk 的 featureIndex 和 examples 的静态声明，诊断查 validation 的 function_index。",
             ),
             _ => None,
         };
@@ -178,6 +178,12 @@ mod tests {
                 let notes = result["runtime_notes"].to_string();
                 for term in [
                     "capabilities.application",
+                    "WebPlugin.featureIndex",
+                    "data-df-search",
+                    "capabilities.application.function_index",
+                    "items, counts, excluded, merged",
+                    "安全定位仅限当前插件",
+                    "function_index.items",
                     "shortcut_status",
                     "last_reveal",
                     "last_reveal.feature",

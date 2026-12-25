@@ -1,8 +1,9 @@
+import { controlProps, type ControlAttributes } from '../../../plugins/business-kit/src/react/control.ts';
 import * as React from 'react';
 import { cn } from '../../utils/classnames.ts';
 import { feedback } from '../Pressable/index.tsx';
 
-function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+function Input({ className, type, ...props }: React.ComponentProps<'input'> & ControlAttributes) {
   return (
     <input
       type={type}
@@ -16,6 +17,7 @@ function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
         className,
       )}
       {...props}
+      {...controlProps(props, props['aria-label'])}
     />
   );
 }

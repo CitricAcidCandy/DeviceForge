@@ -1,10 +1,11 @@
+import { controlProps, type ControlAttributes } from '../../../plugins/business-kit/src/react/control.ts';
 import { useId, useRef, useState } from 'react';
 import { File, UploadCloud, X } from 'lucide-react';
 import { cn } from '../../utils/classnames.ts';
 import { Button } from '../Button/index.tsx';
 import './styles.css';
 
-export interface FileDropzoneProps {
+export interface FileDropzoneProps extends ControlAttributes {
   readonly file: globalThis.File | null;
   readonly onFileChange: (file: globalThis.File | null) => void;
   readonly accept?: string;
@@ -29,7 +30,7 @@ function accepts(file: globalThis.File, accept: string | undefined) {
 
 export function FileDropzone({
   file, onFileChange, accept, disabled = false, label = '选择文件',
-  description = '点击选择文件，或将文件拖放到这里', error, id, className,
+  description = '点击选择文件，或将文件拖放到这里', error, id, className, ...attrs
 }: FileDropzoneProps) {
   const generatedId = useId();
   const controlId = id ?? generatedId;
@@ -82,6 +83,7 @@ export function FileDropzone({
         }}
       >
         <input
+          {...controlProps(attrs, label)}
           ref={input}
           className="ui-file-input"
           type="file"
@@ -101,7 +103,7 @@ export function FileDropzone({
         </label>
       </div>
       {file && (
-        <div className="ui-file-selected" aria-live="polite">
+        <div data-df-search="off" className="ui-file-selected" aria-live="polite">
           <File aria-hidden="true" />
           <span><strong>{file.name}</strong><small>{new Intl.NumberFormat('zh-CN').format(file.size)} 字节</small></span>
           <Button type="button" variant="ghost" size="icon-sm" disabled={disabled} aria-label={`移除文件 ${file.name}`} onClick={() => { setSelectionError(''); onFileChange(null); input.current?.focus(); }}>

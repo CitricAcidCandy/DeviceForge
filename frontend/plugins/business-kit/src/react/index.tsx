@@ -54,7 +54,7 @@ export function CopyId({ value, label, messages, compact = false }: {
     messages?.success(label + ' 已复制');
   }
   return <>
-    <Button type="button" size={compact ? 'xs' : 'sm'} variant="ghost" className="text-inherit hover:bg-studio-action-soft"
+    <Button data-df-search="off" type="button" size={compact ? 'xs' : 'sm'} variant="ghost" className="text-inherit hover:bg-studio-action-soft"
       aria-label={'复制' + label + ' ' + value} disabled={state === 'pending'} aria-busy={state === 'pending'} onClick={() => void copy()}>
       {state === 'copied' ? <Check aria-hidden /> : <Copy aria-hidden />}
       <span aria-live="polite">{state === 'pending' ? '复制中…' : state === 'copied' ? '已复制' : compact ? '复制 ID' : '复制' + label}</span>

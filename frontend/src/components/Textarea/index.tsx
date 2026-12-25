@@ -1,8 +1,9 @@
+import { controlProps, type ControlAttributes } from '../../../plugins/business-kit/src/react/control.ts';
 import * as React from 'react';
 import { cn } from '../../utils/classnames.ts';
 import { feedback } from '../Pressable/index.tsx';
 
-function Textarea({ className, ...props }: React.ComponentProps<'textarea'>) {
+function Textarea({ className, ...props }: React.ComponentProps<'textarea'> & ControlAttributes) {
   return (
     <textarea
       data-slot="textarea"
@@ -12,6 +13,7 @@ function Textarea({ className, ...props }: React.ComponentProps<'textarea'>) {
         className,
       )}
       {...props}
+      {...controlProps(props, props['aria-label'])}
     />
   );
 }

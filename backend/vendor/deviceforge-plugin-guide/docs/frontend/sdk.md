@@ -493,7 +493,7 @@ const contribution: DeviceCanvasToolContribution = {
 
 ## 应用级交互与统一定位（可选 v1）
 
-浏览器 apiVersion 保持 2。使用本地 @deviceforge/plugin-sdk 0.4.2 的类型，分别探测 context.shortcuts、overlays、plugins、navigation 的 version === 1，不以 SDK 或指南版本推断运行时能力。旧包使用标准入口不需重打包或补定位声明。
+浏览器 apiVersion 保持 2。使用本地 @deviceforge/plugin-sdk 0.4.3 的类型，分别探测 context.shortcuts、overlays、plugins、navigation 的 version === 1，不以 SDK 或指南版本推断运行时能力。旧包使用标准入口不需重打包或补定位声明。
 
 - shortcuts.register({ id, keys: "Mod+K", priority: 0, preventDefault: true, handler }) 返回 status()、subscribe(listener)、dispose。仅当前窗口，非系统热键；同级先到优先。active 不是浏览器送达证明，检查 delivery 和冲突 winner。输入法组合时不触发，输入框和模态默认让行。
 - overlays.open({ id, label, placement: "top-center", width: 640, backdrop: "blur", mount }) 无需页面；mount(target, signal, close) 仅管理分配区域，返回清理函数。句柄提供 close 和 signal。
@@ -502,7 +502,25 @@ const contribution: DeviceCanvasToolContribution = {
 
 自有扩展面通过 context.extensions?.surfaces（SurfaceAccess）管理。先检查 surfaces?.features.includes('surface.owner@1') 和 surfaces.define，再定义可承载贡献的位置；缺少能力时保留默认界面。扩展面呈现与控件定位分别探测。
 
-## 注册可搜索控件（SDK 0.4.2）
+## 功能目录（SDK 0.4.3，指南 12）
+
+检查 context.plugins?.featureIndex === 1（PluginDirectoryAccess.featureIndex?: 1），再从 await context.plugins.list() 的 locations 读功能。缺少标记时保留旧入口和已有位置，订阅变化后重读。
+
+- 自动发现：data-df-control-id 指定稳定 ID；data-df-title、data-df-keywords、data-df-group、data-df-priority、data-df-description 补充检索信息。data-df-search="off" 排除整个子树的自动发现。data-df-public="true" 必须显式设置 data-df-control-id，不能用推断标题当公开锚点。不要把输入值或凭据写进目录。
+- 静态声明：WebPlugin.featureIndex?: readonly StaticControl[]，可从插件 JSON import。按 id 对应 data-df-control-id，或匹配同视图唯一的标题和类型组合；有歧义时显式标 ID。
+- 动态登记：registerControl 还可传 description?: string、priority?: number、searchable?: boolean。不参与搜索时设 searchable: false；搜索可见性与 publicAnchor 分开处理。
+
+~~~ts
+type StaticControl = {
+  id: string; title: string; type: string;
+  viewId?: string; pageId?: string; description?: string; group?: string;
+  keywords?: readonly string[]; priority?: number; publicAnchor?: boolean;
+}
+~~~
+
+PluginLocation 新增字段均可选：source?: 'automatic' | 'static' | 'registered' | 'feature' | 'entry'（自动、静态、登记、关联功能、入口），不同于 feature.source。functionId、logicalId、description、viewId、packageId、providerPluginId、targetPluginId 均为 string，priority 为 number，mounted、precise、autoExpand 均为 boolean，confidence?: 'high' | 'medium' | 'low'。缺省表示未知。结合 mounted 判断挂载状态、precise 和 confidence 判断匹配精度、autoExpand 判断自动展开能力；不能代替 available 或实际定位结果。定位仍用目录返回的 pluginId 和 locationId。RevealResult.steps?: readonly string[] 可用于核对定位步骤，旧宿主可缺省。
+
+## 注册可搜索控件（SDK 0.4.3）
 
 入口由容器呈现；按钮、输入框等由所属插件主动登记。只登记有稳定业务含义的目标，不扫描 DOM。navigation v1 也可能缺少新方法，逐项探测；缺失时仍可定位原入口。
 
@@ -528,7 +546,7 @@ registerControl 必填 id、title、type（均为 string）。可选 keywords、
 
 目录 locations 的 keywords、controlType、pluginId、pageId 均可缺省。用 title、path 和 keywords 检索，按路径区分同名控件；用所属插件 ID 与目录返回的 locationId 请求 reveal。不可用时显示 reason 和 requirements，不尝试绕过条件。
 
-## 跨插件功能定位（SDK 0.4.2，指南 11）
+## 跨插件功能定位（SDK 0.4.3，指南 12）
 
 目标插件用 registerControl 登记控件，仅 publicAnchor: true 才允许跨插件引用，id 即稳定语义 ID，公开控件的 PluginLocation 才带 anchorId。动态条件用 availability?: () => { available: boolean; reason?: string } 返回；设备、数据等条件变化后调用 context.navigation?.invalidateControls?.() 通知刷新。
 

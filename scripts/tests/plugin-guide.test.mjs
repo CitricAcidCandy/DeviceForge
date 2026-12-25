@@ -155,7 +155,7 @@ test('MCP 维护说明与实际指南版本、支持格式和主题保持同步'
   const { version } = await publicGuideSource();
   assert.match(query, /"guide_version":\s*deviceforge_plugin_guide::GUIDE_VERSION/,
     '指南响应必须复用公开库的知识版本');
-  assert.equal(version, 11, '宿主须固定到包含跨插件功能定位的第十一版知识');
+  assert.equal(version, 12, '宿主须固定到包含自动功能索引的第十二版知识');
   assert.ok(maintenance.includes(`当前 \`guide_version=${version}\``), '维护说明中的知识版本已过期');
   assert.ok(maintenance.includes(`guide_compatibility_version=${version}`));
   assert.ok(maintenance.includes('backend/vendor/deviceforge-plugin-guide'));

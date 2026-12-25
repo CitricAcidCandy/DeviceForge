@@ -10,22 +10,13 @@ const path = relative => fileURLToPath(new URL(relative, import.meta.url));
 const root = path('../frontend/');
 const requireFrontend = createRequire(path('../frontend/package.json'));
 const { build } = requireFrontend('vite');
-const search = createRequire(path('../../DeviceForge_plugin/global_search/package.json'));
-const { createElement } = search('react');
-const { renderToStaticMarkup } = search('react-dom/server');
-const { LocateFixed, ChevronRight } = search('lucide-react');
-const { WorkbenchShortcut } = await import(new URL('../../DeviceForge_plugin/global_search/node_modules/@deviceforge/business-kit/dist/react/index.js', import.meta.url));
-const shortcut = (...keys) => JSON.stringify(renderToStaticMarkup(createElement(WorkbenchShortcut, { keys })));
 await mkdir(path('../.tmp/'), { recursive: true });
 const temp = await mkdtemp(path('../.tmp/feature-navigation-'));
 const server = createServer();
 try {
   process.env.TEMP = process.env.TMP = temp;
   const bundle = await build({
-    root, define: { 'process.env.NODE_ENV': JSON.stringify('production'),
-      SELECT_KEYS: shortcut('↑', '↓'), CONFIRM_KEY: shortcut('↵'),
-      LOCATE_ICON: JSON.stringify(renderToStaticMarkup(createElement(LocateFixed, { size: 17 }))),
-      NEXT_ICON: JSON.stringify(renderToStaticMarkup(createElement(ChevronRight, { size: 14 }))) },
+    root, define: { 'process.env.NODE_ENV': JSON.stringify('production') },
     configFile: false, envFile: false, publicDir: false, cacheDir: temp, logLevel: 'error',
     resolve: {
       dedupe: ['react', 'react-dom', 'lucide-react', '@deviceforge/plugin-sdk'],
@@ -34,12 +25,6 @@ try {
         '@deviceforge/business-kit': path('../frontend/plugins/business-kit/src'),
       },
     },
-    plugins: [{
-      name: 'search-css-as-string', enforce: 'pre',
-      transform(code, id) {
-        if (id.endsWith('/global_search/src/index.ts')) return code.replace('./style.css', './style.css?inline');
-      },
-    }],
     build: { write: false, minify: false, target: 'esnext',
       lib: { entry: path('./feature-navigation-check/fixture.jsx'), formats: ['iife'], name: 'Acceptance' } },
   });
@@ -60,5 +45,8 @@ try {
   console.log(JSON.stringify({ sdk: requireFrontend('./node_modules/@deviceforge/plugin-sdk/package.json').version, ...result }));
 } finally {
   server.close();
-  await rm(temp, { recursive: true, force: true, maxRetries: 5 });
+  await rm(temp, { recursive: true, force: true, maxRetries: 5 }).catch(error => {
+    if (!['EBUSY', 'EPERM'].includes(error.code)) throw error;
+    console.warn('Temporary browser files still locked:', error.code);
+  });
 }

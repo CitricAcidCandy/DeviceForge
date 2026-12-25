@@ -1,3 +1,4 @@
+import { controlProps, type ControlAttributes } from '../../../plugins/business-kit/src/react/control.ts';
 import type { ComponentProps } from 'react';
 import { Slot } from 'radix-ui';
 
@@ -11,7 +12,8 @@ export const feedback = {
 };
 
 /** 无外观的操作控件。保留原生 type 默认值，asChild 不增加 DOM 层。 */
-export function Pressable({ asChild = false, ...props }: ComponentProps<'button'> & { asChild?: boolean }) {
+export function Pressable({ asChild = false, ...props }: ComponentProps<'button'> & ControlAttributes & { asChild?: boolean }) {
   const Component = asChild ? Slot.Root : 'button';
-  return <Component data-feedback="press" {...props} />;
+  return <Component data-feedback="press" {...props}
+    {...controlProps(props, props['aria-label'] ?? props.children)} />;
 }
