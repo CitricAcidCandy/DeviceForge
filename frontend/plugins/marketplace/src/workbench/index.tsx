@@ -14,7 +14,7 @@ import { marketplaceQuery } from './query.ts';
 import { localImportDebugUnavailableReason, openImportedPluginDebugger } from './local-import/debugger.ts';
 import { MarketplaceStudio } from './studio/index.tsx';
 import { StudioInspector } from './studio/inspector.tsx';
-import { StudioActivity, StudioEnabledActivity } from './studio/activity.tsx';
+import { BatchActivity, StudioActivity, StudioEnabledActivity } from './studio/activity.tsx';
 import { MarketplaceOperations, type StudioOperation } from './studio/operations.tsx';
 import { installedIdentity } from './studio/installed-catalogue.ts';
 import { MigrationWorkspace, useMigrationWorkspace } from './migration/workspace.tsx';
@@ -242,9 +242,9 @@ export function MarketplacePage({
         onConfigure={(entry) => setStudioOperation({ kind: 'config', entry })}
         inspection={selectedEntry ? renderDetail(selectedEntry) : null}
       />
-      <ActionFeedback {...market.action} />
+      {market.batchLabel || market.batchResult ? <BatchActivity market={market} /> : <ActionFeedback {...market.action} />}
       <StudioEnabledActivity market={market} />
-      {!selected && !studioOperation && <StudioActivity action={market.action} progress={market.installationProgress} />}
+      {!selected && !studioOperation && !market.batchLabel && <StudioActivity action={market.action} progress={market.installationProgress} />}
       <MarketplaceOperations operation={studioOperation} services={services} market={market} visible={active} onClose={() => setStudioOperation(null)} />
     </section>
     </div>

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ProductPlatformServices } from '../product/platform-services.ts';
 import { createShellHost } from './shell-host.ts';
 import type { ShellHost } from './shell-host.ts';
+import { WorkbenchSurfaceLayer } from '../workbench-surfaces.tsx';
 import { PlatformRecovery } from './Recovery.tsx';
 import { MessageProvider } from '../../components/Message/index.tsx';
 
@@ -31,8 +32,9 @@ export function CompositionRoot({ services }: { readonly services: ProductPlatfo
     const release = events?.subscribeEvent('host.platform.recovery.requested', () => services.runtime.recovery.open());
     return () => { void release?.(); };
   }, [services]);
-  return <MessageProvider controller={services.messages}><div className="relative h-dvh min-h-0 w-full overflow-hidden bg-background">
+  return <MessageProvider controller={services.messages}><div className="relative h-dvh min-h-0 w-full overflow-hidden bg-background has-[>[data-workbench-fallback]]:flex has-[>[data-workbench-fallback]]:flex-col">
     <div ref={target} className="relative h-full min-h-0 w-full" />
+    <WorkbenchSurfaceLayer target={target} />
     {shell && <PlatformRecovery services={services} shell={shell} />}
     {error && <p role="alert" className="fixed left-6 top-6 z-[700] rounded-xl border border-warning/25 bg-card p-5 text-sm text-warning">{error}</p>}
   </div></MessageProvider>;

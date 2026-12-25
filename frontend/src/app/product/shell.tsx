@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { WorkbenchSurfaceLayer } from '../workbench-surfaces.tsx';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ProductServices } from './services.ts';
 import type { ProductRoute } from './routes.ts';
@@ -24,6 +25,7 @@ export function ProductShell({
   onNavigate(route: ProductRoute): void;
   children: ReactNode;
 }) {
+  const root = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
   const [reduced, setReduced] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -80,6 +82,7 @@ export function ProductShell({
   }
   return (
     <div
+      ref={root}
       className={
         'product-shell' + (focused ? ' is-focused' : '') + (reduced ? ' reduce-motion' : '')
       }
@@ -159,6 +162,7 @@ export function ProductShell({
           activeCount={activeTasks}
         />
       </div>
+      <WorkbenchSurfaceLayer target={root} />
       <WorkspaceStatusBar
         pluginPages={pluginPages}
         connectionText={connectionText}

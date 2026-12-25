@@ -1,5 +1,10 @@
-import type { HostContext, PluginDirectoryAccess, RevealResult, WebPluginRuntimeInfo } from '../plugin-sdk/index.ts';
+import { createCapabilityDirectory } from './capabilities.ts';
+import { createPluginStorage } from './plugin-storage.ts';
+import { createWindowBroker } from './workbench-windows.ts';
+import { createWorkbenchSurfaces } from './workbench-surfaces.ts';
+import type { HostContext, LocationSession, PluginDirectoryAccess, RevealResult, WebPluginRuntimeInfo } from '../plugin-sdk/index.ts';
 import { scopeApplication } from './application-scope.ts';
+import { locationError } from './location-highlight.ts';
 import { createNavigation } from './navigation.ts';
 import { createGlobalInput } from './global-input.ts';
 import { createPluginDirectory } from './plugin-directory.ts';
@@ -7,6 +12,8 @@ import { linkedNavigation } from './feature-links.ts';
 
 export function createApplicationAccess(controller: object, readRuntime: () => readonly WebPluginRuntimeInfo[],
   owner: Parameters<typeof createNavigation>[1], platform: (id: string) => boolean) {
+  const capabilities = createCapabilityDirectory();
+  const windows = createWindowBroker();
   const navigation = createNavigation(controller, owner, platform);
   const input = typeof document !== 'undefined' && typeof document.addEventListener === 'function'
     ? createGlobalInput(document) : null;
@@ -73,12 +80,30 @@ export function createApplicationAccess(controller: object, readRuntime: () => r
           return track(directory.plugins.subscribe(() => { if (!signal.aborted) listener(); }));
         },
       };
-      return {
-        ...input?.forPlugin(id, signal),
-        plugins,
-        navigation: linkedNavigation(navigation.access(id, signal, track, directory, result => {
-          last = result;
-        }), plugins, signal),
+      const owned = new WeakSet<LocationSession>();
+      const nav = linkedNavigation(navigation.access(id, signal, track, directory, result => {
+        last = result;
+      }), plugins, signal);
+      const locate = nav.locate;
+      if (locate) nav.locate = async request => {
+        const session = await locate(request);
+        owned.add(session);
+        return session;
+      };
+      const global = input?.forPlugin(id, signal);
+      if (global && locate) global.overlays = {
+        ...global.overlays, anchorVersion: 1,
+        async anchor(session, options) {
+          if (!owned.has(session)) throw locationError('permission_denied');
+          return session.overlay(options);
+        },
+      };
+      return { ...global, plugins, navigation: nav,
+        permissions: navigation.permissions.scope(id, signal, directory),
+        ...capabilities(id, context, signal, track),
+        windows: windows.scope(id, signal, nav),
+        storage: createPluginStorage(id, signal),
+        workbench: createWorkbenchSurfaces(id, signal),
       };
     });
     const access = create(context.signal, context.onDispose);
@@ -91,11 +116,14 @@ export function createApplicationAccess(controller: object, readRuntime: () => r
       features: 1, feature_links_version: 1, persistent_index: 1,
       shortcuts: access.shortcuts?.version ?? 0, overlays: access.overlays?.version ?? 0,
       plugins: access.plugins?.version ?? 0, navigation: access.navigation?.version ?? 0,
+      location_sessions: access.navigation?.sessionVersion ?? 0,
+      target_permissions: access.permissions?.version ?? 0, capabilities: access.capabilities?.version ?? 0,
+      windows: access.windows?.version ?? 0, storage: access.storage?.version ?? 0, workbench: access.workbench?.version ?? 0,
       controls: typeof access.navigation?.registerControl === 'function' ? 1 : 0,
       shortcut_status: access.shortcuts?.list() ?? [], last_reveal: last ? { ...last } : null,
     }));
     context.onDispose(() => {
-      if (directories.get(id) === directory.plugins) { directories.delete(id); reports.delete(id); revealers.delete(id); }
+      if (directories.get(id) === directory.plugins) { navigation.permissions.unload(id); directories.delete(id); reports.delete(id); revealers.delete(id); }
     });
     return Object.freeze({ ...context, ...access });
   }
@@ -111,5 +139,5 @@ export function createApplicationAccess(controller: object, readRuntime: () => r
   return { attach, inspect, reveal, openFeature, indexPackage: navigation.controls.index.indexPackage,
     rebuild: navigation.controls.index.rebuild,
     observeRoot: navigation.controls.index.observe, diagnostics: (id: string) => reports.get(id)?.() ?? null,
-    dispose() { navigation.dispose(); reports.clear(); directories.clear(); revealers.clear(); return input?.dispose(); } };
+    dispose() { windows.dispose(); navigation.dispose(); reports.clear(); directories.clear(); revealers.clear(); return input?.dispose(); } };
 }

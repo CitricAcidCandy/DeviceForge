@@ -78,6 +78,46 @@ async fn component_only_install_and_activation_do_not_require_other_plugins_to_s
 }
 
 #[tokio::test]
+async fn component_only_uninstall_does_not_require_other_plugins_to_stop() {
+    let (_directory, artifacts, store) = setup().await;
+    let release = component_only(&store, &artifacts, "1.0.0", None).await;
+    store
+        .set_enabled(&release.id, &release.revision, false)
+        .await
+        .unwrap();
+    let repo = repository::open(&store.root).unwrap();
+    let _other_plugin = repo.read().unwrap();
+    let manifest = store
+        .root
+        .join("browser-plugins/sample_browser/manifest.json");
+    assert!(manifest.is_file());
+    store.delete(&release.id, &release.revision).await.unwrap();
+    assert!(store.list().await.unwrap().is_empty());
+    assert!(!manifest.exists());
+    assert!(matches!(
+        repo.write(),
+        Err(deviceforge_tool_repository::Error::Busy)
+    ));
+}
+
+#[tokio::test]
+async fn uninstall_waits_for_transient_tool_use_and_releases_current_reference() {
+    let (_directory, artifacts, store) = setup().await;
+    let release = install_version(&store, &artifacts, "1.0.0", None).await;
+    let repo = repository::open(&store.root).unwrap();
+    let key = repository::key(&release.tools[0]);
+    assert!(!repo.write().unwrap().references(&key).unwrap().is_empty());
+    let lease = repo.read().unwrap();
+    let reader = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(180));
+        drop(lease);
+    });
+    store.delete(&release.id, &release.revision).await.unwrap();
+    reader.join().unwrap();
+    assert!(repo.write().unwrap().references(&key).unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn component_only_update_keeps_then_releases_the_previous_successful_tool() {
     let (_directory, artifacts, store) = setup().await;
     let first = install_version(&store, &artifacts, "1.0.0", None).await;

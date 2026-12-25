@@ -218,14 +218,13 @@ export function createWebRtcMirroring(gateway: SessionGateway, options: WebRtcMi
         }
         if (admitted !== generation || signal.aborted) return;
         cursor = page.next_sequence;
-        publish({ session: page.session, cursor });
+        if (page.session.status !== 'finished') publish({ session: page.session, cursor });
         if (admitted !== generation || signal.aborted) return;
         if (page.session.status === 'stopping') {
           throw new ApiError('protocol', 'mirroring_webrtc_stopping', '投屏会话已被服务端停止', null, result.logId);
         }
         if (page.session.status === 'finished' && cursor === page.session.output_sequence) {
           decoder.finish();
-          if (!negotiated) throw new ApiError('protocol', 'mirroring_webrtc_no_offer', '会话结束前未收到 WebRTC offer');
           terminalEvidence = page.session;
           const stopped = generation + 1;
           stopLocal();
@@ -236,11 +235,13 @@ export function createWebRtcMirroring(gateway: SessionGateway, options: WebRtcMi
             page.session.completion?.outcome?.error,
           ].filter((reason): reason is string => typeof reason === 'string' && reason.length > 0);
           const error = !complete
-            ? new ApiError('protocol', 'mirroring_webrtc_cleanup_failed', 'WebRTC 会话清理未确认', null, result.logId)
+            ? new ApiError('protocol', 'mirroring_webrtc_cleanup_failed', ['WebRTC 会话清理未确认', ...reasons].join('；'), null, result.logId)
+            : !negotiated ? new ApiError('protocol', 'mirroring_webrtc_no_offer', '会话结束前未收到 WebRTC offer', null, result.logId)
             : reasons.length ? new ApiError('protocol', 'mirroring_webrtc_session_failed', reasons.join('；'), null, result.logId)
             : new ApiError('protocol', 'mirroring_webrtc_session_ended', '投屏会话已在服务端结束，未返回原因', null, result.logId);
-          // 终态与诊断一次发布，订阅中重开后不再回写旧轮询错误。
-          publish({ session: complete ? null : page.session, errors: Object.freeze({ ...view.errors, output: error }) });
+          if (!negotiated) ready.reject(error);
+          // 终态只留作释放核对证据，不再占用开播锁；新会话由服务端准入。
+          publish({ session: null, cursor, errors: Object.freeze({ ...view.errors, output: error }) });
           return;
         }
         if (!page.chunks.length) await pause(signal, negotiated ? Math.max(interval, 500) : interval);

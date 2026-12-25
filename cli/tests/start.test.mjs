@@ -6,6 +6,7 @@ import { mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
 import { tmpdir, networkInterfaces } from 'node:os';
 import { randomBytes } from 'node:crypto';
+import cliPackage from '../../package.json' with { type: 'json' };
 import { start } from '../src/start.mjs';
 import { loadRuntime } from '../src/runtime.mjs';
 import { inside } from '../src/paths.mjs';
@@ -79,7 +80,14 @@ test('真实后端通过独立前端/API 与 MCP 端口共享任务，取消关�
     { ip: '127.0.0.1', port: web.port, mcpPort: mcp.port, dataDirectory: directory },
     {
       signal: controller.signal,
-      environment: { ...cleanEnvironment(directory), APK_API_TOKEN: token },
+      environment: {
+        ...cleanEnvironment(directory),
+        APK_API_TOKEN: token,
+        DEVICEFORGE_CLI_VERSION: '9.9.9',
+        DEVICEFORGE_HOST_VERSION: '9.9.9',
+      },
+      // 故意区分启动器、注入的运行包和继承的环境版本。
+      runtime: { ...(await loadRuntime()), version: '8.8.8' },
       onReady: notify,
     },
   );
@@ -115,6 +123,30 @@ test('真实后端通过独立前端/API 与 MCP 端口共享任务，取消关�
       assert.equal(denied.status, 401);
     }
     await verifyMcpModes(`http://127.0.0.1:${mcp.port}/mcp`, base, headers);
+    async function execute(id, args) {
+      const reply = await fetch(`http://127.0.0.1:${mcp.port}/mcp`, {
+        method: 'POST',
+        headers: {
+          ...headers,
+          accept: 'application/json, text/event-stream',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'deviceforge.execute', arguments: { id, arguments: args } },
+        }),
+        signal: AbortSignal.timeout(3000),
+      });
+      assert.equal(reply.status, 200);
+      const { result } = await reply.json();
+      return result.structuredContent;
+    }
+    const instance = await execute('deviceforge.instance_info', {});
+    const guide = await execute('deviceforge.get_plugin_development_guide', { target: 'frontend' });
+    assert.equal(instance.cli_version, cliPackage.version);
+    assert.equal(guide.host_version, '8.8.8');
     await verifyMcpModes(`${base}/mcp`, base, headers);
     assert.equal(
       (await fetch(`http://127.0.0.1:${mcp.port}/api/v1/health`, { headers })).status,

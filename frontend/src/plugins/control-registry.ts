@@ -30,10 +30,7 @@ export function unavailable(control: Control): string | null {
 }
 export function createControlRegistry() {
   const entries = new Set<Control>();
-  const index = createFunctionIndex(() => {
-    rememberPanels(index.entries());
-    notify();
-  });
+  const index = createFunctionIndex(notify, rememberPanels);
   const bound = new Map<HTMLElement, Set<{ pluginId: string; locationId: string }>>();
   const features = new Set<Feature>();
   const listeners = new Set<() => void>();

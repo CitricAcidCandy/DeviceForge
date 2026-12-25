@@ -1,3 +1,4 @@
+import { PluginPermissions } from './PluginPermissions.tsx';
 import { useEffect, useState } from 'react';
 import type { ProductRoute } from './routes.ts';
 import { VISIBLE_ROUTES, hostRouteInfo, isPluginRoute, splitPluginRoute } from './routes.ts';
@@ -85,6 +86,7 @@ export function WorkspaceHeader({
   deviceSlot?: React.ReactNode;
 }) {
   // 插件页不在宿主路由表里，面包屑从插件自己声明的标题取，不让顶栏空着。
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
   const currentRoute = hostRouteInfo(route);
   const currentPlugin = isPluginRoute(route)
     ? pluginPages.find((page) => page.key === route)
@@ -146,9 +148,11 @@ export function WorkspaceHeader({
           <DropdownMenuCheckboxItem checked={reduced} onCheckedChange={onReducedChange}>减少动态效果</DropdownMenuCheckboxItem>
           <DropdownMenuItem onSelect={() => onNavigate('settings')}>主题与设置</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onNavigate('marketplace')}>管理插件</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setPermissionsOpen(true)}>插件定位权限</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
+    <PluginPermissions open={permissionsOpen} onClose={() => setPermissionsOpen(false)} />
   </header>;
 }
 

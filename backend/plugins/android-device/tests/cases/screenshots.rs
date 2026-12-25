@@ -23,9 +23,9 @@ fn logcat_exports_the_device_buffer_into_the_authorized_directory() {
     );
     assert_eq!(
         reply["response"]["outputs"],
-        json!([{"filename":"logcat.txt"}])
+        json!([{"filename":"logcat.log"}])
     );
-    assert_eq!(fs::read(output_root.join("logcat.txt")).unwrap(), data);
+    assert_eq!(fs::read(output_root.join("logcat.log")).unwrap(), data);
 }
 
 #[test]

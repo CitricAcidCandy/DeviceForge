@@ -176,11 +176,12 @@ test('功能声明仅引用公开锚点，解析多目标、异步挂载、失�
 
 test('原 v2 面板和组件无需适配：多入口、等待挂载、连续定位、卸载及同 ID 重载', async t => {
   const { manager, register, load, root } = createFixture(t);
-  let commands = 0, scrolled = 0, cancelled = 0;
+  let commands = 0, scrolled = 0, targetAnimations = 0;
   const mount = async (node: HTMLElement) => {
     node.getClientRects = () => [node.getBoundingClientRect()] as unknown as DOMRectList;
     node.scrollIntoView = () => { scrolled++; };
-    node.animate = () => ({ cancel() { cancelled++; } }) as Animation;
+    node.getBoundingClientRect = () => new node.ownerDocument.defaultView!.DOMRect(20, 40, 80, 36);
+    node.animate = () => { targetAnimations++; return { cancel() {} } as Animation; };
     return () => {};
   };
   register({ id: 'legacy', version: '1', apiVersion: 2,
@@ -206,7 +207,10 @@ test('原 v2 面板和组件无需适配：多入口、等待挂载、连续定�
   await manager.mountComponent('legacy.entry');
   assert.equal((await nav.reveal({ ...target, locationId: ids[0]!, animation: 'outline' })).ok, true);
   assert.equal(scrolled, 2);
-  assert.equal(cancelled, 2);
+  assert.equal(targetAnimations, 0, '只动画宿主反馈层，不得动画业务节点');
+  const rings = root.ownerDocument.querySelectorAll('[data-deviceforge-reveal]');
+  assert.equal(rings.length, 1);
+  assert.equal(rings[0]?.getAttribute('data-deviceforge-reveal'), 'outline');
   assert.equal(commands, 0);
   await manager.unmount('legacy', 'legacy.main');
   const old = nav.reveal(target);
@@ -304,4 +308,72 @@ test('应用能力跟随插件代际，热更新后旧快捷键、模态和目�
   assert.equal(next.shortcuts!.list().length, 0);
   assert.equal(press(), true);
   assert.equal(calls, 1);
+});
+
+test('会话 v1：功能链接按目标授权，更新不重导航，浮层不能借用，撤销和卸载即清理', async t => {
+  const { register, load, manager, window, root } = createFixture(t);
+  const consumer = await load();
+  let owner!: HostContext;
+  let presents = 0, clicks = 0, scrolls = 0;
+  const button = window.document.createElement('button');
+  button.textContent = '公开入口';
+  button.onclick = () => { clicks++; };
+  button.scrollIntoView = () => { scrolls++; };
+  button.getBoundingClientRect = () => new window.DOMRect(20, 30, 60, 40);
+  button.getClientRects = () => [button.getBoundingClientRect()] as unknown as DOMRectList;
+  root.append(button);
+  register({ id: 'target', version: '1', apiVersion: 2, panels: [], async activate(host) {
+    owner = host;
+    host.navigation!.registerControl!({ id: 'public', title: '公开入口', type: 'button', publicAnchor: true,
+      present() { presents++; } });
+    host.navigation!.bindControl!(button, 'public');
+  } });
+  await manager.load('target');
+  const nav = consumer.navigation!;
+  assert.equal(nav.sessionVersion, 1);
+  nav.registerFeature!({ id: 'guide', title: '关联功能', targets: [{ pluginId: 'target', controlId: 'public' }] });
+  const locationId = (await consumer.plugins!.list()).find(p => p.pluginId === 'consumer')!.locations.find(l => l.feature)!.locationId;
+  const request = { pluginId: 'consumer', locationId };
+  const first = await nav.locate!(request);
+  assert.equal(first.authorized, false);
+  await first.highlight({ until: 'manual' });
+  assert.throws(() => first.geometry(), { code: 'permission_denied' });
+  assert.throws(() => first.on('focus', () => {}), { code: 'permission_denied' });
+  await assert.rejects(first.overlay({ mount() {} }), { code: 'permission_denied' });
+  const revoke = owner.navigation!.grantTarget!('control:public', 'consumer');
+  const session = await nav.locate!(request);
+  assert.equal(first.signal.aborted, true);
+  await assert.rejects(first.replay(), { code: 'session_disposed' });
+  assert.equal(session.authorized, true);
+  const geometry = session.geometry();
+  assert.equal(geometry.x, 20);
+  assert.equal(geometry.visibleRect.height, 40);
+  assert.ok(Object.isFrozen(geometry) && Object.isFrozen(geometry.visibleRect));
+  await session.highlight({ until: 'manual', animation: [{ type: 'bounce' }] });
+  await session.update({ borderWidth: 6, gradient: ['#fff', 'var(--ring)'] });
+  const ring = () => window.document.querySelector<HTMLElement>('[data-deviceforge-reveal]');
+  assert.equal(ring()?.style.borderWidth, '6px');
+  await assert.rejects(session.update({ color: 'url(/private)' }), { code: 'invalid_options' });
+  assert.equal(ring()?.style.borderWidth, '6px');
+  await session.stop();
+  assert.equal(ring(), null);
+  await session.replay();
+  assert.equal(ring()?.style.borderWidth, '6px');
+  assert.deepEqual([presents, scrolls, clicks], [2, 2, 0]);
+  assert.equal(consumer.overlays!.anchorVersion, 1);
+  await assert.rejects(owner.overlays!.anchor!(session, { mount() {} }), { code: 'permission_denied' });
+  const overlay = await consumer.overlays!.anchor!(session, { mount(node) { node.textContent = '下一步'; } });
+  let calls = 0;
+  session.on('focus', data => { assert.deepEqual(data, geometry); calls++; });
+  button.focus();
+  assert.equal(calls, 1);
+  await revoke();
+  assert.ok(overlay.signal.aborted && session.signal.aborted);
+  assert.equal(ring(), null);
+  const own = await owner.navigation!.locate!({ pluginId: 'target', locationId: 'control:public' });
+  assert.equal(own.authorized, true);
+  await own.highlight();
+  await manager.unload('target');
+  assert.ok(own.signal.aborted);
+  assert.equal(ring(), null);
 });

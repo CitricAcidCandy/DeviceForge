@@ -1,7 +1,7 @@
 //! 公开插件开发知识的编译期正文；不读取运行时路径、环境变量或网络。
 
 /// 知识版本独立于浏览器SDK、任务协议和离线包格式。
-pub const GUIDE_VERSION: u32 = 14;
+pub const GUIDE_VERSION: u32 = 16;
 
 /// 浏览器插件的八个公开主题。
 pub mod frontend {
@@ -44,10 +44,28 @@ mod tests {
     use super::{backend, frontend};
 
     #[test]
+    fn optional_host_extensions_and_location_history_are_documented() {
+        assert_eq!(super::GUIDE_VERSION, 16);
+        for content in [frontend::SDK, frontend::EXAMPLES, frontend::VALIDATION] {
+            assert!(content.contains("SDK 0.6.0，指南 16"));
+            assert!(content.contains("SDK 0.5.0，指南 15"));
+        }
+        for content in [frontend::SDK, frontend::PLUGIN_FINDER] {
+            assert!(content.contains("navigation.geometry"));
+            assert!(content.contains("固定修订长期"));
+        }
+    }
+
+    #[test]
     fn control_navigation_and_diagnostics_are_documented() {
-        assert_eq!(super::GUIDE_VERSION, 14);
         for content in [frontend::SDK, frontend::PLUGIN_FINDER] {
             for term in [
+                "sessionVersion === 1",
+                "typeof context.navigation.locate === 'function'",
+                "session.authorized",
+                "navigation.grantTarget(locationId, consumerPluginId)",
+                "公开可搜索不自动授权",
+                "撤销即结束",
                 "PluginDirectoryAccess.featureIndex?: 1",
                 "WebPlugin.featureIndex?: readonly StaticControl[]",
                 "source?: 'automatic' | 'static' | 'registered' | 'feature' | 'entry'",

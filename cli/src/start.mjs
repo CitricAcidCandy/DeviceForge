@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
+import cliPackage from '../../package.json' with { type: 'json' };
 import { loadRuntime } from './runtime.mjs';
 import { spawnManaged, stopManaged } from './processes.mjs';
 import { startWebServer } from './web-server.mjs';
@@ -207,6 +208,8 @@ export async function start(
         DEVICEFORGE_WEB_URL: local.web,
         DEVICEFORGE_MCP_URL: local.mcp,
         DEVICEFORGE_CLI_PROXY: '1',
+        DEVICEFORGE_CLI_VERSION: cliPackage.version,
+        DEVICEFORGE_HOST_VERSION: typeof resources.version === 'string' ? resources.version : '',
         DEVICEFORGE_LOG_DIR: logDirectory,
         DEVICEFORGE_MARKETPLACE_SOURCES: JSON.stringify(marketplaceSources),
         ...(options.marketplaceConfigPath

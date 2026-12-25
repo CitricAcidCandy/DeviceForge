@@ -79,7 +79,7 @@ fn embedded_function_directory_matches_snapshot() {
     .unwrap();
     assert_eq!(
         (snapshot.guide_version, snapshot.compatibility_version),
-        (14, 14)
+        (16, 16)
     );
     let checked =
         apk_application::plugin_guides::embedded(snapshot.documents, snapshot.guide_version)
@@ -108,11 +108,12 @@ async fn current_preserves_three_targets_and_eight_topics_without_network_or_doc
     for topic in TOPICS {
         for (target, count) in [("frontend", 1), ("backend", 1), ("fullstack", 2)] {
             let input = json!({"target":target,"topic":topic});
-            let legacy = query::get(input.clone()).unwrap();
-            let observed = current(input, &guides).await.unwrap();
+            let legacy = query::get(input.clone(), "1.2.3").unwrap();
+            let observed = current(input, &guides, "1.2.3").await.unwrap();
             for (key, value) in legacy.as_object().unwrap() {
                 assert_eq!(&observed[key], value, "旧查询字段{key}必须兼容");
             }
+            assert_eq!(observed["host_version"], "1.2.3");
             assert_document_shape(&observed, count);
             assert_eq!(observed["guide_source"], "embedded");
             assert_eq!(observed["guide_revision"], builtin.content_sha256);
@@ -123,7 +124,9 @@ async fn current_preserves_three_targets_and_eight_topics_without_network_or_doc
             assert_eq!(observed["guide_diagnostics"], json!([]));
         }
     }
-    let default_topic = current(json!({"target":"backend"}), &guides).await.unwrap();
+    let default_topic = current(json!({"target":"backend"}), &guides, "1.2.3")
+        .await
+        .unwrap();
     assert_eq!(default_topic["topic"], "overview");
     assert_eq!(store.loads.load(Ordering::SeqCst), 1);
     assert_eq!(store.fetches.load(Ordering::SeqCst), 0);
@@ -148,11 +151,11 @@ async fn invalid_current_and_update_arguments_are_rejected_before_any_store_acce
         json!({"target":"frontend","refresh":true}),
     ] {
         assert!(matches!(
-            query::get(invalid.clone()),
+            query::get(invalid.clone(), "1.2.3"),
             Err(Error::Invalid(_))
         ));
         assert!(matches!(
-            current(invalid, &guides).await,
+            current(invalid, &guides, "1.2.3").await,
             Err(Error::Invalid(_))
         ));
     }
@@ -199,9 +202,14 @@ async fn update_boundary_adopts_new_text_and_reset_returns_to_embedded_without_d
     assert_eq!(applied["guide_source"], "online");
     assert_eq!(applied["guide_revision"], online.content_sha256);
     assert!(applied.get("documents").is_none());
-    let response = current(json!({"target":"fullstack","topic":"sdk"}), &guides)
-        .await
-        .unwrap();
+    let response = current(
+        json!({"target":"fullstack","topic":"sdk"}),
+        &guides,
+        "1.2.3",
+    )
+    .await
+    .unwrap();
+    assert_eq!(response["host_version"], "1.2.3");
     assert_document_shape(&response, 2);
     for document in response["documents"].as_array().unwrap() {
         assert!(
@@ -217,12 +225,16 @@ async fn update_boundary_adopts_new_text_and_reset_returns_to_embedded_without_d
     let reset = update(json!({"action":"reset"}), &guides).await.unwrap();
     assert_eq!(reset["guide_source"], "embedded");
     assert_eq!(reset["guide_revision"], builtin.content_sha256);
-    let restored = current(json!({"target":"fullstack","topic":"sdk"}), &guides)
-        .await
-        .unwrap();
+    let restored = current(
+        json!({"target":"fullstack","topic":"sdk"}),
+        &guides,
+        "1.2.3",
+    )
+    .await
+    .unwrap();
     assert_eq!(
         restored["documents"],
-        query::get(json!({"target":"fullstack","topic":"sdk"})).unwrap()["documents"]
+        query::get(json!({"target":"fullstack","topic":"sdk"}), "1.2.3").unwrap()["documents"]
     );
     assert_eq!(store.fetches.load(Ordering::SeqCst), 1);
     assert_eq!(store.saves.load(Ordering::SeqCst), 2);
@@ -266,9 +278,13 @@ async fn explicit_snapshot_fixture_passes_the_same_runtime_digest_and_topic_vali
     assert_eq!(applied["guide_source"], "online");
 
     for topic in TOPICS {
-        let response = current(json!({"target":"fullstack","topic":topic}), &guides)
-            .await
-            .unwrap();
+        let response = current(
+            json!({"target":"fullstack","topic":topic}),
+            &guides,
+            "1.2.3",
+        )
+        .await
+        .unwrap();
         assert_document_shape(&response, 2);
         for document in response["documents"].as_array().unwrap() {
             let original = expected
@@ -303,7 +319,7 @@ async fn shared_configs_are_discoverable_in_both_embedded_guides() {
                 "deviceforge.get_shared_config_diagnostics",
             ][..]),
         ] {
-            let response = current(json!({"target": target, "topic": topic}), &guides)
+            let response = current(json!({"target": target, "topic": topic}), &guides, "1.2.3")
                 .await
                 .unwrap();
             let content = response["documents"][0]["content"].as_str().unwrap();

@@ -29,9 +29,13 @@ function profileIndex(payloads: readonly unknown[]) {
   return result;
 }
 
-function profileReader(points?: PointAccess) {
+const emptyProfiles = profileIndex([]);
+
+function profileReader(points?: PointAccess, signal?: AbortSignal) {
   let last: unknown[] = [], profiles = profileIndex(last);
   return () => {
+    // React 在作用域撤销与组件卸载之间仍可能补读快照。
+    if (signal?.aborted) return emptyProfiles;
     const current = (points?.list?.(DEVICE_PROFILES) ?? []).filter(item => item.state === 'active').map(item => item.payload);
     if (last.length !== current.length || current.some((value, i) => value !== last[i])) {
       profiles = profileIndex(current);
@@ -44,11 +48,13 @@ function profileReader(points?: PointAccess) {
 export function useProfiles(context?: HostContext) {
   const { useMemo, useSyncExternalStore } = hostUi().React;
   const points = context?.extensions?.points;
-  const read = useMemo(() => profileReader(points), [points]);
+  const signal = context?.signal;
+  const read = useMemo(() => profileReader(points, signal), [points, signal]);
   const subscribe = useMemo(() => (refresh: () => void) => {
+    if (signal?.aborted) return () => {};
     const stop = points?.subscribe?.(refresh);
     return () => { void stop?.(); };
-  }, [points]);
+  }, [points, signal]);
   const profiles = useSyncExternalStore(subscribe, read, read);
   return (reference: DeviceRef) => profiles.get(deviceIdentity(reference));
 }

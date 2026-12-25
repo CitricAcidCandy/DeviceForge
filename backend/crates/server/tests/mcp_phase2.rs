@@ -160,6 +160,8 @@ async fn debug_targets_scoping_and_instance_info_and_ui_snapshot() {
     .await;
     let info_sc = &local_info["result"]["structuredContent"];
     assert!(info_sc["instance_id"].as_str().unwrap().starts_with("forge-"));
+    assert_eq!(info_sc["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(info_sc.get("cli_version"), Some(&Value::Null));
     // 直接调用 Rust 路由时没有 CLI 公告的工作台或独立 MCP 端口。
     assert!(info_sc["web_url"].is_null());
     assert!(info_sc["mcp_url"].is_null());

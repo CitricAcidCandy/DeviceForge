@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { FrameShare, useFrameRecording } from './FrameShare.tsx';
+import { useAutoProjection } from '../../../auto-projection.ts';
 import { Keyboard, SendHorizontal } from 'lucide-react';
 import type { DeviceScreenSource, FrameRequest, ScreenPoint } from '@deviceforge/devices/model';
 import { cn, EmptyState, useBlobUrl } from '../../../ui.tsx';
@@ -111,6 +112,7 @@ export function SourceScreen({ context, screenInstanceId, source, studio, signal
       }
     }
   }
+  useAutoProjection(!!source.stream && !busy && live === 'off', live !== 'off', start);
   async function run(request: FrameRequest, save = false) {
     if (pending.current || lifetime.aborted) return false;
     const controller = new AbortController();

@@ -610,6 +610,18 @@
   color: var(--text-ghost);
   overflow: hidden;
 }
+.workspace-statusbar:has(> [data-workbench-tools]) {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.workspace-statusbar:has(> [data-workbench-tools]) > .statusbar-group {
+  flex: none;
+}
+.workspace-statusbar > [data-workbench-tools] {
+  order: -1;
+  flex: none;
+  max-width: min(42vw, 36rem);
+}
 .statusbar-group {
   display: flex;
   align-items: center;

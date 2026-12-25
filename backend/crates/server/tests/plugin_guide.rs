@@ -197,6 +197,27 @@ async fn every_target_topic_returns_bounded_embedded_versioned_documents_without
                     .iter()
                     .find(|document| document["target"] == *expected)
                     .unwrap_or_else(|| panic!("{target}/{topic} 缺少 {expected} 指南"));
+                if *expected == "frontend" && matches!(topic, "sdk" | "examples" | "validation") {
+                    let content = document["content"].as_str().unwrap();
+                    for term in [
+                        "SDK 0.6.0，指南 16",
+                        "capabilities",
+                        "SDK 0.5.0，指南 15",
+                        "sessionVersion === 1",
+                        "typeof context.navigation.locate === 'function'",
+                        "旧 reveal 默认持久高亮",
+                        "带 code 的 Error",
+                        "session.authorized",
+                        "session.geometry()",
+                        "session.on(",
+                        "session.overlay(",
+                        "navigation.grantTarget(locationId, consumerPluginId)",
+                        "公开可搜索不自动授权",
+                        "撤销即结束",
+                    ] {
+                        assert!(content.contains(term), "{target}/{topic} 缺少 {term}");
+                    }
+                }
                 assert_eq!(document["topic"], topic);
                 assert!(document.get("source").is_none());
             }

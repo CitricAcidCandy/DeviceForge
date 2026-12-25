@@ -1,8 +1,24 @@
 # MCP 插件开发指南
 
-## 当前版本：功能目录的静态发现、递归扫描与跨刷新缓存
+## 当前版本：HostContext 可选扩展（SDK 0.6.0，指南 16）
 
-宿主当前 `guide_version=14`、`guide_compatibility_version=14`，浏览器 SDK 0.4.4、apiVersion 2。在线缓存按版本隔离至 `plugin-guides/v14/current.json`。下方带日期的旧版本构建和在线更新记录仅为历史，不代表当前服务已升级。
+宿主当前 `guide_version=16`、`guide_compatibility_version=16`，浏览器 SDK 0.6.0（工作树）、apiVersion 2。在线缓存按版本隔离至 `plugin-guides/v16/current.json`。下方带日期的旧版本构建和在线更新记录仅为历史，不代表当前服务已升级。
+
+`permissions`（按目标申请、撤销几何权限）、`storage`（分区明文存储）、`workbench`（菜单与状态栏）、`windows`（同源工作台窗口）、`capabilities`（按版本提供与解析能力）均需独立探测 `version === 1` 和所需函数。接口见 `frontend/sdk`，示例与验收见 `frontend/examples`、`frontend/validation`。下方 v15 定位会话保留为历史示例。
+
+`host_version` 在 CLI 代理模式取实际加载的 runtime/manifest.json 的 version（DEVICEFORGE_HOST_VERSION）；直接启动、缺失或无效时回退 apk-server 的 CARGO_PKG_VERSION。deviceforge.instance_info 的 cli_version 取启动器 package.json，version 是 Rust 编译版本。frontend_sdk_version 表示 apiVersion 2，不是 npm 包版本。Plugin Tools 0.1.2 单独维护，不以指南版本推断运行能力。
+
+## 定位会话与高亮（SDK 0.5.0，指南 15）
+
+浏览器 apiVersion 仍为 2。先确认 context.navigation 存在，再判断 `context.navigation.sessionVersion === 1 && typeof context.navigation.locate === 'function'`。不要用包版本、host_version 或 navigation.version 推断支持。对正常目录位置，旧 reveal 默认持久高亮，locate 后的基础高亮也无需目标插件适配。只做定位，不代点或触发业务操作。
+
+- 使用当前目录的 pluginId、locationId。`const session = await context.navigation.locate({pluginId, locationId})` 成功直接返回 LocationSession，失败抛带 code 的 Error（如 not_mounted、permission_denied）；不要检查 session.ok，也不要在失败后改走 reveal 绕过校验。仅在缺少会话能力时回退到 navigation.reveal 并检查 RevealResult.ok。
+- `await session.highlight({borderWidth:4, color:'#3478FF', glow:true, animation:[{type:'scale', scale:1.15}, {type:'shake'}, {type:'breathe'}], until:'pointerenter'})`。步骤默认依次播放；parallel: true 与上一步同时开始。until 可选 pointerenter、click、focus、manual；duration 可选，不传不计时，同时指定时先到者结束。
+- 用 `await session.update({borderWidth: 2})` 局部调整，`await session.replay()` 重播，`await session.stop()` 停止高亮。切换目标或卸载时 `await session.dispose()` 释放会话，监听 session.signal 处理提前结束。
+- 先检查 `session.authorized`。只有目标所属插件自己，或由公开锚点所有方通过 `const revoke = navigation.grantTarget(locationId, consumerPluginId)` 显式授权的指定消费者，才能调用 session.geometry()、session.on()、session.overlay()。所有方先探测 grantTarget 是否存在；返回释放函数，调用 revoke() 撤销即结束对应授权会话。公开可搜索不自动授权，授权不扩展到其他位置或插件。
+- geometry() 同步返回当前视口 CSS 像素（viewport-css-px），不是屏幕坐标。`const off = session.on('move', geometry => { /* 更新位置 */ })` 返回退订函数。`const panel = await session.overlay({mount(root) { root.textContent = '操作提示' }})` 返回浮层句柄；不再需要时 off()、panel.close()。授权可在操作期间撤销，处理异常并按 session.signal 清理，不跨插件探查 DOM。
+
+## 功能目录与缓存
 
 指南快照与插件功能缓存是两件事。安装时尽量静态分析公开命名控件，不执行插件代码，无静态证据不虚构位置。挂载后递归扫描开放的 Shadow DOM，closed 不扫描。仅已启用的安装包可在同一浏览器同源下通过 IndexedDB 跨刷新复用，存储不可用时回退到同一标签页 sessionStorage。按插件不可变修订隔离，只缓存静态公开候选和已验证的位置线索，不持久化任意 DOM 文本或输入值。未带修订的旧包不跨刷新复用。未访问的动态控件没有静态证据时不保证收录。缓存仅是线索，不授予权限。未挂载时 mounted=false、precise=false。沿用 plugins.list()、plugins.subscribe 和 navigation.reveal，定位时重新校验插件状态、权限、上下文与目标。验证时区分首次安装、挂载、同修订刷新及换修订，见 frontend/validation。
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
 import { act } from 'react';
 import { JSDOM } from 'jsdom';
@@ -63,6 +64,8 @@ async function fixture(unit: TestContext, options: {
   management?: (input: unknown) => Promise<HostResult<JsonValue>>;
   bundled?: () => readonly JsonValue[];
   serverDirectoryError?: string;
+  serverPackages?: NonNullable<Parameters<typeof marketContext>[0]>['request'];
+  resource?: (url: URL) => Response;
 } = {}) {
   const catalog = options.catalog ?? Array.from({ length: 50 }, (_, index) => entry(index));
   for (const item of catalog) assert.deepEqual(metadataIssues(item), [], `目录样本元数据必须合法：${item.name}`);
@@ -111,7 +114,8 @@ async function fixture(unit: TestContext, options: {
   let writes = 0, network = 0;
   unit.mock.method(globalThis, 'fetch', async () => { network++; throw new Error('大量资源单元禁止真实网络'); });
   const context = marketContext({
-    request: async (input) => {
+    request: async (input, signal) => {
+      if (options.serverPackages && input.path.startsWith('/api/v2/plugin-packages/server')) return options.serverPackages(input, signal);
       if (input.method && input.method !== 'GET') { writes++; throw new Error('禁止管理写入'); }
       if (input.path === '/api/v2/plugins' && options.serverDirectoryError) {
         throw new Error(options.serverDirectoryError);
@@ -134,6 +138,7 @@ async function fixture(unit: TestContext, options: {
   const queries: URLSearchParams[] = [];
   const marketplace = createMarketplace(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
+    if (options.resource && url.pathname.startsWith('/api/v1/resources/')) return options.resource(url);
     if (init?.method && init.method !== 'GET' || !url.pathname.endsWith('/catalog')) {
       writes++; throw new Error('禁止真实下载、安装或发布');
     }
@@ -498,6 +503,111 @@ test('市场内容导航始终保留，发现页可直接叠加插件状态并�
   assert.equal(input.value, 'density_00');
   assert.equal(state.target.querySelector('[aria-label="筛选已安装插件"]'), null);
   assert.equal(state.writes(), 0);
+});
+
+test('一键更新覆盖筛选结果的全部分页，跳过恢复受阻、同版及未安装项', async unit => {
+  const installed = Array.from({ length: 16 }, (_, i) => installation(i));
+  installed[13] = { ...installation(13), status: 'recovery_blocked' };
+  installed[14] = { ...installation(14), enabled: false, status: 'installed' };
+  const catalog = Array.from({ length: 17 }, (_, i) => entry(i, i === 15 ? '1.0.0' : '2.0.0'));
+  const calls: unknown[] = [];
+  const state = await fixture(unit, { catalog, installations: installed, management: async input => {
+    const i = calls.length; calls.push(input);
+    const next = { ...installation(i), version: '2.0.0', revision: 'd'.repeat(64) };
+    installed[i] = next;
+    return installationReceipt(next);
+  } });
+  await enterInstalled(state);
+  await select(state.target, '已安装状态', 'enabled');
+  await click(named(state.target, '一键更新 13')); await state.flush();
+  assert.equal(calls.length, 13);
+  for (const [i, input] of calls.entries()) {
+    const current = installation(i);
+    assert.deepEqual(input, { action: 'installation', operation: 'update', id: current.id, revision: current.revision,
+      source: { kind: 'market', releaseId: current.id, version: '2.0.0', releaseDigest: 'a'.repeat(64),
+        sourceUrl: `${state.currentUrl()}/api/v1/resources/${'a'.repeat(64)}` } });
+  }
+  assert.match(state.target.textContent ?? '', /已更新 13 个插件/u);
+  assert.equal(state.network(), 0);
+});
+
+test('发现页一键更新串行执行，失败继续，目录变化不回退安装，未读到目标版本不报成功', async unit => {
+  const installed = [0, 1, 2, 3].map(installation);
+  const calls: string[] = [];
+  let finish!: (value: HostResult<JsonValue>) => void;
+  const first = new Promise<HostResult<JsonValue>>(resolve => { finish = resolve; });
+  const state = await fixture(unit, { catalog: installed.map((_, i) => entry(i, '2.0.0')), installations: installed,
+    management: async input => {
+      const { id } = input as { id: string }; calls.push(id);
+      if (calls.length === 1) return first;
+      if (id === installation(1).id) throw new Error('更新失败');
+      return installationReceipt({ ...installation(3), version: '2.0.0' });
+    } });
+  await click(named(state.target, '一键更新 4'));
+  assert.match(state.target.textContent ?? '', /正在更新 1\/4 · 资源 50/u);
+  assert.equal(named(state.target, '一键更新 4').disabled, true);
+  assert.deepEqual(calls, [installation(0).id]);
+  const next = { ...installation(0), version: '2.0.0' };
+  installed[0] = next; installed.splice(2, 1);
+  await act(async () => { finish(installationReceipt(next)); }); await state.flush();
+  assert.deepEqual(calls, [0, 1, 3].map(i => installation(i).id));
+  assert.match(state.target.textContent ?? '', /已更新 1 个插件，3 个未完成.*资源 49：更新失败.*资源 48：安装状态已变化.*资源 47：未读到目标版本/u);
+  assert.equal(state.network(), 0);
+});
+
+test('一键更新旧版单包沿用摘要校验和指定版本的 PUT，不提交新安装', async unit => {
+  const digest = createHash('sha256').update('mock-zip').digest('hex');
+  const item = { ...entry(0, '2.0.0'), resource_id: digest, details: { plugin_kind: 'server' } };
+  let pkg = { id: item.id, version: '1.0.0', kind: 'server', entry_path: 'server.json', runtime: 'native', installed_at: 1 };
+  const calls: string[] = [];
+  const state = await fixture(unit, { catalog: [item], resource: url => {
+    calls.push(url.pathname);
+    return new Response('mock-zip', { headers: { 'x-resource-filename': 'sample.zip' } });
+  }, serverPackages: async input => {
+    if (input.method === 'GET') return { data: [pkg], logId: null };
+    calls.push(`${input.method} ${input.path}`);
+    pkg = { ...pkg, version: '2.0.0' };
+    return { data: pkg, logId: null };
+  } });
+  await click(named(state.target, '一键更新 1')); await state.flush();
+  assert.deepEqual(calls, [`/api/v1/resources/${digest}`, `PUT /api/v2/plugin-packages/server/${item.id}?format=zip&expected_version=2.0.0`]);
+  assert.match(state.target.textContent ?? '', /已更新 1 个插件/u);
+  assert.equal(state.writes(), 0); assert.equal(state.network(), 0);
+});
+
+test('一键更新回读安装目录失败时停止余下队列，不把已提交当作更新成功', async unit => {
+  let sent = false;
+  const state = await fixture(unit, { catalog: [entry(0, '2.0.0'), entry(1, '2.0.0')],
+    installations: [installation(0), installation(1)], management: async () => {
+      sent = true; return installationReceipt({ ...installation(0), version: '2.0.0' });
+    }, serverPackages: async () => {
+      if (sent) throw new Error('测试目录离线');
+      return { data: [], logId: null };
+    } });
+  await click(named(state.target, '一键更新 2')); await state.flush();
+  assert.equal(state.writes(), 1);
+  assert.match(state.target.textContent ?? '', /已更新 0 个插件，1 个未完成，1 个未开始.*无法回读安装目录.*资源 50：更新结果待确认/u);
+});
+
+test('一键更新未收到最终回执时不重试，也不派发下一项', async unit => {
+  const state = await fixture(unit, { catalog: [entry(0, '2.0.0'), entry(1, '2.0.0')],
+    installations: [installation(0), installation(1)], management: async () => ({ data: { completed: false }, logId: 'pending-log' }) });
+  await click(named(state.target, '一键更新 2')); await state.flush();
+  assert.equal(state.writes(), 1);
+  assert.match(state.target.textContent ?? '', /1 个未开始.*后台操作结果未确认.*资源 50：.*pending-log/u);
+});
+
+test('停止后续更新后，晚到回执不再触发下一项', async unit => {
+  let finish!: (value: HostResult<JsonValue>) => void;
+  const write = new Promise<HostResult<JsonValue>>(resolve => { finish = resolve; });
+  const state = await fixture(unit, { catalog: [entry(0, '2.0.0'), entry(1, '2.0.0')],
+    installations: [installation(0), installation(1)], management: async () => write });
+  await click(named(state.target, '一键更新 2'));
+  await click(named(state.target, '停止后续更新'));
+  await act(async () => { finish(installationReceipt({ ...installation(0), version: '2.0.0' })); }); await state.flush();
+  assert.equal(state.writes(), 1);
+  assert.match(state.target.textContent ?? '', /已停止等待，后台可能仍在运行/u);
+  assert.doesNotMatch(state.target.textContent ?? '', /已更新 \d+ 个插件/u);
 });
 
 test('在市场版本返回前筛选可更新，补齐资料后自动显示匹配项', async (unit) => {

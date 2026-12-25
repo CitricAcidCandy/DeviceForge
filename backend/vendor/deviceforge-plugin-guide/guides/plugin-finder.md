@@ -1,4 +1,4 @@
-# 应用内插件入口搜索（SDK 0.4.4，apiVersion: 2）
+# 应用内插件入口搜索（SDK 0.6.0，apiVersion: 2）
 
 HostContext 的 shortcuts、overlays、plugins、navigation 分别可选，逐项检查 version === 1。类型存在不表示当前浏览器已接线。普通搜索插件只定位入口，不启动目标操作。
 
@@ -141,3 +141,17 @@ apiVersion 仍为 2。分别探测 context.plugins?.persistentIndex === 1、cont
 - {"mode":"explain","locationId":"目录原值"}：查看位置来源、路径、条件、合并和匹配该位置的最近定位；对完全未收录的控件只能查看聚合排除原因，不回传被过滤的原文。
 - 需要真实定位时使用 deviceforge.debug_ui_action 的 parameters.action：{"type":"navigate","locationId":"目录原值","confirmed":true}。查看 last_reveal 的 steps、mounted、targetType、highlightState、code。不能以路由变化替代真实高亮断言。
 - 经用户明确确认后可调用 deviceforge.debug_ui_action，传 {"session_id":"当前会话","parameters":{"action":{"type":"rebuild_index","confirmed":true}}}，只重建当前浏览器插件功能索引；这是写操作，不是搜索或只读检查。完成后用 overview 回读 scan 和 cache。
+
+## 按目标请求几何权限（SDK 0.6.0，指南 16）
+
+仅需定位或基础高亮时不申请几何权限。用户发起需要几何的操作时，先检查 `context.permissions?.version === 1 && typeof context.permissions.request === 'function'`，再调用 `await context.permissions.request({capability:'navigation.geometry', scope:{pluginId, locationId}})`。用户可按目标允许单次、会话或固定修订长期访问，也可拒绝或撤销。单次仅供下次匹配的 `locate`；仍检查 `session.authorized`。下方 v15 是旧授权路径。跨窗口定位另行探测 `context.windows?.version === 1 && typeof context.windows.reveal === 'function'`，不自动聚焦或执行命令。
+
+## 定位会话与高亮（SDK 0.5.0，指南 15）
+
+浏览器 apiVersion 仍为 2。先确认 context.navigation 存在，再判断 `context.navigation.sessionVersion === 1 && typeof context.navigation.locate === 'function'`。不要用包版本、host_version 或 navigation.version 推断支持。对正常目录位置，旧 reveal 默认持久高亮，locate 后的基础高亮也无需目标插件适配。只做定位，不代点或触发业务操作。
+
+- 使用当前目录的 pluginId、locationId。`const session = await context.navigation.locate({pluginId, locationId})` 成功直接返回 LocationSession，失败抛带 code 的 Error（如 not_mounted、permission_denied）；不要检查 session.ok，也不要在失败后改走 reveal 绕过校验。仅在缺少会话能力时回退到 navigation.reveal 并检查 RevealResult.ok。
+- `await session.highlight({borderWidth:4, color:'#3478FF', glow:true, animation:[{type:'scale', scale:1.15}, {type:'shake'}, {type:'breathe'}], until:'pointerenter'})`。步骤默认依次播放；parallel: true 与上一步同时开始。until 可选 pointerenter、click、focus、manual；duration 可选，不传不计时，同时指定时先到者结束。
+- 用 `await session.update({borderWidth: 2})` 局部调整，`await session.replay()` 重播，`await session.stop()` 停止高亮。切换目标或卸载时 `await session.dispose()` 释放会话，监听 session.signal 处理提前结束。
+- 先检查 `session.authorized`。只有目标所属插件自己，或由公开锚点所有方通过 `const revoke = navigation.grantTarget(locationId, consumerPluginId)` 显式授权的指定消费者，才能调用 session.geometry()、session.on()、session.overlay()。所有方先探测 grantTarget 是否存在；返回释放函数，调用 revoke() 撤销即结束对应授权会话。公开可搜索不自动授权，授权不扩展到其他位置或插件。
+- geometry() 同步返回当前视口 CSS 像素（viewport-css-px），不是屏幕坐标。`const off = session.on('move', geometry => { /* 更新位置 */ })` 返回退订函数。`const panel = await session.overlay({mount(root) { root.textContent = '操作提示' }})` 返回浮层句柄；不再需要时 off()、panel.close()。授权可在操作期间撤销，处理异常并按 session.signal 清理，不跨插件探查 DOM。

@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "deviceforge_screen_android",
-  "version": "0.1.2",
+  "version": "0.1.4",
   "name": "Android 投屏适配",
   "description": "为设备工作台提供 Android 投屏、音频、录制、应用安装和输入控制。需要 Android 设备和投屏与录制服务。",
   "market": {

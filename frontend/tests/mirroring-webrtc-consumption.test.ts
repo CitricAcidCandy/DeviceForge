@@ -623,11 +623,16 @@ test('取消打开后晚到已接受会话触发独立释放，不复活本地�
   await mirror.dispose();
 });
 
-test('自然完成且清理成功后可重开，清理失败则保留会话身份', async () => {
+for (const target of ['宿主', 'Android 插件']) test(`${target}：清理失败保留诊断但无需释放即可重开`, { timeout: 10000 }, async (t) => {
+  const { registerCompositionStartupImports } = await import('./composition-startup-imports.ts');
+  const imports = registerCompositionStartupImports();
+  t.after(() => imports.dispose());
+  const createMirror = target === '宿主' ? createWebRtcMirroring :
+    (await import('../plugins/screen-android/src/features/mirroring-streaming/models/webrtc-mirroring.ts')).createWebRtcMirroring;
   const offer = [...encoder.encode(`${JSON.stringify({ version: 1, epoch: 1, type: 'offer', sdp: 'offer' })}\n`)];
   let opens = 0;
   let finish = false;
-  const mirror = createWebRtcMirroring(gateway({
+  const mirror = createMirror(gateway({
     open: async () => {
       ++opens;
       finish = false;
@@ -643,11 +648,12 @@ test('自然完成且清理成功后可重开，清理失败则保留会话身�
           ...(opens === 1 ? {
             failure: { code: 'device_failed', message: '设备结束失败' },
             outcome: { artifacts: [], error: '直播处理失败' },
-          } : {}),
+          } : { outcome: { artifacts: [], error: '媒体连接已断开或包头已截断' } }),
         },
       } }, logId: 'finish-log' };
     },
     release: async () => {
+      if (opens === 1 && target === 'Android 插件') return { data: info('finished'), logId: 'release-log' };
       if (opens === 1) throw new ApiError('http', 'not_found', '会话已移除', 404);
       return { data: { ...info('finished'), completion: { cleanup: 'failed', process_exited: true } }, logId: 'release-log' };
     },
@@ -681,17 +687,25 @@ test('自然完成且清理成功后可重开，清理失败则保留会话身�
   const removed = await mirror.release(signal());
   assert.equal(removed.data.completion?.cleanup, 'complete');
   await mirror.open({ device_id: 'emulator-5554', control: false }, signal());
-  const failed = new Promise<void>((resolve) => {
+  const waitForFailure = () => new Promise<void>((resolve) => {
     const unsubscribe = mirror.subscribe((view) => {
-      if (view.session?.status !== 'finished') return;
+      if (view.errors.output?.code !== 'mirroring_webrtc_cleanup_failed') return;
       unsubscribe();
       resolve();
     });
   });
   finish = true;
-  await failed;
-  assert.equal(mirror.snapshot().session?.status, 'finished');
+  await waitForFailure();
+  assert.equal(mirror.snapshot().session, null);
   assert.equal(mirror.snapshot().errors.output?.code, 'mirroring_webrtc_cleanup_failed');
+  assert.match(mirror.snapshot().errors.output?.message ?? '', /媒体连接已断开/);
+  assert.equal(mirror.snapshot().errors.output?.logId, 'finish-log');
+  await mirror.open({ device_id: 'emulator-5554', control: false }, signal());
+  assert.equal(opens, 3);
+  assert.equal(mirror.snapshot().errors.output, undefined);
+  await assert.rejects(mirror.open({ device_id: 'emulator-5554', control: false }, signal()), { code: 'mirroring_webrtc_busy' });
+  finish = true;
+  await waitForFailure();
   const released = await mirror.release(signal());
   assert.equal(released.data.completion?.cleanup, 'failed');
   assert.equal(mirror.snapshot().session, null);
@@ -699,7 +713,7 @@ test('自然完成且清理成功后可重开，清理失败则保留会话身�
   assert.equal(mirror.snapshot().errors.release?.logId, 'release-log');
   assert.equal(mirror.snapshot().errors.release?.code, 'mirroring_webrtc_cleanup_failed');
   await mirror.open({ device_id: 'emulator-5554', control: false }, signal());
-  assert.equal(opens, 3);
+  assert.equal(opens, 4);
   await mirror.dispose();
 });
 

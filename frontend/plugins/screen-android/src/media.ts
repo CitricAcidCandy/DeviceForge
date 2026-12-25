@@ -65,7 +65,7 @@ export function createAndroidMedia(context: HostContext, lifetime: AbortSignal, 
       const active = AbortSignal.any([signal, lifetime]);
       const result = await executeDeviceTask({ context, devices, operations }, 'logcat', deviceAction(target, logs(), {}), active,
         (value, logId) => decodeArtifactEnvelope(value, '缓存日志', logId));
-      const file = await downloadPublishedArtifact(artifacts, result.data, 'logcat.txt', active);
+      const file = await downloadPublishedArtifact(artifacts, result.data, 'logcat.log', active);
       return file.data;
     },
   };

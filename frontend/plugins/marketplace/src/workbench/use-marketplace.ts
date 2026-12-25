@@ -3,11 +3,11 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { errorLogId, useAction, useSnapshot } from './hooks.ts';
 import type { MarketplaceServices } from './services.ts';
 import type { MarketplaceEntry, MarketplaceQuery, MarketplaceSnapshot } from '../model/index.ts';
-import type { PackageMediaType } from './api/index.ts';
+import { installEntry, updateEntries, UpdateSummary } from './install-entry.ts';
 import {
-  installBlock, installedPackage, localInstallationEntry, localPackageEntry, localServerEntry, newerVersion, pluginKind,
+  localInstallationEntry, localPackageEntry, localServerEntry, newerVersion, pluginKind,
 } from './presentation.ts';
-import { isReleaseEntry, marketInstallationSource, ownedInstallationComponents, type PluginInstallation } from './installations.ts';
+import { isReleaseEntry, ownedInstallationComponents, type PluginInstallation } from './installations.ts';
 import { collectCatalog, useInstalledMetadata } from './use-installed-metadata.ts';
 import { installedIdentity } from './studio/installed-catalogue.ts';
 import { installationBrowserStatus } from './browser-state.ts';
@@ -51,6 +51,8 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
     services.marketplace.subscribe, services.marketplace.currentUrl, services.marketplace.currentUrl,
   );
   const state = useSnapshot(services.installed), action = useAction();
+  const [batchLabel, setBatchLabel] = useState('');
+  const updating = useRef(false);
   const progressSource = useMemo(() => ({
     snapshot: services.installations.progressSnapshot,
     subscribe: (listener: (value: ReturnType<typeof services.installations.progressSnapshot>) => void) =>
@@ -168,27 +170,18 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
   }
   function install(entry: MarketplaceEntry) {
     void action.run(async (signal) => {
-      if (isReleaseEntry(entry)) {
-        const source = marketInstallationSource(entry), current = installations.find((item) => item.id === entry.id);
-        if (current) {
-          if (!newerVersion(entry.version, current.version)) throw new Error('当前条目不是更高版本');
-          await services.installations.update(current.id, current.revision, source, signal);
-        } else await services.installations.install(source, signal);
-      } else {
-        const blocked = installBlock(entry), kind = pluginKind(entry);
-        if (blocked || !kind || !entry.resource_id) throw new Error(blocked ?? '插件运行位置无效');
-        const previous = installedPackage(entry, packages);
-        if (previous && !newerVersion(entry.version, previous.version)) throw new Error('当前条目不是更高版本');
-        const resource = await services.marketplace.download(entry.resource_id, signal, entry.source);
-        const mediaType: PackageMediaType = /\.zip$/iu.test(resource.filename) ? 'application/zip' :
-          /\.(tgz|tar\.gz)$/iu.test(resource.filename) ? 'application/gzip' :
-            resource.mediaType === 'application/zip' || resource.mediaType === 'application/gzip' ? resource.mediaType :
-              (() => { throw new Error('插件包必须是 ZIP 或 TGZ'); })();
-        if (previous) await services.packages.update(kind, entry.id, resource.blob, mediaType, signal, entry.version);
-        else await services.packages.upload(kind, resource.blob, mediaType, signal, { id: entry.id, version: entry.version });
-      }
+      await installEntry(services, entry, state, signal, 'install-or-update');
       await services.installed.refresh(signal);
     }, { pending: '正在校验并安装插件…', success: isReleaseEntry(entry) ? '安装调用完成，请核对安装与本客户端状态' : '插件包已安装，请在已安装列表核对状态并启用' });
+  }
+  const batchReady = active && state.known && !state.error && !state.pending && !state.browser?.pending && !metadata.loading && !metadata.error &&
+    !action.pending && !Array.from(enabledOperations.values()).some(value => value.phase === 'pending' || value.checking);
+  function updateAll(entries: readonly MarketplaceEntry[]) {
+    if (!batchReady || updating.current || enabledInFlight.current.size || !entries.length) return;
+    updating.current = true;
+    setBatchLabel('正在核对安装目录…');
+    void action.run(signal => updateEntries(services, entries, state, signal, setBatchLabel), { key: 'update-all' })
+      .finally(() => { updating.current = false; });
   }
   const bestMetadata = (id: string, test: (entry: MarketplaceEntry) => boolean) =>
     [...catalog.entries, ...metadata.entries].filter((entry) => entry.id === id && test(entry))
@@ -262,7 +255,11 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
       setEnabled(`bundled:${id}`, previous, enabled, (signal) =>
         services.management.request({ action: 'setEnabled', source: 'bundled', id, enabled }, signal));
     },
-    action, download, installer, install,
+    action, download, installer, install, updateAll,
+    batchLabel: action.isPending('update-all') ? batchLabel : '',
+    batchResult: action.completed && action.result instanceof UpdateSummary ? action.result : null,
+    batchReady,
+    matchingResources: catalog.entries,
     remove(kind: 'server' | 'browser', id: string) {
       void action.run(async (signal) => { await services.packages.remove(kind, id, signal); await services.installed.refresh(signal); });
     },

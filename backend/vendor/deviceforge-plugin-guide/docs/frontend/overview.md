@@ -1,5 +1,9 @@
 # 浏览器插件开发总览
 
+SDK 0.6.0，指南 16：`HostContext` 新增可选的 `permissions`、`storage`、`workbench`、`windows`、`capabilities`。逐项检查 `version === 1` 和所需函数。查接口用 `frontend/sdk`，查调用和验收用 `frontend/examples`、`frontend/validation`。
+
+定位与高亮见 frontend/sdk、examples、validation 的 SDK 0.5.0 定位会话。先探测 sessionVersion 和 locate；旧 reveal 默认持久高亮，无需目标插件适配。公开可搜索不自动授权几何读取、事件订阅或浮层。
+
 推荐流程：只维护一份 manifest.json 开发清单（manifest_version:1），在 components 声明入口、能力与配置，在 market 声明市场资料；完整字段、默认值和示例均由 manifest 主题直接提供。使用带 plugin pack 命令的 DeviceForge CLI 发行包生成运行、市场和发布清单，再 plan/publish 或离线安装，命令查询 packaging 主题。自己的 package.json 只负责依赖和构建，DeviceForge 身份与版本不用重复填写。
 
 本指南对应 DeviceForge 浏览器插件 SDK v2（`apiVersion: 2`），宿主内置正文作为离线基线，支持指南更新的宿主也可采用已验证的兼容快照。它描述公开开发契约；运行时是否提供可选能力仍须检查实际上下文与扩展目录。需要完整可打包入口时读取 `examples`，清单、SDK、生命周期、打包与验证分别读取同名主题。

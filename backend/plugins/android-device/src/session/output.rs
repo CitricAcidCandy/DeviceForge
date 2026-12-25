@@ -23,7 +23,7 @@ impl Session {
     ) -> Result<Output> {
         let (filename, command) = match capture {
             Capture::Screenshot => ("screenshot.png", ["exec-out", "screencap", "-p"]),
-            Capture::Logcat => ("logcat.txt", ["shell", "logcat", "-d"]),
+            Capture::Logcat => ("logcat.log", ["shell", "logcat", "-d"]),
         };
         let root = PathBuf::from(
             request

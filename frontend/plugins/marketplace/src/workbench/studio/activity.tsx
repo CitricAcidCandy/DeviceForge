@@ -1,10 +1,30 @@
 import type { useMarketplace } from '../use-marketplace.ts';
+import { hostUi } from '@deviceforge/plugin-sdk';
 import { formatJobProgress } from '../jobs.ts';
 import { Feedback } from './operations/frame.tsx';
 import { studioAction } from './card.tsx';
 import { installedIdentity } from './installed-catalogue.ts';
 
 type Market = ReturnType<typeof useMarketplace>;
+
+export function BatchActivity({ market }: { market: Pick<Market, 'batchLabel' | 'batchResult' | 'action'> }) {
+  const { Button } = hostUi();
+  const { batchLabel, batchResult, action } = market;
+  return <section aria-label="一键更新进度" className="max-h-40 shrink-0 overflow-y-auto border-t border-border bg-card px-6 py-3 text-sm text-foreground">
+    <div className="flex flex-wrap items-center gap-2">
+      <p role="status" className="mr-auto min-w-0 wrap-anywhere">{batchLabel || (batchResult && <>
+        已更新 {batchResult.updated} 个插件{batchResult.issues.length > 0 && `，${batchResult.issues.length} 个未完成`}
+        {batchResult.remaining > 0 && `，${batchResult.remaining} 个未开始`}
+        {batchResult.stopped && ` · ${batchResult.stopped}`}
+      </>)}</p>
+      {batchLabel ? <Button type="button" variant="outline" size="sm" onClick={() => action.stopWaiting(false)}>停止后续更新</Button>
+        : <Button type="button" variant="ghost" size="sm" onClick={action.reset}>关闭</Button>}
+    </div>
+    {batchResult && batchResult.issues.length > 0 && <ul className="space-y-1 text-[13px] text-destructive">
+      {batchResult.issues.map((issue, index) => <li key={index} className="wrap-anywhere">{issue}</li>)}
+    </ul>}
+  </section>;
+}
 
 export function StudioEnabledActivity({ market }: { market: Pick<Market, 'enabledOperations' | 'installedEntries' | 'checkEnabledState' | 'cancelEnabled'> }) {
   if (market.enabledOperations.size === 0) return null;

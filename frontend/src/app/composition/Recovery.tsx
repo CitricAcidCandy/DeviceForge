@@ -1,3 +1,4 @@
+import { PluginPermissions } from '../product/PluginPermissions.tsx';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ProductPlatformServices } from '../product/platform-services.ts';
 import type { ShellHost } from './shell-host.ts';
@@ -31,6 +32,7 @@ export function PlatformRecovery({ services, shell }: { readonly services: Produ
   const [copyFeedback, setCopyFeedback] = useState<{ readonly logId: string; readonly message: string } | null>(null);
   const [address, setAddress] = useState(services.baseUrl);
   const [token, setToken] = useState('');
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   useEffect(() => {
     const release = runtime.host.extensions?.points?.subscribe(() => setRevision((value) => value + 1));
@@ -97,6 +99,7 @@ export function PlatformRecovery({ services, shell }: { readonly services: Produ
         }}>{preparing ? '正在打开…' : '打开默认工作区'}</Button>}
         {services.connection && <Button type="button" className={connectionFailed ? 'order-first' : ''} variant={connectionFailed ? 'default' : 'outline'} onClick={() => setSection('connection')}>检查连接</Button>}
         <Button type="button" variant={!official.length && !connectionFailed ? 'default' : 'outline'} onClick={() => setSection('plugins')}>管理插件</Button>
+        <Button type="button" variant="outline" onClick={() => { runtime.recovery.close(); setDismissed(true); setPermissionsOpen(true); }}>插件定位权限</Button>
         {canChoose && <Button type="button" variant="ghost" onClick={() => setSection('shells')}>切换工作区界面</Button>}
       </div>
       {(selected || state.requested || state.active) && <details className="mt-4 text-sm text-muted-foreground">
@@ -159,6 +162,7 @@ export function PlatformRecovery({ services, shell }: { readonly services: Produ
     <div className="mt-5 flex justify-end border-t border-hairline pt-4"><button type="button" data-feedback="press" aria-label="收起平台恢复" className="text-xs text-primary" onClick={() => { setDismissed(true); runtime.recovery.close(); }}>收起面板</button></div>
   </section>;
   return <>
+    <PluginPermissions open={permissionsOpen} onClose={() => setPermissionsOpen(false)} />
     <PlatformRecoveryEntry expanded={expanded} elevated={!state.active || expanded} onOpen={runtime.recovery.open} />
     {state.active ? expanded && <div className="fixed inset-0 z-[690] flex flex-col overflow-y-auto bg-ink/20 p-5 [&>section]:my-auto">{panel}</div>
       : <div role="region" aria-label="平台恢复独立界面" className="fixed inset-0 z-[680] grid grid-rows-[56px_minmax(0,1fr)_48px] bg-background text-ink">

@@ -9,9 +9,10 @@ use serde_json::{Value, json};
 pub(crate) async fn current(
     input: Value,
     service: &apk_application::plugin_guides::GuideService,
+    host_version: &str,
 ) -> Result<Value> {
     // 严格参数先于任何缓存访问；旧查询契约与宿主能力元数据保持原样。
-    let mut response = get(input)?;
+    let mut response = get(input, host_version)?;
     let view = service.read().await;
     let target = response["target"].as_str().expect("已校验指南目标");
     let topic = response["topic"].as_str().expect("已校验指南主题");
@@ -70,12 +71,12 @@ pub(crate) async fn update(
     Ok(metadata(&view))
 }
 
-pub(crate) fn get(input: Value) -> Result<Value> {
+pub(super) fn get(input: Value, host_version: &str) -> Result<Value> {
     let input: Input = serde_json::from_value(input)
         .map_err(|error| Error::Invalid(format!("插件指南参数无效：{error}")))?;
     let mut response = json!({
         "guide_version": deviceforge_plugin_guide::GUIDE_VERSION,
-        "host_version": env!("CARGO_PKG_VERSION"),
+        "host_version": host_version,
         "frontend_sdk_version": 2,
         "backend_task_protocol_versions": [
             apk_plugin_sdk::PROTOCOL_VERSION,
@@ -147,6 +148,10 @@ pub(crate) fn get(input: Value) -> Result<Value> {
 mod tests {
     use super::*;
 
+    fn get(input: Value) -> Result<Value> {
+        super::get(input, env!("CARGO_PKG_VERSION"))
+    }
+
     #[test]
     fn studio_guide_is_scoped_and_keeps_other_notes() {
         for target in ["frontend", "fullstack", "backend"] {
@@ -178,6 +183,9 @@ mod tests {
                 let notes = result["runtime_notes"].to_string();
                 for term in [
                     "capabilities.application",
+                    "sessionVersion === 1",
+                    "session.authorized",
+                    "grantTarget(locationId, consumerPluginId)",
                     "递归扫描开放的 Shadow DOM",
                     "sessionStorage",
                     "IndexedDB",

@@ -20,6 +20,6 @@
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
-    "@deviceforge/plugin-sdk": "file:../../sdk-artifacts/deviceforge-plugin-sdk-0.4.3.tgz"
+    "@deviceforge/plugin-sdk": "file:../../sdk-artifacts/deviceforge-plugin-sdk-0.6.0.tgz"
   }
 }

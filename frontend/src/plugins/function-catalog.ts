@@ -9,7 +9,7 @@ export interface FunctionCatalogSource {
 }
 export type CatalogHint = { title: string; type: string; keywords?: readonly string[]; container?: string; semanticId?: string };
 export const maxCatalogHints = 1000;
-const schema = 3;
+const schema = 4;
 const maxCacheLength = 512_000;
 const keyFor = (id: string) => 'deviceforge:controls:2:' + id;
 const validType = /^(button|input|textarea|select|a|link|summary|tab|checkbox|radio|switch|textbox|searchbox|combobox|listbox|range|slider|spinbutton|menuitem|menuitemcheckbox|menuitemradio|treeitem|control|region|group|radiogroup|toolbar|navigation|form|dialog|alertdialog|menu|menubar|tablist|tabpanel|main|complementary|heading|details|aside)$/;

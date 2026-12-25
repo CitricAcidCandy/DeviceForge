@@ -139,6 +139,10 @@ try {
   serviceTerms['frontend/validation'] = ['feature_links', 'anchors', 'last_reveal', 'rebuild_index', 'nextOffset'];
   const snapshot = JSON.parse(await readFile(join(sdkRoot, 'plugin-guide.json'), 'utf8'));
   assert.equal(snapshot.guide_version, guideVersion);
+  assert.equal(snapshot.compatibility_version, guideVersion);
+  for (const topic of ['sdk', 'examples', 'validation']) {
+    serviceTerms[`frontend/${topic}`].push('sessionVersion === 1', 'session.authorized', 'navigation.grantTarget(');
+  }
   report.documents = [];
   for (const target of ['frontend', 'backend', 'fullstack']) {
     for (const topic of topics) {
@@ -148,6 +152,8 @@ try {
       assert.equal(data.target, target);
       assert.equal(data.topic, topic);
       assert.equal(data.guide_version, guideVersion);
+      assert.equal(data.guide_compatibility_version, snapshot.compatibility_version);
+      assert.equal(data.host_version, initialized.result.serverInfo.version, '直启宿主应使用 Rust 编译版本');
       assert.equal(data.frontend_sdk_version, 2);
       assert.deepEqual(data.backend_task_protocol_versions, [1, 2, 3, 4, 6]);
       assert.deepEqual(data.backend_session_protocol_versions, [5]);

@@ -1,5 +1,9 @@
 # 浏览器插件打包与部署
 
+SDK 0.6.0，指南 16：开发新接口时使用含五项可选 `HostContext` 扩展的工作树类型。浏览器 `apiVersion` 仍为 2；下方历史下载链接不提供这些类型，也不表示 0.6.0 已发布。
+
+SDK 0.5.0 的定位会话是工作树契约，不是下方 SDK 0.4.4 下载包的类型。开发时使用包含 LocationSession 的 SDK，运行时探测 sessionVersion 和 locate；旧宿主回退 reveal。@deviceforge/plugin-tools@0.1.2 为独立构建工具，不随 SDK 版本自动升级。以下固定发行链接不代表本次工作树已经发布。
+
 ## 完整插件的依赖检查
 
 组合前后核对各组件的 `dependencies.json` 和成品 `release.json`。按实际交付目标检查必需工具与 `requires` 前置项，逐平台提供适用的 `dependency_files` 本地归档或固定 SHA-256 的官方 HTTPS 来源。

@@ -69,7 +69,8 @@ await check('MCP 指南正文与实际 SDK 快照一致', async () => {
       guides.push({ target, topic, documents: result.documents.length, revision: result.guide_revision, source: result.guide_source });
     }
   }
-  return { guideVersion: 7, compatibilityVersion: 7, queries: guides.length, snapshot_sha256: snapshot.content_sha256 };
+  return { guideVersion: snapshot.guide_version, compatibilityVersion: snapshot.compatibility_version,
+    queries: guides.length, snapshot_sha256: snapshot.content_sha256 };
 });
 await check('公开设备提供者发现模拟终端，echo 写能力任务成功且结果一致', async () => {
   const providers = (await (await fetch(`${host}/api/v2/device-providers`)).json()).data;

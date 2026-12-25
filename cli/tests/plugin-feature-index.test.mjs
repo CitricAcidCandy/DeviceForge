@@ -5,6 +5,21 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { packPlugin } from '../src/plugin-authoring/pack.mjs';
 import { archiveMembers } from '../../scripts/plugin-releases/archive.mjs';
+import { parse } from 'acorn';
+import { moduleControls } from '../src/plugin-authoring/feature-index.mjs';
+
+test('打包按钮支持安全的双字面量名称，不把动态表达式或显式 ID 扩展成多个身份', () => {
+  const items = moduleControls(parse(`import {jsxDEV as h} from 'react/jsx-dev-runtime';
+    h(Button$1,{type:'button',onClick:load,'aria-label':loaded?'重新读取应用列表':'读取应用列表'});
+    h('button',{'data-df-group':'连接管理','aria-label':'刷新连接'});
+    h('button',{'aria-label':ready?'切换':name});
+    h('button',{'aria-label':ready?'密钥':'不应回退'});
+    h('button',{'aria-label':ready?'保存':'重试','data-df-control-id':'fixed'});
+    h('div',{'data-df-search':'off',children:h('button',{'aria-label':ready?'私有甲':'私有乙'})});`,
+  { ecmaVersion: 'latest', sourceType: 'module' }));
+  assert.deepEqual(items.map(item => item.title), ['读取应用列表','重新读取应用列表','刷新连接']);
+  assert.deepEqual(items[2].keywords, ['连接管理']);
+});
 
 test('浏览器真实打包：合并未列入旧 files 的同级 SDK 索引，只解析可达模块，不复制权限', async t => {
   const root = await mkdtemp(join(tmpdir(), 'df-cli-index-'));

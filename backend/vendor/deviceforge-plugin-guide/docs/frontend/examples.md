@@ -534,3 +534,79 @@ async function followFeature(context: HostContext, link: string) {
 }
 ```
 旧宿主可在用户选择结果时用原 pluginId、locationId 调用 navigation.reveal。不要解析链接来模拟旧接口。
+
+## 跨插件回显示例（SDK 0.6.0，指南 16）
+
+下面两个函数分别运行在提供方和消费方。`id` 是双方约定的能力 ID，`input` 是 JSON 值。提供方保留注册返回的释放函数，停止提供时调用并等待它完成。
+
+```js
+function provideEcho(context, id) {
+  const { capabilities } = context;
+  if (capabilities?.version === 1 && typeof capabilities.provide === 'function') {
+    return capabilities.provide({ id, version: 1, invoke(input, context, signal) { return input; } });
+  }
+}
+
+async function callEcho(context, id, input, signal, providerId) {
+  const { capabilities } = context;
+  if (capabilities?.version === 1 && typeof capabilities.resolve === 'function') {
+    const options = providerId === undefined ? { version: 1 } : { version: 1, providerId };
+    return capabilities.resolve(id, options)?.invoke(input, signal);
+  }
+}
+```
+
+`undefined` 表示本例未取得可用能力，不是回显结果。调用失败或取消时由调用方处理异常。
+
+## 定位会话示例（SDK 0.5.0，指南 15）
+
+调用方在用户选择目录位置后调用 showLocation，保存返回的会话。选新目标或卸载时先 await session?.dispose()。缺少会话能力才走旧接口；旧 reveal 默认持久高亮，无需目标插件适配。调用方捕获带 code 的 Error 并展示原因。
+
+```js
+async function showLocation(context, pluginId, locationId) {
+  if (!context.navigation) return;
+  if (context.navigation.sessionVersion === 1 && typeof context.navigation.locate === 'function') {
+    const session = await context.navigation.locate({pluginId, locationId});
+    try {
+      await session.highlight({
+        borderWidth: 4, color: '#3478FF', glow: true,
+        animation: [{type: 'scale', scale: 1.15}, {type: 'shake'}, {type: 'breathe'}],
+        until: 'pointerenter',
+      });
+      return session;
+    } catch (error) {
+      await session.dispose();
+      throw error;
+    }
+  }
+  const result = await context.navigation.reveal({pluginId, locationId, highlight: true});
+  if (!result.ok) throw Object.assign(new Error(result.code), {code: result.code});
+}
+```
+
+基础高亮可用 await session.update({glow: false})、await session.replay() 和 await session.stop() 控制。下例仅用于需要读取几何、订阅事件或挂载浮层时。公开可搜索不自动授权。
+
+```js
+// 只在公开锚点所有方执行；保存返回的释放函数，撤销即结束对应授权会话。
+function allowConsumer(navigation, locationId, consumerPluginId) {
+  if (typeof navigation.grantTarget === 'function') {
+    return navigation.grantTarget(locationId, consumerPluginId);
+  }
+}
+
+// 目标所属插件自己或获授权的消费者执行。由调用方在结束时释放 session。
+async function showHint(session, syncPosition) {
+  if (!session.authorized) return;
+  syncPosition(session.geometry());
+  const off = session.on('move', syncPosition);
+  try {
+    const panel = await session.overlay({
+      side: 'top', mount(root) { root.textContent = '在这里选择设备'; },
+    });
+    return () => { off(); panel.close(); };
+  } catch (error) {
+    off();
+    throw error;
+  }
+}
+```

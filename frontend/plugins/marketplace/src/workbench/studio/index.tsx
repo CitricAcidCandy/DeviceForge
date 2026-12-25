@@ -2,12 +2,12 @@ import { WorkbenchSearch } from '@deviceforge/business-kit/react';
 import { useLayoutEffect, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
 import { WorkbenchHeading } from '@deviceforge/business-kit/react';
-import { Store, AlertCircle, ArrowLeft, ArrowRight, CloudUpload, FolderInput, PackageCheck, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
-import type { MarketplaceKind, MarketplaceQuery } from '../../model/index.ts';
+import { Store, AlertCircle, ArrowLeft, ArrowRight, CloudUpload, FolderInput, PackageCheck, PackageOpen, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
+import type { MarketplaceEntry, MarketplaceKind, MarketplaceQuery } from '../../model/index.ts';
 import { marketplaceCategories } from '../../model/index.ts';
 import type { useMarketplace } from '../use-marketplace.ts';
-import { categoryLabels, mcpLabels, restartLabels } from '../presentation.ts';
-import { isReleaseEntry } from '../installations.ts';
+import { categoryLabels, installBlock, mcpLabels, restartLabels } from '../presentation.ts';
+import { installationRequiresRecovery, isReleaseEntry } from '../installations.ts';
 import { StudioEntrance } from './opening.tsx';
 import { Directory, type DirectoryActions } from './directory.tsx';
 import { studioTheme } from './theme.ts';
@@ -117,6 +117,10 @@ export function MarketplaceStudio({ market, visible = true, tab, onTabChange, on
   const installedCategories = new Set<string>();
   const components = new Set<string>();
   const matches = new Set<string>();
+  const targets = new Map<string, MarketplaceEntry>();
+  // 发现页的项目、平台等筛选由市场执行，不能把未命中的其他版本带入批量操作。
+  const resourceKey = (entry: MarketplaceEntry) => JSON.stringify([installedIdentity(entry), entry.source, entry.version, entry.resource_id]);
+  const matching = discover && filtered ? new Set(market.matchingResources.map(resourceKey)) : null;
   let updateCount = 0, dependencyCount = 0;
   const category = discover ? market.query.function_category ?? categoryLabels[market.query.category ?? ''] ?? '' : installedCategory;
   const classification = pluginScope && market.classificationOptions;
@@ -131,7 +135,13 @@ export function MarketplaceStudio({ market, visible = true, tab, onTabChange, on
     const state = stateFor(item);
     if (!matchesInstalled(item, search, category) || !discover && !matchesStatus(state, installedStatus)) continue;
     const needsDependencies = state.requirement === 'dependencies';
-    if (state.update && (discover || !dependencies || needsDependencies)) updateCount++;
+    if (state.update && (discover || !dependencies || needsDependencies)) {
+      updateCount++;
+      const { entry } = item, key = installedIdentity(entry);
+      if (item.removable && !installBlock(entry) && !market.enabledOperations.has(key) &&
+          !(isReleaseEntry(entry) && installationRequiresRecovery(installations.get(entry.id))) &&
+          (!matching || matching.has(resourceKey(entry)))) targets.set(key, entry);
+    }
     if (needsDependencies && (discover || !updates || state.update)) dependencyCount++;
     if ((!updates || state.update) && (!dependencies || needsDependencies)) matches.add(installedIdentity(item.entry));
   }
@@ -176,11 +186,11 @@ export function MarketplaceStudio({ market, visible = true, tab, onTabChange, on
     <Tabs value={tab} onValueChange={value => value === 'installed' ? openInstalled() : onTabChange('discover')} data-marketplace-directory hidden={Boolean(inspection)} aria-hidden={Boolean(inspection)} inert={Boolean(inspection)} className={`${inspection ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-1 flex-col gap-0 pt-4 pb-3`}>
       <div data-marketplace-controls className={`${studioContentWidth} max-h-[52%] shrink-0 overflow-y-auto`}>
         <WorkbenchHeading icon={Store} title="资源市场" className="pb-3" actions={<>
-          <Button type="button" variant="ghost" size="icon-sm" onClick={refresh} disabled={discover ? market.loading : market.directoryPending} aria-label="刷新资源市场"><RefreshCw className="size-4" /></Button>
+          <Button type="button" variant="ghost" size="icon-sm" onClick={refresh} disabled={!!market.batchLabel || (discover ? market.loading : market.directoryPending)} aria-label="刷新资源市场"><RefreshCw className="size-4" /></Button>
           {onSharedConfigs && <Button type="button" variant="ghost" size="sm" disabled={market.action.pending} onClick={onSharedConfigs}>管理配置</Button>}
           <Button type="button" variant="ghost" size="sm" disabled={market.action.pending} onClick={onResources}>托管资源</Button>
-          <Button type="button" variant="ghost" aria-label="本地导入" onClick={onImport}><FolderInput />导入</Button>
-          <Button type="button" aria-label="上传发布" onClick={onUpload}><CloudUpload />上传发布</Button>
+          <Button type="button" variant="ghost" aria-label="本地导入" disabled={!!market.batchLabel} onClick={onImport}><FolderInput />导入</Button>
+          <Button type="button" aria-label="上传发布" disabled={!!market.batchLabel} onClick={onUpload}><CloudUpload />上传发布</Button>
         </>} />
         <div className="flex min-w-0 flex-wrap items-center gap-3 border-b pb-3">
           <nav aria-label="市场导航" className="flex flex-wrap items-center gap-2 pr-2 @max-[400px]/studio:gap-1">
@@ -215,6 +225,11 @@ export function MarketplaceStudio({ market, visible = true, tab, onTabChange, on
               onClick={() => { openInstalled(); set(!active); }}>
               {label} <span className="font-mono text-xs tabular-nums">{market.directoryKnown ? amount : '—'}</span>{active && <X aria-hidden className="size-3.5" />}
             </Button>)}
+            {targets.size > 0 && <Button type="button" size="sm" className="h-8 gap-1.5 bg-studio-black text-studio-white enabled:hover:bg-studio-black/90"
+              disabled={!market.batchReady || (discover && (market.loading || !!market.error))}
+              title={`更新当前筛选范围内所有分页的 ${targets.size} 个插件`} onClick={() => market.updateAll([...targets.values()])}>
+              <PackageOpen aria-hidden className="size-4" />一键更新 <span className="font-mono text-xs tabular-nums">{targets.size}</span>
+            </Button>}
             {!discover && <CatalogueSelect label="已安装状态" value={installedStatus} options={statusOptions} onChange={value => {
               const option = statusOptions.find(([key]) => key === value);
               if (option) setInstalledStatus(option[0]);

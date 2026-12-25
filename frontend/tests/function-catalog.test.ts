@@ -4,11 +4,40 @@ import { JSDOM } from 'jsdom';
 import { createFunctionIndex, liveNodes } from '../src/plugins/function-index.ts';
 import { scanInstalledControls } from '../src/app/scan-installed-controls.ts';
 import { forgetCatalog } from '../src/plugins/function-catalog.ts';
+import { extractStaticControls } from '../src/plugins/static-controls.ts';
 
 const revision = 'a'.repeat(64);
 const origin = 'http://localhost';
 const entry = origin + '/api/v2/plugin-installations/browser/demo/revisions/' + revision + '/assets/dist/entry.js';
 const hint = { id: 'example', type: 'button', title: '新建项目' };
+
+test('双文案候选只绑定当前精确名称；复用节点、其他视图、换代不沿用旧命中', async t => {
+  const { window } = new JSDOM('<main><button aria-label="读取应用列表">读取</button></main><aside></aside>');
+  const index = createFunctionIndex(() => {});
+  const lifetime = new AbortController();
+  t.after(() => { lifetime.abort(); window.close(); });
+  const root = window.document.querySelector('main')!;
+  const button = root.querySelector('button')!;
+  const staticControls = extractStaticControls(`jsx('button',{'aria-label':loaded?'重新读取应用列表':'读取应用列表'})`);
+  index.start('demo',1,lifetime.signal);
+  index.indexPackage('demo',1,{ staticControls });
+  index.observe(root,'demo',1,'view:tools',lifetime.signal);
+  const read = index.entries().find(i=>i.title==='读取应用列表')!;
+  const reload = index.entries().find(i=>i.title==='重新读取应用列表')!;
+  assert.equal(liveNodes(read).length,1);
+  assert.equal(liveNodes(reload).length,0);
+  button.setAttribute('aria-label','重新读取应用列表');
+  assert.equal(liveNodes(read).length,0);
+  await new Promise(resolve=>setTimeout(resolve,100));
+  assert.equal(liveNodes(reload).length,1);
+  const other = window.document.querySelector('aside')!;
+  other.append(button.cloneNode(true));
+  index.observe(other,'demo',1,'view:other',lifetime.signal);
+  assert.equal(liveNodes(reload).length,1);
+  index.start('demo',2,lifetime.signal);
+  assert.equal(liveNodes(reload).length,0);
+  assert.equal(index.observing(reload,'view:tools'),false);
+});
 
 test('同修订扫描只读取确定的 JS 依赖及字面量懒加载分包，不执行模块', async () => {
   const visited: string[] = [];

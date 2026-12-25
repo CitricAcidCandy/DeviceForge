@@ -82,9 +82,11 @@ function collect(program, add) {
     if (!fn) return;
     if (cache.has(call)) return cache.get(call);
     const [target, options, ...rest] = call.arguments;
-    const tag = literal(target) ?? widgets.get(target?.name);
+    let tag = literal(target) ?? widgets.get(target?.name);
     const props = properties(options);
     if (!props || excluded(tag, props)) return;
+    if (!tag && target?.type === 'Identifier' && /^Button(?:\$\d+)?$/.test(target.name) &&
+        literal(props.get('type')) === 'button' && props.has('onClick')) tag = 'button';
     const child = props.get('children');
     const children = fn === 'createElement' && rest.length ? rest :
       child?.type === 'ArrayExpression' ? child.elements : child ? [child] : [];
@@ -145,7 +147,7 @@ function collect(program, add) {
       field && labels.has(call) ? visible : !field && children.length && visible !== '' ? visible :
       props.has('title') ? get('title') : field ? get('placeholder') : undefined);
     if (!title || (type === 'menu' && /\s.*操作$/.test(title))) return;
-    const aliases = [get('aria-label'), get('title'), labels.get(call),
+    const aliases = [get('aria-label'), get('title'), get('data-df-group'), labels.get(call),
       ...(get('data-df-keywords') ?? '').split(/[,，;；\s]+/).slice(0, 12)];
     const keywords = [...new Set(aliases.map(safe).filter(k => k && k !== title && k.length <= 20))];
     add({ type, title, ...(id && { id }), ...(keywords.length && { keywords }) });
@@ -155,7 +157,14 @@ function collect(program, add) {
     if (factory(n)) {
       const node = element(n);
       if (!node) return;
-      describe(n, node);
+      const label = node.props.get('aria-label');
+      if (node.tag === 'button' && !node.props.has('role') && !node.props.has('data-df-control-id') &&
+          !node.props.has('data-df-title') && label?.type === 'ConditionalExpression' && label.test.type === 'Identifier') {
+        const options = [label.alternate, label.consequent];
+        if (options.every(value => safe(literal(value))?.length <= 20)) {
+          for (const value of options) describe(n, { ...node, props: new Map(node.props).set('aria-label', value) });
+        }
+      } else describe(n, node);
       if (/^(input|textarea|select|combobox)$/.test(node.tag)) return;
       for (const child of node.children) {
         if (node.tag !== 'details' || element(child)?.tag === 'summary') visit(child, depth + 1);

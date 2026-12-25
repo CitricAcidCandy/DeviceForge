@@ -96,7 +96,7 @@ export function createPluginManager(options: ManagerOptions) {
   }));
   const application = createApplicationAccess(registry.surfaces, diagnosticSnapshot, id => {
     const runtime = running.get(id);
-    return runtime && { generation: runtime.generation, signal: runtime.scope.context.signal };
+    return runtime && { generation: runtime.generation, signal: runtime.scope.context.signal, revision: sources.get(id)?.revision };
   }, options.isPlatformContainer ?? (() => false));
   const mounts = createExtensionMounts(timeouts, application.observeRoot);
   const workspaceMounts = createWorkspaceMounts({
@@ -260,6 +260,7 @@ export function createPluginManager(options: ManagerOptions) {
         runtime.scope.track,
         true,
         plugin.version,
+        () => runtime.context,
       );
       runtime.context = application.attach(id, runtime.context, plugin.featureIndex);
       if (plugin.contributions)

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAutoProjection } from '../../../auto-projection.ts';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 import { ArrowLeft, Camera, ChevronDown, Clipboard, Download, LayoutGrid, Maximize2, Play, Share2, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { installationIssue, StudioActions, StudioSample } from './StudioStage.tsx';
@@ -126,7 +127,6 @@ export function DeviceScreen({
   const webSnapshot = useSnapshot(webRtc);
   const action = useAction();
   const reader = useAction();
-  const readerLogId = errorLogId(reader.error);
   const recording = useAction();
   const [openingTransport, setOpeningTransport] = useState<'webrtc' | 'legacy' | null>(null);
   const webAvailable = typeof RTCPeerConnection !== 'undefined' && (webSnapshot.definitions?.sessions.some(
@@ -277,6 +277,7 @@ export function DeviceScreen({
     if (!active) controls.current?.clear();
   }, [active]);
   const canvas = useRef<HTMLCanvasElement | null>(null);
+  const [transportChecked, setTransportChecked] = useState(false);
   /*
    * 进页面先读一次两条通道的会话目录。
    * 不读的话「开始投屏」永远是灰的，得翻进折叠里的「检查直播能力」才知道能不能投；
@@ -285,13 +286,12 @@ export function DeviceScreen({
   useEffect(() => {
     if (!active || shareInfo || live.snapshot().session || webRtc.snapshot().session) return;
     const controller = new AbortController();
-    for (const channel of [live, webRtc]) {
-      try {
-        void channel.refreshDefinitions?.(controller.signal)?.catch(() => undefined);
-      } catch {
-        /* 目录只是加分项 */
-      }
-    }
+    // 等待两条通道完成探测，避免兼容通道先返回时抢先开播。
+    void Promise.allSettled([live, webRtc].map(async channel =>
+      channel.refreshDefinitions?.(controller.signal),
+    )).then(() => {
+      if (!controller.signal.aborted) setTransportChecked(true);
+    });
     return () => controller.abort();
   }, [active, live, webRtc, shareInfo]);
   useEffect(() => {
@@ -757,6 +757,8 @@ export function DeviceScreen({
     : !sessionTarget ? '当前设备不支持投屏' : !liveAvailable ? mirroringIssue?.reason ??
       (!webSnapshot.definitions && !snapshot.definitions ? '未取得投屏能力' : '投屏服务不可用')
     : reader.pending ? '正在读取画面' : advancedSettings.input === null ? '请检查画面参数' : null;
+  useAutoProjection(active && !shareInfo && !blocked && (webAvailable || transportChecked),
+    activeSession, startLive);
   const sample = studio && device.selection && !videoSize && !activeSession && !reader.pending && !shareInfo;
   const showSample = !!sample && !(pluginBlocked && studio?.panelOpen);
   const canvasMode = activeSession || status === 'streaming' ? 'session' : sample ? 'sample' : 'idle';
@@ -1166,11 +1168,14 @@ export function DeviceScreen({
       </RecoveryPanel>
     </details>
   );
+  const projectionError = reader.error ?? (!activeSession && !reader.pending && webMode ? webSnapshot.errors.output : null);
+  const readerLogId = errorLogId(projectionError);
+  const projectionMessage = projectionError instanceof Error ? projectionError.message : '投屏未打开，请检查参数或查询会话状态。';
   const renderParamsAction = (compact: boolean) => (
     <div className={compact ? 'min-w-0 shrink-0' : studio ? 'min-w-0 shrink-0 py-2' : 'min-w-0 shrink-0 pb-6 pl-[14px] pr-[68px] @min-[641px]/device-screen:@max-[1024px]/device-screen:pl-3 @min-[641px]/device-screen:@max-[1024px]/device-screen:pr-0 @min-[641px]/device-screen:@max-[1024px]/device-screen:pt-2'}>
-      {reader.error != null && (
+      {projectionError != null && (
         <div role="alert" className="mb-2 flex min-w-0 flex-col gap-1 text-xs text-destructive">
-          <p>{reader.error instanceof Error ? reader.error.message : '投屏未打开，请检查参数或查询会话状态。'}</p>
+          <p>{projectionMessage}</p>
           {readerLogId && (
             <p className="select-all break-all font-mono text-[11px]">日志 ID：{readerLogId}</p>
           )}
@@ -1283,6 +1288,13 @@ export function DeviceScreen({
                   )}
                   <ChevronDown aria-hidden="true" className={cn('size-3.5 shrink-0 text-faint transition-transform', quickControlsOpen && 'rotate-180')} />
                 </button>
+              ) : projectionError != null && !reader.pending && !activeSession && !studio.panelOpen && !paramsOpen ? (
+                <Button variant="outline" size="sm" className="pointer-events-auto min-w-0 max-w-full rounded-full bg-card"
+                  title={projectionMessage} aria-label={projectionMessage + '，查看投屏参数'}
+                  onClick={() => setParamsOpen(true)}>
+                  <span role="alert" className="truncate">{webSnapshot.errors.output === projectionError ? '投屏已断开' : '投屏未打开'}</span>
+                  <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
+                </Button>
               ) : (
                 <span title={stageReadout} className="pointer-events-auto flex h-9 min-w-0 items-center gap-2 rounded-full bg-card px-3 text-[13px] font-medium @max-[680px]/device-screen:h-8">
                   <span className="size-2 shrink-0 rounded-full bg-studio-muted" />

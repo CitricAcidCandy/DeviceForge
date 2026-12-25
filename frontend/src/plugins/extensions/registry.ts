@@ -373,6 +373,7 @@ export function createExtensionRegistry(themeAdapter?: ThemeAdapter, aliases: Su
     track: (dispose: Dispose) => Dispose,
     deferServices = false,
     version?: string,
+    runtimeContext?: () => HostContext,
   ): HostContext {
     const key = ownerKey(pluginId, generation);
     if (deferServices) {
@@ -380,7 +381,7 @@ export function createExtensionRegistry(themeAdapter?: ThemeAdapter, aliases: Su
       track(() => { pendingServices.delete(key); });
     }
     const extensions = access(pluginId, generation, base.signal, track, (value) =>
-      register(owner, value),
+      register(runtimeContext ? { ...owner, context: runtimeContext() } : owner, value),
     );
     const scopedThemes = scopedThemeAccess(
       themes.access,

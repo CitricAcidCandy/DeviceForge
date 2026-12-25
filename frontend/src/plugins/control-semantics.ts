@@ -46,6 +46,27 @@ function lineage(node: Element, root: Element): Element[] {
   return [];
 }
 
+// Ordinary scroll areas and infinite feeds are not virtual lists. Only consider
+// explicit markers or a grid whose ARIA metadata confirms a partial window.
+export function virtualViewport(el: Element) {
+  const flag = el.getAttribute('data-deviceforge-virtual') ?? el.getAttribute('data-df-virtual');
+  if (flag !== null) return !/^(?:false|off|0)$/i.test(flag.trim());
+  return el.hasAttribute('aria-rowcount') && el.matches('[role="grid"],[role="treegrid"]') &&
+    Number(el.getAttribute('aria-rowcount')) > 0;
+}
+
+export function safeViewport(el: HTMLElement, root: HTMLElement) {
+  if (!el.isConnected || !containsOpenNode(root, el) || !virtualViewport(el)) return false;
+  const chain = lineage(el, root);
+  if (!chain.length || chain.some(p => (p !== root && foreignRoot(p)) || privateArea(p) || isRecord(p) ||
+    p.matches('select,textarea,input,[role="textbox"],[role="combobox"],[inert],[hidden],[disabled],' +
+      '[aria-hidden="true" i],[aria-disabled="true" i],[aria-busy="true" i]') ||
+    p.getAttribute('data-df-search')?.trim() === 'off')) return false;
+  if (el.matches('[data-deviceforge-virtual],[data-df-virtual]')) return true;
+  const rows = el.querySelectorAll(':scope > [role="row"][aria-rowindex],:scope > [role="rowgroup"] > [role="row"][aria-rowindex]');
+  return rows.length > 0 && rows.length < Number(el.getAttribute('aria-rowcount'));
+}
+
 function unsafeLabel(part: Element, root: Element): boolean {
   const chain = lineage(part, root);
   return !chain.length || chain.some(p => (p !== root && foreignRoot(p)) ||

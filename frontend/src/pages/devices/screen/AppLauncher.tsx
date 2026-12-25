@@ -402,7 +402,7 @@ function LauncherPanel({ services, target, listing, catalogPending, refreshCatal
         const filename = logFilename(app);
         const result = await executeDeviceTask(services, action, deviceAction(target, gate, {}), signal,
           (value, logId) => decodeArtifactEnvelope(value, '缓存日志', logId));
-        const file = await downloadPublishedArtifact(services.runtime.artifacts, result.data, 'logcat.txt', signal);
+        const file = await downloadPublishedArtifact(services.runtime.artifacts, result.data, 'logcat.log', signal);
         if (!signal.aborted) saveFile(file.data, filename);
         return;
       }

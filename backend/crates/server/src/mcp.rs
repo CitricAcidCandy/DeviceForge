@@ -39,6 +39,8 @@ pub(crate) struct McpAdapter {
     notifications: Arc<crate::mcp_notifications::CatalogNotifications>,
     guides: Arc<apk_application::plugin_guides::GuideService>,
     instance_id: String,
+    cli_version: Option<String>,
+    host_version: String,
     web_url: Option<String>,
     mcp_url: Option<String>,
     pub(crate) results: Arc<result_store::ResultStore>,
@@ -61,6 +63,26 @@ fn encode(value: impl serde::Serialize) -> Result<Value> {
 fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T> {
     serde_json::from_value(value).map_err(|e| Error::Invalid(e.to_string()))
 }
+fn proxy_version(proxy: Option<&str>, version: Option<String>) -> Option<String> {
+    version.filter(|value| proxy == Some("1") && semver::Version::parse(value).is_ok())
+}
+
+#[test]
+fn plugin_guide_only_accepts_valid_runtime_versions_from_cli_proxy() {
+    for (proxy, version, expected) in [
+        (Some("1"), Some("1.2.3-rc.1"), Some("1.2.3-rc.1")),
+        (Some("1"), None, None),
+        (Some("1"), Some("bad"), None),
+        (Some("0"), Some("1.2.3"), None),
+        (None, Some("1.2.3"), None),
+    ] {
+        assert_eq!(
+            proxy_version(proxy, version.map(str::to_owned)).as_deref(),
+            expected
+        );
+    }
+}
+
 impl McpAdapter {
     fn new(
         app: Arc<Application>,
@@ -71,6 +93,8 @@ impl McpAdapter {
     ) -> Self {
         let guides = crate::plugin_guide::service(guide_store, shutdown.child_token());
         let short_id = uuid::Uuid::new_v4().simple().to_string();
+        let proxy = std::env::var("DEVICEFORGE_CLI_PROXY").ok();
+        let version = |key: &str| proxy_version(proxy.as_deref(), std::env::var(key).ok());
         Self {
             catalog: Arc::default(),
             debugger: Arc::new(apk_application::debugger::DebuggerService::default()),
@@ -86,6 +110,10 @@ impl McpAdapter {
             )),
             guides,
             instance_id: format!("forge-{}", &short_id[..6]),
+            cli_version: version("DEVICEFORGE_CLI_VERSION"),
+            // CLI 可加载另一版运行包；不能把启动器版本当成宿主版本。
+            host_version: version("DEVICEFORGE_HOST_VERSION")
+                .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
             web_url: std::env::var("DEVICEFORGE_WEB_URL")
                 .ok()
                 .and_then(|s| Self::endpoint(&s, "/")),
@@ -145,7 +173,7 @@ impl McpAdapter {
                 crate::shared_configs::publisher::invoke(name, input).await
             }
             crate::plugin_guide::TOOL_NAME => {
-                crate::plugin_guide::current(input, &self.guides).await
+                crate::plugin_guide::current(input, &self.guides, &self.host_version).await
             }
             crate::plugin_guide::UPDATE_TOOL_NAME => {
                 crate::plugin_guide::update(input, &self.guides).await
@@ -447,6 +475,7 @@ impl McpAdapter {
         json!({
             "instance_id": self.instance_id,
             "version": env!("CARGO_PKG_VERSION"),
+            "cli_version": self.cli_version,
             "web_url": web_url,
             "mcp_url": mcp_url,
             "catalog_revision": catalog_revision,

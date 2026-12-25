@@ -54,6 +54,7 @@ const attributes = [
   'title', 'placeholder', 'type', 'open', 'inert', 'data-df-search', 'data-df-control-id', 'data-df-title',
   'data-df-group', 'data-df-keywords', 'data-df-description', 'data-df-priority', 'data-df-public',
   'data-deviceforge-plugin', 'data-host-surface-overlay', 'contenteditable', 'aria-live', 'class',
+  'data-deviceforge-virtual', 'data-df-virtual', 'aria-rowcount',
   'slot', 'name', 'id', 'for', 'aria-current', 'aria-haspopup', 'aria-expanded',
 ];
 const hostTag = /^(?:article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span|.*-.*)$/;

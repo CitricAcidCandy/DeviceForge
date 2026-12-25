@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
 import { createElement as h } from 'react';
 import { registerContainerPresenter } from '../src/components/ContainerPresentation/index.ts';
+import { canIndicateDisabled, planPresentation } from '../src/plugins/container-presentation.ts';
 import { createPluginManager } from '../src/plugins/manager.ts';
 import type { HostContext, WebPlugin } from '../src/plugin-sdk/index.ts';
 import { registerCompositionStartupImports } from './composition-startup-imports.ts';
@@ -49,6 +50,64 @@ async function fixture(t: TestContext, plugin: Partial<WebPlugin>) {
 function rect(node: HTMLElement) {
   node.getClientRects = () => [node.getBoundingClientRect()] as unknown as DOMRectList;
 }
+
+test('只读指示只接受已显示的原生禁用按钮，拒绝跨根、祖先限制、折叠和零尺寸', t => {
+  const { window } = new JSDOM('<main><details open><div></div></details></main>');
+  t.after(() => window.close());
+  const root = window.document.querySelector('main')!;
+  const host = root.querySelector('div')!;
+  const shadow = host.attachShadow({ mode: 'open' });
+  shadow.innerHTML = '<button disabled>刷新连接</button><input disabled><span role="button" disabled></span>';
+  const button = shadow.querySelector('button')!;
+  for (const node of shadow.querySelectorAll<HTMLElement>('*')) {
+    rect(node);
+    node.getBoundingClientRect = () => new window.DOMRect(10, 10, 32, 32);
+    assert.equal(canIndicateDisabled(node, root), node === button);
+  }
+  assert.equal(planPresentation(button, root), 'disabled');
+  assert.equal(canIndicateDisabled(button, window.document.createElement('div')), false);
+  for (const [key, value] of Object.entries({ inert:'', disabled:'', 'aria-disabled':'true', hidden:'',
+    'aria-hidden':'true', style:'opacity:0', 'data-df-search':'off', 'data-deviceforge-plugin':'other' })) {
+    host.setAttribute(key, value);
+    assert.equal(canIndicateDisabled(button, root), false, key);
+    host.removeAttribute(key);
+  }
+  const details = root.querySelector('details')!;
+  details.open = false;
+  assert.equal(canIndicateDisabled(button, root), false);
+  assert.equal(details.open, false);
+  details.open = true;
+  const release = registerContainerPresenter(host, { kind:'tab', isOpen:()=>false, present:()=>assert.fail() });
+  assert.equal(canIndicateDisabled(button, root), false);
+  release();
+  assert.equal(canIndicateDisabled(button, root), true);
+  button.getBoundingClientRect = () => new window.DOMRect();
+  assert.equal(canIndicateDisabled(button, root), false);
+  assert.equal(button.disabled, true);
+  root.remove();
+  assert.equal(canIndicateDisabled(button, root), false);
+});
+
+test('展开前复核原容器状态，拒绝撤销、移动、禁用与失效的呈现者', t => {
+  const { window } = new JSDOM('<main><details><button>设置</button></details></main>');
+  t.after(() => window.close());
+  const root = window.document.querySelector('main')!;
+  const details = root.querySelector('details')!;
+  const button = root.querySelector('button')!;
+  const step = planPresentation(button, root);
+  assert.ok(typeof step === 'object');
+  assert.equal(step.run(AbortSignal.abort()),false);
+  const { signal } = new AbortController();
+  button.disabled = true;
+  assert.equal(step.run(signal),false);
+  button.disabled = false;
+  root.append(button);
+  assert.equal(step.run(signal),false);
+  assert.equal(details.open,false);
+  const release = registerContainerPresenter(root, { kind:'panel', isOpen:()=>{throw Error('disposed');}, present:()=>assert.fail() });
+  assert.equal(planPresentation(button,root),'manual_required');
+  release();
+});
 
 test('展示按外到内逐层重查，原生 details、显式抽屉/菜单、popover 和 shadow 不触发点击', async t => {
   const events: string[] = [];

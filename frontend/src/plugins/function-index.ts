@@ -1,5 +1,5 @@
 import type { StaticControl } from '../plugin-sdk/index.ts';
-import { controlSelector, describeControl } from './control-semantics.ts';
+import { controlSelector, describeControl, virtualViewport } from './control-semantics.ts';
 import { composedParent, containsOpenNode, foreignRoot, registerMount, watchOpenTrees } from './control-shadow.ts';
 export { composedParent } from './control-shadow.ts';
 import { display } from './plugin-directory-inventory.ts';
@@ -21,15 +21,46 @@ function metrics() {
     scan: { status: 'idle', runs: 0, found: 0, accepted: 0 },
   };
 }
+type Mount = { root: HTMLElement; container: string; signal: AbortSignal; viewports: Set<HTMLElement> };
 type State = {
   source?: FunctionCatalogSource;
   task?: AbortController;
   metrics: ReturnType<typeof metrics>;
   hints: Map<string, IndexedControl>; remember?: (item: IndexedControl, container: string) => void;
   generation: number; signal: AbortSignal; items: Map<string, IndexedControl>;
+  mounts: Set<Mount>;
   stats: Set<Map<string, number>>; close: Set<() => void>; refresh: Set<() => void>;
 };
+// Never persist positions or retain a detached viewport. A cold candidate may
+// search a unique list; an observed non-list control must not start doing so.
+const scopes = new WeakMap<IndexedControl, WeakRef<State>>();
+const positions = new WeakMap<IndexedControl, { viewport: WeakRef<HTMLElement>; container: string; top: number } | null>();
+function addItem(state: State, item: IndexedControl) {
+  state.items.set(item.id, item);
+  scopes.set(item, new WeakRef(state));
+}
+export function virtualScope(item: IndexedControl) {
+  const state = scopes.get(item)?.deref(), position = positions.get(item);
+  if (!state || state.signal.aborted || state.items.get(item.id) !== item || position === null ||
+      (!position && item.origin !== 'static')) return;
+  const container = position?.container ?? item.container;
+  const mounts = [...state.mounts].filter(m => !m.signal.aborted && m.root.isConnected &&
+    (!container || sameContainer(container, m.container)));
+  const known = position?.viewport.deref();
+  if (known?.isConnected) {
+    const mount = mounts.find(m => m.viewports.has(known));
+    if (mount) return { mount, viewport: known, top: position?.top };
+    return;
+  }
+  const mount = mounts.length === 1 ? mounts[0] : undefined;
+  if (!mount || mount.viewports.size !== 1) return;
+  return { mount, viewport: [...mount.viewports][0]!, top: position?.top };
+}
 const valid = (id: unknown): id is string => typeof id === 'string' && /^[\w.-]{1,180}$/.test(id);
+// workspace-mounts binds both view:<id> and page:<id> on the same root.
+function sameContainer(expected: string, actual: string) {
+  return expected === actual || (actual.startsWith('view:') && expected === 'page:' + actual.slice(5));
+}
 function owned(node: HTMLElement, root: HTMLElement) {
   if (!containsOpenNode(root, node)) return false;
   for (let el: HTMLElement | null = node; el; el = composedParent(el)) {
@@ -63,13 +94,16 @@ export function liveNodes(item: IndexedControl) {
   return live;
 }
 
-export function createFunctionIndex(notify: () => void) {
+export function createFunctionIndex(notify: () => void, remember?: (items: IndexedControl[]) => void) {
   const states = new Map<string, State>();
   function start(pluginId: string, generation: number, signal: AbortSignal, declarations?: readonly StaticControl[]) {
-    const state: State = { generation, signal, items: new Map(), hints: new Map(), stats: new Set(), close: new Set(), refresh: new Set(), metrics: metrics() };
+    const state: State = { generation, signal, items: new Map(), hints: new Map(), mounts: new Set(),
+      stats: new Set(), close: new Set(), refresh: new Set(), metrics: metrics() };
     if (signal.aborted) return;
-    states.get(pluginId)?.task?.abort();
+    const old = states.get(pluginId);
+    old?.task?.abort();
     states.set(pluginId, state);
+    if (old) for (const close of old.close) close();
     signal.addEventListener('abort', () => {
       state.task?.abort();
       for (const close of state.close) close();
@@ -81,7 +115,7 @@ export function createFunctionIndex(notify: () => void) {
       const title = display(declaration.title), type = display(declaration.type);
       if (!title || !type || (viewId && !valid(viewId)) || (pageId && !valid(pageId))) continue;
       const container = viewId ? 'view:' + viewId : pageId ? 'page:' + pageId : '';
-      state.items.set(id, { id, title, type, pluginId, generation, signal, origin: 'static',
+      addItem(state, { id, title, type, pluginId, generation, signal, origin: 'static',
         locationId: 'control:' + id, manual: false, nodes: new Map(), publicAnchor: declaration.publicAnchor === true,
         ...(container && { container }), ...(pageId && { pageId }), ...(viewId && { viewId }),
         path: [display(declaration.group)].filter(Boolean), description: display(declaration.description),
@@ -149,8 +183,9 @@ export function createFunctionIndex(notify: () => void) {
           ? await source.discoverControls(task.signal) : source.staticControls ?? [];
         if (!valid()) return false;
         scan.found = items.length;
-        entries = items.slice(0, maxCatalogHints).map(({ id, title, type, keywords }) =>
-          ({ title, type, ...(keywords && { keywords }), ...(!id.startsWith('static.') && { semanticId: id }) }));
+        entries = items.slice(0, maxCatalogHints).map(({ id, title, type, keywords, viewId, pageId }) =>
+          ({ title, type, ...(keywords && { keywords }), ...(!id.startsWith('static.') && { semanticId: id }),
+            ...(viewId ? { container: 'view:' + viewId } : pageId ? { container: 'page:' + pageId } : {}) }));
       }
       const hints = new Map<string, CatalogHint>();
       const existing = new Map([...state.items.values()].map(i => [i.type + ':' + i.title, i]));
@@ -169,7 +204,7 @@ export function createFunctionIndex(notify: () => void) {
         hints.set(key, entry);
         const item: IndexedControl = { ...entry, id, pluginId, generation: state.generation, signal: state.signal,
           origin: 'static', candidate: true, locationId: 'control:' + id, manual: false, path: [], nodes: new Map() };
-        state.items.set(id, item);
+        addItem(state, item);
         state.hints.set(key, item);
       }
       const fresh = !hit || force;
@@ -209,7 +244,12 @@ export function createFunctionIndex(notify: () => void) {
   const observe: ObserveRoot = (root, pluginId, generation, container, signal) => {
     const state = states.get(pluginId);
     const Observer = root.ownerDocument.defaultView?.MutationObserver;
-    if (!state || state.generation !== generation || signal.aborted || !Observer) return;
+    if (!state || state.generation !== generation || signal.aborted || !Observer ||
+        root === root.ownerDocument.body || root === root.ownerDocument.documentElement) return;
+    const viewports = new Set<HTMLElement>();
+    const mount = { root, container, signal, viewports };
+    const touched = new Set<IndexedControl>();
+    state.mounts.add(mount);
     const stats = new Map<string, number>();
     state.stats.add(stats);
     const nodes = new Map<HTMLElement, IndexedControl>();
@@ -225,7 +265,8 @@ export function createFunctionIndex(notify: () => void) {
       if (item) {
         nodes.delete(node);
         if (item.nodes.get(node)?.root === root) item.nodes.delete(node);
-        if (purge && !item.nodes.size && item.origin === 'automatic') state?.items.delete(item.id);
+        if (!closed && item.nodes.size) touched.add(item);
+        if (purge && !item.nodes.size && item.origin === 'automatic' && state?.items.get(item.id) === item) state.items.delete(item.id);
       }
       skipped.delete(node);
     }
@@ -243,7 +284,7 @@ export function createFunctionIndex(notify: () => void) {
       const key = explicit ? 'id:' + explicit : meta.type + ':' + meta.title;
       const hint = state.hints.get(key);
       const declaration = same.length === 1 ? same[0] : hint && hint.type === meta.type && hint.title === meta.title &&
-        (!hint.container || hint.container === container) ? hint : undefined;
+        (!hint.container || sameContainer(hint.container, container)) ? hint : undefined;
       if (hint && hint === declaration) {
         hint.container = container;
         hint.path = meta.path;
@@ -251,7 +292,7 @@ export function createFunctionIndex(notify: () => void) {
       }
       const id = declaration?.id ?? (explicit || identity([pluginId, container, ...meta.path, meta.type, meta.title]));
       const previous = nodes.get(node);
-      if (previous && previous.id !== id) forget(node, true);
+      if (previous && previous.id !== id) forget(node, !positions.get(previous) || !!previous.publicAnchor);
       skipped.delete(node);
       let item = state.items.get(id);
       if (item && item.origin === 'static' && item !== declaration) {
@@ -264,7 +305,7 @@ export function createFunctionIndex(notify: () => void) {
         item = { ...meta, id, pluginId, generation, signal: state.signal, container, origin: 'automatic',
           publicAnchor: !!explicit && meta.publicAnchor === true, nodes: new Map(),
           locationId: 'control:' + id, manual: false };
-        state.items.set(id, item);
+        addItem(state, item);
       }
       if ((item.origin === 'automatic' || item.candidate) && explicit) {
         Object.assign(item, { title: meta.title, type: meta.type, path: meta.path,
@@ -278,12 +319,17 @@ export function createFunctionIndex(notify: () => void) {
       }
       item.nodes.set(node, { root, meta, signal });
       nodes.set(node, item);
+      touched.add(item);
     }
     function flush() {
       timer = undefined;
       if (closed || signal.aborted) return;
       let changed = false;
       if (prune) { trees.prune(); prune = false; }
+      for (const viewport of viewports) {
+        if (!owned(viewport, root) || !virtualViewport(viewport)) { viewports.delete(viewport); changed = true; }
+      }
+      if (owned(root, root) && virtualViewport(root) && !viewports.has(root)) { viewports.add(root); changed = true; }
       for (const node of [...nodes.keys(), ...skipped.keys()]) {
         if (!owned(node, root)) { forget(node, containsOpenNode(root, node)); changed = true; }
       }
@@ -298,12 +344,29 @@ export function createFunctionIndex(notify: () => void) {
         }
         if (covered || (area !== root && pending.has(root))) continue;
         trees.visit(area, node => {
+          if (virtualViewport(node) && !viewports.has(node)) { viewports.add(node); changed = true; }
           if (nodes.has(node) || skipped.has(node) || node.matches(controlSelector)) {
             scan(node); changed = true;
           }
         });
       }
       pending.clear();
+      for (const item of touched) {
+        if (!item.nodes.size) continue;
+        positions.set(item, null);
+        if (item.nodes.size !== 1 || !viewports.size) continue;
+        const [node, instance] = [...item.nodes][0]!;
+        if (instance.root !== root) continue;
+        for (let el = composedParent(node); el; el = composedParent(el)) {
+          if (viewports.has(el)) {
+            positions.set(item, { viewport: new WeakRef(el), container, top: el.scrollTop });
+            break;
+          }
+          if (el === root) break;
+        }
+      }
+      if (touched.size) remember?.([...touched]);
+      touched.clear();
       stats.clear();
       for (const reason of skipped.values()) stats.set(reason, (stats.get(reason) ?? 0) + 1);
       if (changed) notify();
@@ -355,8 +418,9 @@ export function createFunctionIndex(notify: () => void) {
       state.close.delete(close);
       state.refresh.delete(refresh);
       state.stats.delete(stats);
+      state.mounts.delete(mount);
       for (const node of nodes.keys()) forget(node, false);
-      skipped.clear(); pending.clear();
+      skipped.clear(); pending.clear(); touched.clear(); viewports.clear();
       if (!state.signal.aborted) notify();
     };
     state.close.add(close);
@@ -366,6 +430,23 @@ export function createFunctionIndex(notify: () => void) {
   };
   return {
     start, observe, indexPackage, rebuild,
+    // 自动索引在最后一个节点卸载时会删除条目。只允许同代、同容器和同语义重建，
+    // 不保留旧 DOM，也不能让新条目继承已撤销的公开锚点授权。
+    current(item: IndexedControl) {
+      const found = states.get(item.pluginId)?.items.get(item.id);
+      if (found === item) return found;
+      if (found && found.signal === item.signal && found.generation === item.generation &&
+          found.container === item.container && found.type === item.type && found.title === item.title &&
+          found.publicAnchor === item.publicAnchor && found.origin === item.origin) return found;
+    },
+    observing(item: IndexedControl, container?: string) {
+      const state = states.get(item.pluginId);
+      if (!container || !state || state.items.get(item.id) !== item || state.signal.aborted) return false;
+      for (const mount of state.mounts) {
+        if (!mount.signal.aborted && mount.root.isConnected && sameContainer(container, mount.container)) return true;
+      }
+      return false;
+    },
     entries: () => [...states.values()].flatMap(state => [...state.items.values()]),
     diagnostics(id: string) {
       const excluded: Record<string, number> = {};

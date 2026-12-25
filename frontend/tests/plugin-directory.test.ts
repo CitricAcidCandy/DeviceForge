@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { JSDOM } from 'jsdom';
 import type { HostContext } from '../src/plugin-sdk/index.ts';
 import { createPluginDirectory } from '../src/plugins/plugin-directory.ts';
 import { createControlRegistry } from '../src/plugins/control-registry.ts';
@@ -60,6 +61,109 @@ function fixture() {
   } as unknown as HostContext;
   return { lifetime, listeners, context, browser, backend, runtime, page, mounted };
 }
+
+test('单一外部视图的冷索引和挂载态继承设备上下文，跨代实例不参与，切换设备即时阻断', async t => {
+  const { context, lifetime, page } = fixture();
+  t.after(() => lifetime.abort());
+  const registry = createControlRegistry();
+  const reference = { providerId:'bridge', generation:'3', localId:'PRIVATE' };
+  let selection: typeof reference | null = null;
+  const provider = { pluginId:'demo', viewId:'demo.apps' };
+  const mounted = { pluginId:'workspace', workspaceId:'workspace.main', provider, providerGeneration:3,
+    state:'ready', target:{ kind:'device', reference:selection as typeof reference | null } };
+  const instances = [{ ...mounted, providerGeneration:2 }];
+  const host = { ...context, extensions:undefined, devices: { snapshot: () => ({ selection, selected:selection && { reference:selection } }) },
+    ui:{ catalog:()=>({ pages:[{ ...page, id:'workspace.home', pluginId:'workspace', workspaceId:'workspace.main' }],
+      views:[{ ...page, id:'demo.apps', provides:['device.example'] }], workspaces:[] }), snapshot:()=>({ instances }) } } as unknown as HostContext;
+  const signal = lifetime.signal;
+  registry.register('demo',3,signal,f=>f,{ id:'caption', title:'应用名称', type:'text', publicAnchor:true,
+    pageId:'workspace.home', requirements:['device:selected'] });
+  registry.index.start('demo',3,signal);
+  registry.index.indexPackage('demo',3,{staticControls:[{ id:'static.read', title:'读取应用列表', type:'button' }]});
+  const { resolve, plugins } = createPluginDirectory(host,undefined,undefined,registry);
+  const read = async () => (await resolve('demo')).find(item=>item.indexed)!;
+  const cold = await read();
+  assert.equal(cold.location.reason,'missing_context');
+  assert.equal(cold.parent?.locationId,'view:demo.apps');
+  assert.deepEqual(cold.location.requirements,['device:selected']);
+  assert.equal(cold.pageOwner,'workspace');
+  assert.equal(cold.location.autoExpand,false);
+  instances.push(mounted);
+  selection = reference;
+  assert.equal((await read()).location.reason,'missing_context');
+  mounted.target.reference = reference;
+  const live = await read();
+  assert.equal(live.location.available,true);
+  assert.equal(live.contextBlock?.(),undefined);
+  assert.doesNotMatch(JSON.stringify(await plugins.list()),/PRIVATE/);
+  selection = { ...reference, generation:'4' };
+  mounted.target.reference = selection;
+  assert.equal(live.contextBlock?.(),'missing_context');
+  assert.equal(live.missingTarget?.(),'missing_context');
+  assert.equal((await read()).location.available,true);
+});
+
+test('非设备外部视图不继承其他控件的选机门槛，已就绪实例只用于解析宿主页', async t => {
+  const { context, page, lifetime } = fixture();
+  t.after(() => lifetime.abort());
+  const registry = createControlRegistry();
+  const { signal } = lifetime;
+  const external = { ...page, id:'owner.home', pluginId:'owner', workspaceId:'owner.main' };
+  const view = { ...page, id:'demo.tools', provides:['tools.actions'] };
+  const instance = { ...external, provider:{ pluginId:'demo', viewId:view.id }, state:'ready',
+    providerGeneration:3, target:{ kind:'document', reference:null } };
+  let ready = false;
+  const host = { ...context, extensions:undefined, ui:{ catalog:()=>({pages:[external],views:[view],workspaces:[]}),
+    snapshot:()=>({instances:ready ? [instance] : []}) } } as unknown as HostContext;
+  registry.register('demo',3,signal,f=>f,{ id:'extra', title:'发送到设备', type:'button', publicAnchor:true,
+    pageId:external.id, requirements:['device:selected'] });
+  registry.index.start('demo',3,signal);
+  registry.index.indexPackage('demo',3,{staticControls:[{id:'static.open', title:'打开文档', type:'button'}]});
+  const { resolve } = createPluginDirectory(host,undefined,undefined,registry);
+  for (ready of [false,true]) {
+    const items = await resolve('demo');
+    const entry = items.find(item=>item.indexed)!;
+    assert.equal(items.find(item=>item.control)?.location.reason,'missing_context');
+    assert.equal(entry.location.reason,ready ? null : 'not_mounted');
+    assert.equal(entry.contextBlock,undefined);
+    assert.equal(entry.route,ready ? external.route : undefined);
+    assert.deepEqual(entry.location.requirements,[]);
+  }
+});
+
+test('同页条件分支缺失与未挂载区分；唯一可见禁用按钮可指示，重复按钮不可', async t => {
+  const { context, page, lifetime } = fixture();
+  const { window } = new JSDOM('<main></main>');
+  t.after(() => { lifetime.abort(); window.close(); });
+  const registry = createControlRegistry();
+  const host = { ...context, extensions:undefined, ui:{ catalog:()=>({pages:[page], views:[], workspaces:[]}) } } as unknown as HostContext;
+  registry.index.start('demo',3,lifetime.signal);
+  registry.index.indexPackage('demo',3,{staticControls:[{id:'static.field', title:'账号 UID', type:'input'},
+    {id:'static.refresh', title:'刷新连接', type:'button'}]});
+  const { resolve } = createPluginDirectory(host,undefined,undefined,registry);
+  const read = async (type:string) => (await resolve('demo')).find(item=>item.indexed?.type === type)!;
+  const field = await read('input');
+  assert.equal(field.missingTarget?.(),undefined);
+  assert.ok(field.location.keywords?.includes('账号UID'));
+  const root = window.document.querySelector('main')!;
+  const mount = new AbortController();
+  root.innerHTML = '<button disabled aria-label="刷新连接"></button>';
+  const button = root.querySelector('button')!;
+  button.getClientRects = () => [button.getBoundingClientRect()] as unknown as DOMRectList;
+  button.getBoundingClientRect = () => new window.DOMRect(0,0,32,32);
+  registry.index.observe(root,'demo',3,'page:demo.home',mount.signal);
+  assert.equal(field.missingTarget?.(),'manual_required');
+  assert.equal((await read('button')).location.available,true);
+  assert.ok(button.disabled);
+  mount.abort();
+  assert.equal(field.missingTarget?.(),undefined);
+  root.append(button.cloneNode(true));
+  registry.index.observe(root,'demo',3,'view:demo.home',lifetime.signal);
+  const duplicate = await read('button');
+  assert.equal(duplicate.indexed?.nodes.size,2);
+  assert.equal(duplicate.location.reason,'disabled');
+  assert.equal(duplicate.location.precise,false);
+});
 
 test('零适配：已有贡献与后端操作自动关联，只接受当前所有者的公开来源，撤回和手动声明不重复', async () => {
   const { context, lifetime, backend } = fixture();
@@ -240,4 +344,33 @@ test('冷启动按需读取安装目录，变更通知合并、可撤销并跟�
   assert.equal(calls, 1);
   assert.equal(listeners.size, 0);
   await assert.rejects(plugins.list(), { name: 'AbortError' });
+});
+
+test('扩展面优先采用同代的唯一工作区宿主，旧命名空间不能抢路由或公开标题', async t => {
+  const { context, page, lifetime } = fixture();
+  t.after(() => lifetime.abort());
+  const host = { ...page, pluginId: 'workspace', workspaceId: 'work', route: '/work' };
+  const legacy = { ...page, id: 'devices', pluginId: 'deviceforge_devices', route: '/devices' };
+  const provider = { pluginId: 'viewer', generation: 5 };
+  const active = { ...host, state: 'ready', provider: { ...provider, viewId: 'tools' }, providerGeneration: 5 };
+  const instances = [{ ...active, providerGeneration: 4 }];
+  const point = { id: 'deviceforge_device_views.custom', version: '1' };
+  const entry = { id: 'tool', point, provider: page, state: 'active', data: { title: 'PRIVATE' } };
+  Object.assign(context.ui!, { catalog: () => ({ pages: [host, legacy], views: [] }), snapshot: () => ({ instances }) });
+  Object.assign(context.extensions!.points!, { catalog: () => ({
+    definitions: [{ ...point, title: '工具', provider }], contributions: [entry],
+  }) });
+  const directory = createPluginDirectory(context);
+  const read = async () => (await directory.resolve('demo', 'point:tool'))[0]!;
+  assert.equal((await read()).route, undefined);
+  instances.push(active);
+  assert.equal((await read()).route, '/work');
+  assert.equal((await read()).location.title, '工具');
+  instances.push({ ...active, pluginId: legacy.pluginId, workspaceId: 'other' });
+  Object.assign(legacy, { workspaceId: 'other' });
+  assert.equal((await read()).route, undefined);
+  instances.length = 0;
+  point.id = 'deviceforge_device_views.canvas-tools';
+  assert.equal((await read()).route, '/devices');
+  assert.equal((await read()).location.reason, 'missing_context');
 });

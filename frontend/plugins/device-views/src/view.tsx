@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { AutoProjection, projectionRequest } from './auto-projection.ts';
 import type { ReactNode } from 'react';
 import {
   deviceIdentity, screenApplicationsInstance, targetReference,
@@ -87,6 +88,12 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
       occupiedByTarget.set(targetKey, reservation);
       let disposed = false;
       let visible = initial.visible;
+      const autoStart = shared || !reference ? null : projectionRequest(() => {
+        if (disposed || signal.aborted || !visible) return false;
+        const { selection, selected } = devices.snapshot();
+        return selected?.state === 'online' && deviceIdentity(selection) === identity &&
+          deviceIdentity(selected.reference) === identity;
+      });
       const unsubscribe: Dispose[] = [];
       const render = () => {
         if (disposed || signal.aborted) return;
@@ -148,7 +155,9 @@ export default function createScreenPlugin(identity: Pick<WebPlugin, 'id' | 'api
           }}
           data-device-view="screen" data-device-instance={initial.instanceId}
           data-device-generation={initial.generation} aria-label={title}
-          className="h-full min-h-0 min-w-0"><LauncherNameContext value={shared ? undefined : launcherName}>{body}</LauncherNameContext></section>);
+          className="h-full min-h-0 min-w-0"><LauncherNameContext value={shared ? undefined : launcherName}>
+            <AutoProjection value={autoStart}>{body}</AutoProjection>
+          </LauncherNameContext></section>);
       };
       let closing: Promise<void> | undefined;
       const dispose: Dispose = () => closing ??= Promise.resolve().then(async () => {

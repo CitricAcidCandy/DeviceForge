@@ -155,7 +155,7 @@ test('MCP 维护说明与实际指南版本、支持格式和主题保持同步'
   const { version } = await publicGuideSource();
   assert.match(query, /"guide_version":\s*deviceforge_plugin_guide::GUIDE_VERSION/,
     '指南响应必须复用公开库的知识版本');
-  assert.equal(version, 14, '宿主须固定到包含持久化功能目录的第十四版知识');
+  assert.equal(version, 16, '宿主须固定到包含 HostContext 可选扩展的第十六版知识');
   assert.ok(maintenance.includes(`当前 \`guide_version=${version}\``), '维护说明中的知识版本已过期');
   assert.ok(maintenance.includes(`guide_compatibility_version=${version}`));
   assert.ok(maintenance.includes('backend/vendor/deviceforge-plugin-guide'));
@@ -173,15 +173,31 @@ test('MCP 维护说明与实际指南版本、支持格式和主题保持同步'
   }
 });
 
+test('MCP 验收脚本按内置快照校验和报告指南版本，不固定旧版号', async () => {
+  const [browser, extensions, smoke] = await Promise.all([
+    'frontend/scripts/debugger-browser.ts', 'scripts/extensions-host-check.mjs', 'backend/scripts/plugin-guide-smoke.mjs',
+  ].map(path => readFile(join(root, path), 'utf8')));
+  for (const [field, key, label] of [
+    ['guide_version', 'guide_version', 'guideVersion'],
+    ['guide_compatibility_version', 'compatibility_version', 'compatibilityVersion'],
+  ]) {
+    assert.ok(browser.includes(`assert.equal(guide['${field}'], snapshot['${key}']`));
+    assert.ok(extensions.includes(`assert.equal(result.${field}, snapshot.${key})`));
+    assert.ok(extensions.includes(`${label}: snapshot.${key}`));
+  }
+  assert.ok(smoke.includes('assert.equal(data.guide_compatibility_version, snapshot.compatibility_version)'));
+  assert.ok(smoke.includes('assert.equal(data.host_version, initialized.result.serverInfo.version'));
+});
+
 test('MCP 功能目录区分安装线索、开放根扫描与定位时校验', async () => {
-  const { root: directory } = await publicGuideSource();
+  const { root: directory, version } = await publicGuideSource();
   const [sdk, finder, validation, maintenance] = await Promise.all([
     join(directory, 'docs/frontend/sdk.md'),
     join(directory, 'guides/plugin-finder.md'),
     join(directory, 'docs/frontend/validation.md'),
     join(root, 'backend/docs/implementation/MCP插件开发指南.md'),
   ].map(path => readFile(path, 'utf8')));
-  assert.ok(maintenance.includes('plugin-guides/v14/current.json'));
+  assert.ok(maintenance.includes(`plugin-guides/v${version}/current.json`));
   for (const [name, content] of Object.entries({ sdk, finder, validation, maintenance })) {
     for (const term of ['Shadow DOM', 'closed 不扫描', '不执行插件代码', '静态证据',
       '仅已启用的安装包', '同一标签页', 'sessionStorage', '按插件不可变修订隔离',
@@ -195,6 +211,98 @@ test('MCP 功能目录区分安装线索、开放根扫描与定位时校验', a
         assert.ok(content.includes(term), name + ' 缺少 ' + term);
     }
   }
+});
+
+test('MCP v16 分别探测五项扩展，回显示例支持单侧能力和指定提供方', async () => {
+  const directory = await guideDirectory('frontend');
+  const sdk = await readFile(join(directory, 'sdk.md'), 'utf8');
+  for (const [api, method] of [['permissions', 'request'], ['storage', 'scope'],
+    ['workbench', 'registerStatusBar'], ['windows', 'list'], ['capabilities', 'provide'], ['capabilities', 'resolve']]) {
+    assert.ok(sdk.includes(`context.${api}?.version === 1`), api);
+    assert.ok(sdk.includes(`typeof context.${api}.${method} === 'function'`), method);
+  }
+  const examples = await readFile(join(directory, 'examples.md'), 'utf8');
+  const section = examples.split('## 跨插件回显示例（SDK 0.6.0，指南 16）')[1].split('\n## ')[0];
+  const code = section.match(/```js\r?\n([\s\S]*?)```/)[1] + '\nexport { provideEcho, callEcho };';
+  const { provideEcho, callEcho } = await import('data:text/javascript,' + encodeURIComponent(code));
+  const id = 'demo.echo';
+  const signal = new AbortController().signal;
+  const dispose = () => {};
+  let definition;
+  const provider = { capabilities: { version: 1, provide(value) { definition = value; return dispose; } } };
+  assert.equal(provideEcho(provider, id), dispose);
+  assert.equal(definition.id, id);
+  assert.equal(definition.version, 1);
+  const consumer = { capabilities: { version: 1, resolve(key, options) {
+    assert.equal(key, id);
+    assert.deepEqual(options, { version: 1, providerId: 'demo' });
+    return { invoke(input, passed) {
+      assert.equal(passed, signal);
+      return definition.invoke(input, provider, passed);
+    } };
+  } } };
+  assert.equal(await callEcho(consumer, id, 'hello', signal, 'demo'), 'hello');
+  for (const capabilities of [undefined, { version: 1 }, { version: 1, resolve: () => undefined },
+    { version: 2, provide: assert.fail, resolve: assert.fail }]) {
+    assert.equal(provideEcho({ capabilities }, id), undefined);
+    assert.equal(await callEcho({ capabilities }, id, null, signal), undefined);
+  }
+});
+
+test('定位会话示例按能力回退，基础高亮与授权操作分离', async () => {
+  const source = await readFile(join(await guideDirectory('frontend'), 'examples.md'), 'utf8');
+  const section = source.split('## 定位会话示例（SDK 0.5.0，指南 15）')[1].split('\n## ')[0];
+  const blocks = [...section.matchAll(/```js\r?\n([\s\S]*?)```/g)].map(match => match[1]);
+  assert.equal(blocks.length, 2);
+  const code = blocks.join('\n') + '\nexport { showLocation, allowConsumer, showHint };';
+  const { showLocation, allowConsumer, showHint } = await import('data:text/javascript,' + encodeURIComponent(code));
+  const target = { pluginId: 'demo', locationId: 'settings' };
+  let fallbacks = 0;
+  const reveal = async request => {
+    assert.deepEqual(request, { ...target, highlight: true });
+    fallbacks++;
+    return { ok: true };
+  };
+  const show = navigation => showLocation({ navigation }, target.pluginId, target.locationId);
+  await show({ reveal, sessionVersion: 1 });
+  await show({ reveal, locate: assert.fail });
+  let disposed = false;
+  const session = {
+    authorized: false,
+    async highlight(options) {
+      assert.deepEqual(options, {
+        borderWidth: 4, color: '#3478FF', glow: true, until: 'pointerenter',
+        animation: [{ type: 'scale', scale: 1.15 }, { type: 'shake' }, { type: 'breathe' }],
+      });
+    },
+    async dispose() { disposed = true; },
+  };
+  const navigation = { reveal, sessionVersion: 1, async locate(request) {
+    assert.deepEqual(request, target);
+    return session;
+  } };
+  assert.equal(await show(navigation), session);
+  assert.equal(await showHint(session, assert.fail), undefined);
+  const error = Object.assign(new Error('denied'), { code: 'permission_denied' });
+  await assert.rejects(show({ ...navigation, locate: async () => { throw error; } }), err => err === error);
+  session.highlight = async () => { throw error; };
+  await assert.rejects(show(navigation), err => err === error);
+  assert.equal(disposed, true);
+  assert.equal(fallbacks, 2);
+  const calls = [];
+  const revoke = allowConsumer({ grantTarget(id, consumer) {
+    assert.deepEqual([id, consumer], ['settings', 'finder']);
+    return () => calls.push('revoke');
+  } }, 'settings', 'finder');
+  const cleanup = await showHint({
+    authorized: true,
+    geometry: () => 'position',
+    on(type) { calls.push(type); return () => calls.push('off'); },
+    async overlay() { return { close: () => calls.push('close') }; },
+  }, value => calls.push(value));
+  cleanup();
+  revoke();
+  assert.deepEqual(calls, ['position', 'move', 'off', 'close', 'revoke']);
 });
 
 test('MCP 发行知识直接提供公开SDK、工具、CLI和固定Rust依赖，不要求本机相邻仓库', async () => {

@@ -131,7 +131,7 @@ export function extractStaticControls(source: string, onParsed?: (tokens: readon
   type ElementInfo = {
     open: number; tag: string; raw: string; role: string;
     attrs: Map<string, string | undefined>; children: Range[];
-    wrapper?: string; heading?: string; structural?: boolean; headingNode?: ElementInfo;
+    wrapper?: string; heading?: string; structural?: boolean; headingNode?: ElementInfo; labels?: string[];
   };
   const elements = new Map<number, ElementInfo>();
   function childNode([a, b]: Range) {
@@ -170,7 +170,7 @@ export function extractStaticControls(source: string, onParsed?: (tokens: readon
       if (t[close + 1] !== 'from' || !from) continue;
       for (const [a, b] of parts(i + 1)) {
         const name = t[a]!, alias = t[b - 1]!;
-        if (/^react(?:\/jsx-runtime)?$/.test(from) && factories.has(name)) {
+        if (/^react(?:\/jsx(?:-dev)?-runtime)?$/.test(from) && (factories.has(name) || name === 'jsxDEV')) {
           factories.add(alias);
           if (name === 'createElement') classic.add(alias);
         }
@@ -189,14 +189,22 @@ export function extractStaticControls(source: string, onParsed?: (tokens: readon
     let children: Range[] = classic.has(t[i]!) ? rest : [];
     if (!tagArg || !props) continue;
     const raw = t[tagArg[0]]!;
-    const tag = tagArg[1] === tagArg[0] + 1 ? literal(raw) ?? widgets.get(raw) : undefined;
+    let tag = tagArg[1] === tagArg[0] + 1 ? literal(raw) ?? widgets.get(raw) : undefined;
     const [p, q] = props;
     const attrs = new Map<string, string | undefined>();
+    let labels: string[] | undefined;
     let opaque = false;
     if (t[p] === '{' && end.get(p) === q - 1) {
       for (const [a, b] of parts(p)) {
         const key = literal(t[a]) ?? t[a]!;
         if (key === '...' || key === '[' || attrs.has(key)) { opaque = true; break; }
+        // Two complete literal button names, not an expression fragment or an
+        // alias for identity. Each branch still requires an exact live match.
+        if (key === 'aria-label' && t[a + 1] === ':' && b === a + 7 && /^[a-z_$][\w$]*$/i.test(t[a + 2]!) &&
+            t[b - 4] === '?' && t[b - 2] === ':') {
+          const yes = literal(t[b - 3]), no = literal(t[b - 1]);
+          if (yes && no && [yes, no].every(name => safeName(name) && shortName(name))) labels = [no, yes];
+        }
         // Both outcomes must be known safe classes; never evaluate the condition.
         if (key === 'className' && t[b - 4] === '?' && t[b - 2] === ':' &&
             literal(t[b - 3]) !== undefined && literal(t[b - 1]) !== undefined &&
@@ -215,6 +223,9 @@ export function extractStaticControls(source: string, onParsed?: (tokens: readon
     const get = (key: string) => attrs.get(key);
     const role = get('role') ?? '';
     const inputType = get('type') ?? '';
+    // Bundled JSX can inline a UI kit, renaming Button to Button$1.
+    if (!tag && tagArg[1] === tagArg[0] + 1 && /^Button(?:\$\d+)?$/.test(raw) &&
+        inputType === 'button' && attrs.has('onClick')) tag = 'button';
     if (attrs.has('aria-hidden') && (get('aria-hidden') === 'true' || !get('aria-hidden'))) {
       // A decorative sibling contributes no text. Never visit its descendants.
       elements.set(end.get(open)! + 1, { open, raw, tag: '', role: '', attrs: new Map(), children: [] });
@@ -234,7 +245,8 @@ export function extractStaticControls(source: string, onParsed?: (tokens: readon
     }
     if (attrs.has('asChild')) continue;
     if (elements.size >= 25_000) break;
-    elements.set(end.get(open)! + 1, { open, raw, tag: tag ?? '', role, attrs, children });
+    elements.set(end.get(open)! + 1, { open, raw, tag: tag ?? '', role, attrs, children,
+      ...(labels && tag === 'button' && !role && !attrs.has('data-df-control-id') && !attrs.has('data-df-title') && { labels }) });
     if (tag === 'textarea' || tag === 'select' || role === 'textbox' || role === 'combobox') i = end.get(open)!;
   }
 
@@ -262,7 +274,7 @@ export function extractStaticControls(source: string, onParsed?: (tokens: readon
       }
     }
   }
-  for (const node of nodes) {
+  for (const node of nodes.flatMap(n => n.labels?.map(label => ({ ...n, attrs: new Map(n.attrs).set('aria-label', label) })) ?? [n])) {
     const { tag, raw, role, attrs } = node;
     if (!tag) continue;
     const get = (key: string) => attrs.get(key);
@@ -300,7 +312,7 @@ export function extractStaticControls(source: string, onParsed?: (tokens: readon
     if (region && node.heading === name && node.headingNode && isHeading(node.headingNode) &&
         !node.headingNode.attrs.has('data-df-control-id')) node.headingNode.tag = '';
     const keywords = new Set<string>();
-    for (const alias of [get('aria-label'), get('title'), node.wrapper, region ? node.heading : undefined]) {
+    for (const alias of [get('aria-label'), get('title'), get('data-df-group'), node.wrapper, region ? node.heading : undefined]) {
       const word = alias?.trim();
       if (word && word !== name && safeName(word) && shortName(word)) keywords.add(word);
     }

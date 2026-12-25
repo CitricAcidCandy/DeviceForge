@@ -183,9 +183,14 @@ try {
   assert.deepEqual(await api('/api/v2/devices'), []);
   assert.deepEqual(await api('/api/v2/device-providers'), []);
   const guide = obj(await mcp('deviceforge.get_plugin_development_guide', { target: 'frontend', topic: 'validation' }));
-  assert.equal(guide['guide_version'], 4, '冻结宿主必须包含当前公开开发知识');
+  const snapshot = obj(JSON.parse(await readFile(join(debuggerProject,
+    'backend/vendor/deviceforge-plugin-guide/plugin-guide.json'), 'utf8')));
+  assert.equal(guide['guide_version'], snapshot['guide_version'], '冻结宿主的指南版本与内置快照不一致');
+  assert.equal(guide['guide_compatibility_version'], snapshot['compatibility_version'], '冻结宿主的指南兼容基线不一致');
   assert.match(JSON.stringify(guide['documents']), /registerSession/, '冻结宿主缺少会话归属公开知识');
-  report['plugin_guide'] = { guide_version: guide['guide_version'], target: 'frontend', topic: 'validation', session_ownership: true };
+  assert.match(JSON.stringify(guide['documents']), /sessionVersion === 1/, '冻结宿主缺少定位会话验收说明');
+  report['plugin_guide'] = { guide_version: guide['guide_version'], guide_compatibility_version: guide['guide_compatibility_version'],
+    target: 'frontend', topic: 'validation', session_ownership: true };
   stage = '原HTTP安装入口导入受控包';
   const packages = await createDebuggerPackages();
   const serverPackage = packages.find((entry) => entry.kind === 'server'); assert.ok(serverPackage);

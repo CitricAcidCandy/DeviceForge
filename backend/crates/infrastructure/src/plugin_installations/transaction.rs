@@ -734,9 +734,14 @@ fn validate_identity_file(
 }
 
 pub(super) fn delete(store: &FilePluginInstallations, record: &InstalledRelease) -> Result<()> {
-    let repository = repository::open(&store.root)?;
-    let writer = repository.write().map_err(repository::error)?;
-    repository::sync(store, &writer, &[])?;
+    // 卸载只移除当前记录和活动视图，不改动前版及成功快照的工具引用。
+    let writer = if record.tools.is_empty() {
+        None
+    } else {
+        let writer = repository::installation_writer(&repository::open(&store.root)?, None)?;
+        repository::sync(store, &writer, &[])?;
+        Some(writer)
+    };
     let journal = Journal {
         id: record.id.clone(),
         revision: None,
@@ -789,7 +794,10 @@ pub(super) fn delete(store: &FilePluginInstallations, record: &InstalledRelease)
         )?;
         return Err(Error::Storage("删除清理受阻，请检查安装状态".into()));
     }
-    repository::sync(store, &writer, &[])
+    if let Some(writer) = writer {
+        repository::sync(store, &writer, &[])?;
+    }
+    Ok(())
 }
 
 pub(super) fn restore_previous(

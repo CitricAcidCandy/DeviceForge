@@ -2,6 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { extractStaticControls as extract } from '../src/plugins/static-controls.ts';
 
+test('打包后的开发 JSX 仅采集按钮完整的双字面量名称和安全分组', () => {
+  const items = extract(`import {jsxDEV as h} from 'react/jsx-dev-runtime';
+    h(Button$1,{type:'button',onClick:load,'aria-label':loaded?'重新读取应用列表':'读取应用列表',
+      title:reason||secret,children:loaded?'刷新':'读取'},void 0,false,{},this);
+    h('button',{'data-df-group':'连接管理','aria-label':'刷新连接'});
+    h('button',{'aria-label':ready?'切换':name});
+    h('button',{'aria-label':ready?'密钥':'不应回退'});
+    h('button',{'aria-label':ready?'保存':'重试','data-df-control-id':'fixed'});
+    h('div',{'data-df-search':'off',children:h('button',{'aria-label':ready?'私有甲':'私有乙'})});
+    h(Other,{type:'button',onClick:load,'aria-label':'未知组件'});`);
+  assert.deepEqual(items.map(item => item.title), ['读取应用列表','重新读取应用列表','刷新连接']);
+  assert.deepEqual(items[2]?.keywords, ['连接管理']);
+});
+
 test('解析压缩别名、JSX runtime 和 React 元素；与运行时控件类型一致', () => {
   const source = `import{jsx as e,jsxs as s}from"react/jsx-runtime";
     import{Button as B}from"deviceforge-host";

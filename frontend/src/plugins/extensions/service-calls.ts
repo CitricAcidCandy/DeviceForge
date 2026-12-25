@@ -1,3 +1,4 @@
+import { invocationCapabilities } from '../capabilities.ts';
 import { HostError } from '../../plugin-sdk/models.ts';
 import type { HostContext, HostResult, JsonValue, ServiceAccess, ServiceRef } from '../../plugin-sdk/index.ts';
 import { awaitLifecycle } from '../lifecycle.ts';
@@ -46,7 +47,7 @@ export function serviceInvocationContext(context: HostContext, frame: ServiceCal
     },
   } : undefined;
   return { ...context, signal: frame.signal,
-    ...(services ? { services } : {}),
+    ...(services ? { services, ...invocationCapabilities(context, services, frame.signal) } : {}),
     ...(context.extensions ? { extensions: { ...context.extensions,
       executeCommand: (id, input, signal) => execute(id, input, signal, frame),
       callService: (id, version, input, signal) => invoke({ id, version }, input, signal) } } : {}) };

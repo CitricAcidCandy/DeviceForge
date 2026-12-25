@@ -758,7 +758,7 @@ test('应用抽屉缓存、搜索、悬浮工具、危险操作确认、日志�
         ],
       } : {};
       const artifacts = capability === 'logcat' || capability === 'screenshot' ? [{
-        id: `${capability}-${calls.length}`, filename: capability === 'logcat' ? 'logcat.txt' : 'image.png',
+        id: `${capability}-${calls.length}`, filename: capability === 'logcat' ? 'logcat.log' : 'image.png',
         media_type: capability === 'logcat' ? 'text/plain' : 'image/png', size: 3, created_at: 1,
         sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
       }] : [];

@@ -1,6 +1,6 @@
 import type { HostContext, NavigationAccess, SurfaceAccess } from '../plugin-sdk/index.ts';
 
-type Application = Pick<HostContext, 'shortcuts' | 'overlays' | 'plugins' | 'navigation'>;
+type Application = Pick<HostContext, 'shortcuts' | 'overlays' | 'plugins' | 'navigation' | 'permissions' | 'storage' | 'capabilities' | 'windows' | 'workbench'>;
 type Factory = (signal: AbortSignal, track: HostContext['onDispose']) => Application;
 const factories = new WeakMap<NavigationAccess, Factory>();
 type SurfaceFactory = (signal: AbortSignal, track: HostContext['onDispose']) => SurfaceAccess;

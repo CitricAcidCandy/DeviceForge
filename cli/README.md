@@ -50,6 +50,13 @@ market 可声明 summary、keywords、categories、applies_to、classification�
 
 ## 运行与安装
 
+在默认 MCP 入口调用 `deviceforge.execute`，传入 `{"id":"deviceforge.instance_info","arguments":{}}` 可查询服务器编译版本与启动器版本：
+
+- `version` 与 MCP 初始化的 `serverInfo.version` 均为 Rust 宿主 `apk-server` 的编译版本，来自 `backend/Cargo.toml` 的工作区版本。
+- `cli_version` 是启动该宿主的 `@deviceforge/cli` 自身 `package.json` 版本。直接启动 Rust 宿主或启动器未提供有效版本时返回 `null`。旧宿主可能没有该字段，不能用 `version` 推断 CLI 版本。
+
+`deviceforge.get_plugin_development_guide` 的 `host_version` 取 CLI 实际加载的 `runtime/manifest.json` 的 `version`（`DEVICEFORGE_HOST_VERSION`）。直接启动 Rust 宿主或运行包版本缺失、非 SemVer 时回退到服务器编译版本，不借用 `cli_version`。运行包与 CLI 在发行打包时要求同版，但工作树中可能不同。指南的 `guide_version` 和 `guide_compatibility_version` 分别标识当前指南快照版本和兼容版本，均不跟随 CLI 发版。
+
 向新用户交付当前官方业务插件时，使用新增的完整发行命令：
 
 ```powershell

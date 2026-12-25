@@ -102,7 +102,7 @@ pub(crate) fn management_tools(management: bool) -> Vec<Tool> {
         ),
         (
             "deviceforge.instance_info",
-            "返回当前 DeviceForge 实例身份、目录修订与调试浏览器连接诊断（不含凭据或内部路径）",
+            "返回实例身份、Rust 宿主版本 version、启动器 @deviceforge/cli 发行版本 cli_version（未知为 null）、目录修订与调试浏览器连接诊断（不含凭据或内部路径）",
             json!({"type":"object","additionalProperties":false}),
             true,
         ),
