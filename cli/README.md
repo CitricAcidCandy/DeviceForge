@@ -95,7 +95,7 @@ Java 需在运行 DeviceForge 服务的电脑上自行安装。设置 JAVA_HOME 
 在根目录执行 `npm run prepare:runtime` 构建当前平台 release 运行包，随后 `npm pack --pack-destination artifacts`。生成的 tgz 携带 Rust 宿主、插件校验器和前端资源，使用者只需 Node.js/npm，无需 Rust。资源服务由部署者独立启动和维护，其源码与程序均不进入 npx 包。本地 TGZ 始终可用；不要求发布到 npm 官网：升级后的资源服务提供只读 `/npm/` 发行入口，上架完整 CLI 发行包后可固定使用下面的命令。该入口和新版 CLI 尚未部署，须由部署者先升级资源服务，再递增版本、重构包含新 CLI 的完整发行包并上传上架；旧已上传包不会自动获得插件 ID 安装命令。
 
 ```powershell
-npx --yes --prefer-online --registry http://192.168.50.41:7040/npm/ @deviceforge/cli@latest start --marketplace-url http://192.168.50.41:7040
+npx --yes --prefer-online --registry http://127.0.0.1:7040/npm/ @deviceforge/cli@latest start --marketplace-url http://127.0.0.1:7040
 ```
 
 `@latest` 选择真实包版本中的最高正式语义版本，`--prefer-online` 优先查询版本元数据；首次或升级时由 npm 自动下载，命令无需改写摘要，也不修改全局 npm 配置。更新运行包须递增 `package.json.version`；停止旧进程后重新执行才切换程序，不强制覆盖已安装插件或业务配置。源地址须对同事可达，离线时不承诺发现新版。资源服务只读发行入口与普通 npm 依赖回退规则见 [npx 发行入口](../resource-server/docs/npx发行入口.md)。本地 TGZ 使用方式仍保留：
@@ -104,7 +104,7 @@ npx --yes --prefer-online --registry http://192.168.50.41:7040/npm/ @deviceforge
 npx --yes --package .\artifacts\deviceforge-cli-0.1.0.tgz deviceforge --help
 # 本地和局域网默认免鉴权；需要鉴权时再配置 APK_API_TOKEN。
 npx --yes --package .\artifacts\deviceforge-cli-0.1.0.tgz deviceforge start --ip 0.0.0.0 --port 7030 --mcp-port 7032
-npx --yes --package .\artifacts\deviceforge-cli-0.1.0.tgz deviceforge start --marketplace-url http://192.168.50.5:7040
+npx --yes --package .\artifacts\deviceforge-cli-0.1.0.tgz deviceforge start --marketplace-url http://192.0.2.5:7040
 npx --yes --package .\artifacts\deviceforge-cli-0.1.0.tgz deviceforge plugin install .\my-release.zip --api-url http://127.0.0.1:7030
 ```
 
@@ -116,7 +116,7 @@ MCP 默认地址 `http://127.0.0.1:7032/mcp` 使用 Index，仅列出 `devicefor
 
 业务数据默认 ~/.deviceforge，可由 --data-dir 或 DEVICEFORGE_DATA_DIR 配置。统一发布的组件、共享工具与插件配置使用服务器用户根，由 DEVICEFORGE_USER_DIR 或默认用户目录决定，不随 --data-dir 移动，也不写入 npm 缓存。旧独立插件目录 data-dir/plugins、部署 APK_PLUGIN_DIR 和工具变量 APK_ADB/APK_HDC 等仅作兼容入口；统一安装按发布清单自动准备并绑定工具。相对 APK_PLUGIN_DIR 按 CLI 当前工作目录解析，兼容安装、列举和启动共用该位置，Rust 接收绝对路径。
 
-错误的 Host 被拒绝，MCP Origin 按实际网卡与两端口生成；未支持任意自定义域名。市场默认地址为 `http://192.168.50.41:7040`，可用 `--marketplace-url http://服务器地址:7040` 直接覆盖，或使用 `--marketplace-config .\marketplace.json` 读取 `{ "sources": [{ "name": "团队市场", "url": "https://market.example.com" }] }`，两参数互斥。来源仅注入启动环境，浏览器地址覆盖由设置页按当前浏览器保存。资源服务未启动或地址暂不可达不阻塞宿主启动，退出启动器也不会停止独立资源服务。
+错误的 Host 被拒绝，MCP Origin 按实际网卡与两端口生成；未支持任意自定义域名。市场默认地址为 `http://127.0.0.1:7040`，可用 `--marketplace-url http://服务器地址:7040` 直接覆盖，或使用 `--marketplace-config .\marketplace.json` 读取 `{ "sources": [{ "name": "团队市场", "url": "https://market.example.com" }] }`，两参数互斥。来源仅注入启动环境，浏览器地址覆盖由设置页按当前浏览器保存。资源服务未启动或地址暂不可达不阻塞宿主启动，退出启动器也不会停止独立资源服务。
 
 Ctrl+C/SIGTERM、启动失败或后端异常退出时停止对外监听与本次进程。正常停止先通过本次回环后端的 system/shutdown 接口收敛任务/会话并刷新日志，最多等待 5 秒；超时才强制清理本次服务树。就绪探测和内部关闭只在配置非空令牌时发送 Authorization；空令牌部署也可直接调用 system/shutdown 让 npx 正常退出。默认日志写入 data-dir/logs，启动输出日志位置；DEVICEFORGE_LOG_DIR 可调整，相对值按 CLI 工作目录解析。设备操作不会自动回滚，外部设备进程需单独验收。
 
@@ -132,7 +132,7 @@ Windows 的默认用户根为 `%USERPROFILE%\.deviceforge`（例如 `C:\Users\�
 {
   "format_version": 1,
   "server": { "ip": "0.0.0.0", "port": 7030, "mcp_port": 7032 },
-  "marketplace": { "sources": [{ "name": "本地默认市场", "url": "http://192.168.50.41:7040" }] }
+  "marketplace": { "sources": [{ "name": "本地默认市场", "url": "http://127.0.0.1:7040" }] }
 }
 ```
 
@@ -158,20 +158,20 @@ deviceforge start --data-dir D:\DeviceForgeData
 先保持宿主运行，在另一个终端执行；以下固定 registry 命令须完成前述资源服务升级与新版 CLI 上架后使用，旧已上传包不支持新增的 ID 来源：
 
 ```powershell
-npx --yes --prefer-online --registry http://192.168.50.41:7040/npm/ @deviceforge/cli@latest plugin install marketplace@latest --marketplace-url http://192.168.50.41:7040
-npx --yes --prefer-online --registry http://192.168.50.41:7040/npm/ @deviceforge/cli@latest plugin install mirroring@0.1.0 --marketplace-url http://192.168.50.41:7040 --api-url http://127.0.0.1:7030
-npx --yes --prefer-online --registry http://192.168.50.41:7040/npm/ @deviceforge/cli@latest plugin list
+npx --yes --prefer-online --registry http://127.0.0.1:7040/npm/ @deviceforge/cli@latest plugin install marketplace@latest --marketplace-url http://127.0.0.1:7040
+npx --yes --prefer-online --registry http://127.0.0.1:7040/npm/ @deviceforge/cli@latest plugin install mirroring@0.1.0 --marketplace-url http://127.0.0.1:7040 --api-url http://127.0.0.1:7030
+npx --yes --prefer-online --registry http://127.0.0.1:7040/npm/ @deviceforge/cli@latest plugin list
 ```
 
 更新先从 `plugin list` 取得目标发布当前的 `revision`，再用其64位小写 SHA-256 替换下例的 `实际旧修订SHA256`；版本号为示例，须使用市场实际已有版本：
 
 ```powershell
-npx --yes --prefer-online --registry http://192.168.50.41:7040/npm/ @deviceforge/cli@latest plugin update mirroring mirroring@latest --expected-revision 实际旧修订SHA256 --marketplace-url http://192.168.50.41:7040
-deviceforge plugin install mirroring --marketplace-url http://192.168.50.41:7040
-deviceforge plugin update mirroring mirroring@0.1.1 --expected-revision 实际旧修订SHA256 --marketplace-url http://192.168.50.41:7040
+npx --yes --prefer-online --registry http://127.0.0.1:7040/npm/ @deviceforge/cli@latest plugin update mirroring mirroring@latest --expected-revision 实际旧修订SHA256 --marketplace-url http://127.0.0.1:7040
+deviceforge plugin install mirroring --marketplace-url http://127.0.0.1:7040
+deviceforge plugin update mirroring mirroring@0.1.1 --expected-revision 实际旧修订SHA256 --marketplace-url http://127.0.0.1:7040
 ```
 
-ID 来源的市场依次采用 `--marketplace-url`、`DEVICEFORGE_MARKETPLACE_URL`、`http://192.168.50.41:7040`，不读取或创建真实用户根配置；`start` 的根配置与来源清单规则保持不变。省略 `@版本` 等同 `@latest`，选择语义版本最高的正式发布，不选择预发布；显式版本准确匹配，可选择预发布和构建版本，不接受范围或其他标签。CLI 分页读取公开 `GET /api/v1/catalog?kind=plugin&limit=100&offset=...`，只接收 `release_format_version:1/2` 且 `host_api_version:2` 的完整插件发布，精确匹配 ID。普通 TGZ、工具及内部条目不作为替代来源；同 ID、版本对应不同清单摘要时拒绝，而不是猜选或调用 npm 安装插件。
+ID 来源的市场依次采用 `--marketplace-url`、`DEVICEFORGE_MARKETPLACE_URL`、`http://127.0.0.1:7040`，不读取或创建真实用户根配置；`start` 的根配置与来源清单规则保持不变。省略 `@版本` 等同 `@latest`，选择语义版本最高的正式发布，不选择预发布；显式版本准确匹配，可选择预发布和构建版本，不接受范围或其他标签。CLI 分页读取公开 `GET /api/v1/catalog?kind=plugin&limit=100&offset=...`，只接收 `release_format_version:1/2` 且 `host_api_version:2` 的完整插件发布，精确匹配 ID。普通 TGZ、工具及内部条目不作为替代来源；同 ID、版本对应不同清单摘要时拒绝，而不是猜选或调用 npm 安装插件。
 
 市场查询总预算30秒，每页响应最多1MiB、每页100条、最多100页。坏 JSON、失败 HTTP、不完整完整发布记录、分页超限或查询取消均在安装提交前失败；目录数量在翻页期间变化时要求重试。市场请求不发送 `APK_API_TOKEN` 或 Cookie，不跟随重定向，错误不回显远端任意载荷。宿主可选令牌只交给原安装 API。
 
@@ -201,7 +201,7 @@ URL 来源须同时提供发布 ID、版本和清单原字节 SHA-256；离线 Z
 默认仅预检，不提交迁移任务：
 
 ```powershell
-deviceforge plugin migrate mirroring@latest --marketplace-url http://192.168.50.41:7040 --api-url http://127.0.0.1:7030
+deviceforge plugin migrate mirroring@latest --marketplace-url http://127.0.0.1:7040 --api-url http://127.0.0.1:7030
 deviceforge plugin migrate .\mirroring-offline.zip --api-url http://127.0.0.1:7030
 deviceforge plugin migrate https://market.example/release.json --release-id mirroring --release-version 0.1.0 --manifest-sha256 实际清单SHA256
 ```
@@ -213,7 +213,7 @@ CLI 调用 `POST /api/v2/plugin-installations/migration-plan`，输入为 `{sour
 核对目标、旧来源、配置与启用状态后，使用预检返回的64位小写 `plan_digest` 替换占位内容，再执行同一来源：
 
 ```powershell
-deviceforge plugin migrate mirroring@latest --confirm 实际计划摘要SHA256 --marketplace-url http://192.168.50.41:7040 --api-url http://127.0.0.1:7030
+deviceforge plugin migrate mirroring@latest --confirm 实际计划摘要SHA256 --marketplace-url http://127.0.0.1:7040 --api-url http://127.0.0.1:7030
 deviceforge plugin migrate .\mirroring-offline.zip --confirm 实际计划摘要SHA256 --api-url http://127.0.0.1:7030
 ```
 

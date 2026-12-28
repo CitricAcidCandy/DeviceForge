@@ -72,7 +72,7 @@ async fn call(router: &Router, name: &str, input: Value) -> (StatusCode, Value) 
 #[tokio::test]
 async fn debugger_requires_real_loopback_but_regular_lan_api_is_unchanged() {
     let router = router();
-    for peer in [None, Some("192.168.50.5:1000")] {
+    for peer in [None, Some("192.168.123.5:1000")] {
         let (status, body) = http(
             &router,
             "/api/v2/debugger/capabilities",
@@ -89,7 +89,7 @@ async fn debugger_requires_real_loopback_but_regular_lan_api_is_unchanged() {
         &router,
         "/api/v2/health",
         None,
-        Some("192.168.50.5:1000"),
+        Some("192.168.123.5:1000"),
         None,
     )
     .await;

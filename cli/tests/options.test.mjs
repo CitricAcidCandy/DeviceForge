@@ -38,7 +38,7 @@ after(() => {
 });
 
 test('默认局域网、分离 MCP 端口，并允许配置 IPv4/IPv6', () => {
-  assert.equal(DEFAULT_MARKETPLACE_URL, 'http://192.168.50.41:7040');
+  assert.equal(DEFAULT_MARKETPLACE_URL, 'http://127.0.0.1:7040');
   const defaults = parseOptions(['start'], {});
   assert.deepEqual(parseOptions([]), defaults);
   assert.equal(defaults.command, 'start');

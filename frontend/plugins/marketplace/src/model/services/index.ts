@@ -13,7 +13,7 @@ import { emptyClassification, parseClassification, type PluginClassification } f
 import { readReleaseCapabilities, probePublicationResource } from './publication.ts';
 import { marketplaceJson, marketplaceRequest, requireMarketplaceOk } from './transport.ts';
 
-export const DEFAULT_MARKETPLACE_URL = 'http://192.168.50.41:7040';
+export const DEFAULT_MARKETPLACE_URL = 'http://127.0.0.1:7040';
 const STORAGE_KEY = 'deviceforge.marketplace.url';
 export type MarketplaceStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 

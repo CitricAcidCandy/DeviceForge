@@ -13,7 +13,7 @@
 
 ## 主代理运行命令
 
-在 `G:\Rust\DeviceForge` 执行。两个示例有自己的 `[workspace]`，不属于后端工作区；`cargo build --workspace` 不会构建它们。以下命令共享 `backend/target`，必须串行，不能和其他 Cargo 门禁并行。
+在 `D:\Projects\DeviceForge` 执行。两个示例有自己的 `[workspace]`，不属于后端工作区；`cargo build --workspace` 不会构建它们。以下命令共享 `backend/target`，必须串行，不能和其他 Cargo 门禁并行。
 
 ```powershell
 cargo build --manifest-path backend/Cargo.toml -p apk-server --target-dir backend/target -j 1

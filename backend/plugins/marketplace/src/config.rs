@@ -8,7 +8,7 @@ use std::{
 use tokio::io::AsyncReadExt;
 
 const LIMIT: usize = 65_536;
-const DEFAULT_SOURCE: &str = "http://192.168.50.41:7040";
+const DEFAULT_SOURCE: &str = "http://127.0.0.1:7040";
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -150,7 +150,7 @@ mod tests {
         for raw in [None, Some("[]".into())] {
             let sources = sources_or_default(raw).unwrap();
             assert_eq!(sources.len(), 1);
-            assert_eq!(sources[0].url, "http://192.168.50.41:7040");
+            assert_eq!(sources[0].url, "http://127.0.0.1:7040");
         }
         let local = r#"[{"name":"local","url":"http://127.0.0.1:7040/"}]"#;
         let sources = sources_or_default(Some(local.into())).unwrap();

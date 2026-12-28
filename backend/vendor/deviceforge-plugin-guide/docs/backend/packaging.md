@@ -14,7 +14,7 @@
 
 已安装旧组件由支持迁移的新宿主显式处理：POST /api/v2/plugin-installations/migration-plan 输入 {source:InstallSource}，先核对目标、sources、configurations、enabled、plan_digest 与 issues。配置 revision 必填且可为 string 或 null；确认后 POST /api/v2/plugin-installations/migrate 提交原样 {plan,confirmed:true}，202 返回 operation 为 installation.migrate 的原 Job。查询原 Job 终态后才能确认结果；未知不重放，无 Job 时只读核对安装目录，不能从目录状态推断原提交成功。
 
-支持迁移的 CLI 执行 `deviceforge plugin migrate marketplace@latest --marketplace-url http://192.168.50.41:7040` 仅预检；加 `--confirm 实际plan_digest` 后重新预检，摘要相同且无阻断才提交。浏览器在完整发布详情提供「合并旧安装」。普通启动不自动合并或覆盖配置、启停意图；不要求先卸载旧组件。旧 CLI 0.1.0 或旧宿主不承诺这些接口，应以当前帮助和服务能力为准。公开 HTTP 类型已独立发行 contracts 0.1.1，固定 HTTPS 安装及类型索引用法继续查询 frontend/packaging。
+支持迁移的 CLI 执行 `deviceforge plugin migrate marketplace@latest --marketplace-url http://127.0.0.1:7040` 仅预检；加 `--confirm 实际plan_digest` 后重新预检，摘要相同且无阻断才提交。浏览器在完整发布详情提供「合并旧安装」。普通启动不自动合并或覆盖配置、启停意图；不要求先卸载旧组件。旧 CLI 0.1.0 或旧宿主不承诺这些接口，应以当前帮助和服务能力为准。公开 HTTP 类型已独立发行 contracts 0.1.1，固定 HTTPS 安装及类型索引用法继续查询 frontend/packaging。
 
 已公开 [Windows x64 DeviceForge CLI 0.1.0](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-cli-0.1.0.tgz)：24,224,285 字节，SHA-256 `5ce74e97abfe689462b1bba76b82088584a6400875c57f06089c1141f61d6b11`，要求 Node.js 22.18 以上。它实际支持 `plugin pack` 和格式2离线包，尚未发布 npm registry；其他系统不要使用本版 Windows 二进制。在自己的工程安装固定附件并核对帮助：
 

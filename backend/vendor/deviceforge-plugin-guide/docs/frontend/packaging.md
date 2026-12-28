@@ -91,7 +91,7 @@ console.log(result.buildId);
 
 预检使用 POST /api/v2/plugin-installations/migration-plan，输入 {source: InstallSource}，返回目标 id/version/revision、sources、configurations、enabled、plan_digest 和 issues。每项配置的 revision 必填且为 string 或 null；null 仅表示没有配置修订，不能写成“已验证无变化”。核对旧组件、目标启停、配置修订和阻断问题后，POST /api/v2/plugin-installations/migrate 原样提交 {plan,confirmed:true}，202 返回 installation.migrate 的 Job；受理不是成功。
 
-CLI 无确认参数时只预检，例如 `deviceforge plugin migrate marketplace@latest --marketplace-url http://192.168.50.41:7040`；核对后加 `--confirm 实际plan_digest`。CLI 会重新预检并比对摘要，变化时拒绝提交；不能自动换成新摘要。运行结果未知时仅沿原 Job 查询；没有 Job 时只读核对安装目录，不重发迁移，不先卸载旧组件。配置、停用意图、组件归属及并发修订仍由宿主校验。
+CLI 无确认参数时只预检，例如 `deviceforge plugin migrate marketplace@latest --marketplace-url http://127.0.0.1:7040`；核对后加 `--confirm 实际plan_digest`。CLI 会重新预检并比对摘要，变化时拒绝提交；不能自动换成新摘要。运行结果未知时仅沿原 Job 查询；没有 Job 时只读核对安装目录，不重发迁移，不先卸载旧组件。配置、停用意图、组件归属及并发修订仍由宿主校验。
 
 自有 TypeScript 工程可安装已公开的新类型：
 

@@ -7,7 +7,7 @@
 主代理可分别执行以下命令；编写者未执行 Node、构建、测试或服务：
 
 ```powershell
-node scripts/android-packages-online-smoke.mjs --archive G:\Rust\DeviceForge\artifacts\android-packages-native-20261010-0347\deviceforge-plugin-android-packages-win32-x64-0.1.0.tgz --archive-sha256 6DA4C3A3B8CD91C37E60CA9F35169D8148EEDB6BAE6F3D3AF3281EF0B0AADB2D
+node scripts/android-packages-online-smoke.mjs --archive D:\Projects\DeviceForge\artifacts\android-packages-native-20261010-0347\deviceforge-plugin-android-packages-win32-x64-0.1.0.tgz --archive-sha256 6DA4C3A3B8CD91C37E60CA9F35169D8148EEDB6BAE6F3D3AF3281EF0B0AADB2D
 # release宿主由主代理另行更新后，在同一命令末尾追加 --release。
 ```
 

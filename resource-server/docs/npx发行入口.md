@@ -23,7 +23,7 @@
 使用团队内网源启动。保留依赖包原始下载地址，兼容未代理公共 npm 依赖的资源服务。
 
 ```powershell
-npx --yes --prefer-online --replace-registry-host=never --registry "http://192.168.50.41:7040/npm/" @deviceforge/cli@latest start --marketplace-url "http://192.168.50.41:7040"
+npx --yes --prefer-online --replace-registry-host=never --registry "http://127.0.0.1:7040/npm/" @deviceforge/cli@latest start --marketplace-url "http://127.0.0.1:7040"
 ```
 
 `@latest` 和 `--prefer-online` 每次查询市场，不需要把摘要写在命令里。npm 仍会自动下载首次使用的包或新版本；运行中的旧进程不热替换，退出后重执行同一条命令采用新版本。离线时不承诺发现更新。
@@ -35,7 +35,7 @@ npx --yes --prefer-online --replace-registry-host=never --registry "http://192.1
 宿主先保持运行，再在另一个终端使用同一版 CLI：
 
 ```powershell
-npx --yes --prefer-online --replace-registry-host=never --registry "http://192.168.50.41:7040/npm/" @deviceforge/cli@latest plugin install marketplace@latest --marketplace-url "http://192.168.50.41:7040"
+npx --yes --prefer-online --replace-registry-host=never --registry "http://127.0.0.1:7040/npm/" @deviceforge/cli@latest plugin install marketplace@latest --marketplace-url "http://127.0.0.1:7040"
 ```
 
 插件来源使用市场发布 ID，支持 `ID@latest` 或准确版本；完整插件仍由宿主原安装 API 校验并安装。已有插件更新使用 `plugin update` 并提供旧发布修订，不把再次执行 install 解释成强制覆盖。浏览器／服务器组件与工具依赖沿完整发布闭包处理，不直接执行 npm 插件包。旧清单 URL 与离线 ZIP 安装继续兼容。

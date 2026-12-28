@@ -26,9 +26,9 @@ test('市场模型构造不联网，坏地址不删除原存储，保存失败�
   };
   const market = createMarketplace(async () => { calls++; return Response.json({}); }, { storage });
   assert.equal(calls, 0); assert.equal(removes, 0);
-  assert.equal(market.currentUrl(), 'http://192.168.50.41:7040');
+  assert.equal(market.currentUrl(), 'http://127.0.0.1:7040');
   assert.throws(() => market.setUrl('http://example.com'), /不可写/);
-  assert.equal(market.currentUrl(), 'http://192.168.50.41:7040');
+  assert.equal(market.currentUrl(), 'http://127.0.0.1:7040');
   market.dispose();
 });
 test('市场初始与恢复默认均为团队地址，用户保存的自定义地址继续优先', () => {
@@ -40,15 +40,15 @@ test('市场初始与恢复默认均为团队地址，用户保存的自定义�
   };
   const market = createMarketplace(fetch, { storage });
   assert.equal(market.currentUrl(), 'http://custom-market.example:7040');
-  assert.equal(market.defaultUrl, 'http://192.168.50.41:7040');
-  assert.equal(market.resetUrl(), 'http://192.168.50.41:7040');
+  assert.equal(market.defaultUrl, 'http://127.0.0.1:7040');
+  assert.equal(market.resetUrl(), 'http://127.0.0.1:7040');
   assert.equal(stored, null);
   assert.equal(market.setUrl('http://another-market.example:7040/'), 'http://another-market.example:7040');
   assert.equal(createMarketplace(fetch, { storage }).currentUrl(), 'http://another-market.example:7040');
   const legacy = createLegacyMarketplace();
-  assert.equal(legacy.defaultUrl, 'http://192.168.50.41:7040');
-  assert.equal(legacy.currentUrl(), 'http://192.168.50.41:7040');
-  assert.equal(legacy.resetUrl(), 'http://192.168.50.41:7040');
+  assert.equal(legacy.defaultUrl, 'http://127.0.0.1:7040');
+  assert.equal(legacy.currentUrl(), 'http://127.0.0.1:7040');
+  assert.equal(legacy.resetUrl(), 'http://127.0.0.1:7040');
   market.dispose();
 });
 test('市场目录保留元数据问题和内部资源过滤，不通过断言伪造有效条目', () => {
@@ -129,8 +129,8 @@ test('旧版可选能力缺失时仍保留市场地址服务，不伪造工作�
   await createMarketplacePlugin({ id: 'deviceforge_marketplace', version: '0.1.0' }).activate?.(context);
   assert.equal(registered.length, 1); assert.equal(registered[0]?.id, 'deviceforge_marketplace.preferences');
   const service = registered[0]; assert.ok(service);
-  assert.deepEqual((await service.invoke({ action: 'get' }, context, signal())).data, { url: 'http://192.168.50.41:7040' });
+  assert.deepEqual((await service.invoke({ action: 'get' }, context, signal())).data, { url: 'http://127.0.0.1:7040' });
   await service.invoke({ action: 'set', url: 'http://custom-market.example:7040' }, context, signal());
-  assert.deepEqual((await service.invoke({ action: 'reset' }, context, signal())).data, { url: 'http://192.168.50.41:7040' });
+  assert.deepEqual((await service.invoke({ action: 'reset' }, context, signal())).data, { url: 'http://127.0.0.1:7040' });
   await assert.rejects(service.invoke({ action: 'set', url: 'http://user:secret@market' }, context, signal()), /不含凭证/);
 });

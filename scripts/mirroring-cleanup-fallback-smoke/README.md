@@ -15,7 +15,7 @@
 
 ## 主代理编译
 
-在 `G:\Rust\DeviceForge` 执行以下命令。测试助理没有执行它们，不占用共享 Cargo 构建队列。
+在 `D:\Projects\DeviceForge` 执行以下命令。测试助理没有执行它们，不占用共享 Cargo 构建队列。
 
 ```powershell
 rustc --edition=2021 scripts/mirroring-cleanup-fallback-smoke/fake-adb.rs -o artifacts/mirroring-cleanup-fallback-fake-adb.exe
@@ -29,7 +29,7 @@ rustc --edition=2021 scripts/harmony-screenshot-smoke/process-probe.rs -o artifa
 `--frozen-input` 指向已有宿主冻结目录，其中必须有 `apk-server.exe`；`--plugin-input` 必须显式指向本次插件冻结目录，包含 `manifest.json` 与 `deviceforge-mirroring-plugin.exe`。示例宿主路径是既有冻结制品，而非用户预览服务；主代理如另有已核定冻结宿主，替换此参数即可。
 
 ```powershell
-$hostInput = 'G:\Rust\DeviceForge\artifacts\plugin-publication-completion-20261023\frozen-03\backend'
+$hostInput = 'D:\Projects\DeviceForge\artifacts\plugin-publication-completion-20261023\frozen-03\backend'
 $pluginInput = '<本次新插件冻结目录的绝对路径>'
 node scripts/mirroring-cleanup-fallback-smoke.mjs "--frozen-input=$hostInput" "--plugin-input=$pluginInput" --tool=artifacts/mirroring-cleanup-fallback-fake-adb.exe --probe=artifacts/mirroring-cleanup-fallback-process-probe.exe --server-version=3.3.4
 ```

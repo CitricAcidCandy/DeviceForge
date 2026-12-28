@@ -7,7 +7,7 @@ import {
 } from '../src/market-plugin-source.mjs';
 import { installPluginRelease } from '../src/plugin-installations.mjs';
 
-const market = 'http://192.168.50.41:7040';
+const market = 'http://127.0.0.1:7040';
 const revision = 'a'.repeat(64);
 const nextRevision = 'b'.repeat(64);
 const environment = { DEVICEFORGE_DATA_DIR: 'G:/临时/deviceforge-market-options-unused' };

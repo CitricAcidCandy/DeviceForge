@@ -89,7 +89,7 @@ test('设置纵向分类保留草稿、隔离连接与市场操作，并回收�
     assert.deepEqual([...nav.querySelectorAll('button')].map((entry) => entry.textContent?.trim()), ['服务连接', '外观与主题', '工具配置', '插件扩展']);
     assert.equal(nav.querySelector('[aria-current="page"]')?.textContent?.trim(), '服务连接');
     const serverField = field('#settings-server-url');
-    await fill('#settings-server-url', 'http://192.168.50.20:7031');
+    await fill('#settings-server-url', 'http://192.168.123.20:7031');
     await fill('#settings-server-token', 'test-session-token');
     assert.equal(field('#settings-server-token').getAttribute('type'), 'password');
     await act(async () => {
@@ -105,7 +105,7 @@ test('设置纵向分类保留草稿、隔离连接与市场操作，并回收�
     assert.ok(target.querySelector('#settings-theme'));
     await choose('服务连接');
     assert.equal(field('#settings-server-url'), serverField);
-    assert.equal(field('#settings-server-url').value, 'http://192.168.50.20:7031');
+    assert.equal(field('#settings-server-url').value, 'http://192.168.123.20:7031');
     assert.equal(field('#settings-server-token').value, 'test-session-token');
     await choose('工具配置');
     assert.equal(field('#settings-content'), toolDraft);
@@ -123,9 +123,9 @@ test('设置纵向分类保留草稿、隔离连接与市场操作，并回收�
     fixture.mode('waiting');
     await click('测试并应用');
     await wait(() => fixture.reconnects.length === 1, '连接未开始');
-    await fill('#settings-marketplace-url', 'http://192.168.50.20:7040');
+    await fill('#settings-marketplace-url', 'http://192.168.123.20:7040');
     await click('保存并刷新');
-    await wait(() => fixture.services.marketplace.currentUrl() === 'http://192.168.50.20:7040', '市场覆盖未保存');
+    await wait(() => fixture.services.marketplace.currentUrl() === 'http://192.168.123.20:7040', '市场覆盖未保存');
     assert.equal(fixture.reconnects[0]?.signal.aborted, false, '市场保存不能取消连接等待');
     assert.equal(fixture.writes.length, 0, '市场覆盖不能写入服务器配置');
     await choose('工具配置');

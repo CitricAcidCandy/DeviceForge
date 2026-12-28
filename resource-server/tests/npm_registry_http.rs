@@ -74,7 +74,7 @@ async fn request(app: &Router, method: Method, path: &str) -> Response {
             Request::builder()
                 .method(method)
                 .uri(path)
-                .header(header::HOST, "192.168.50.41:7040")
+                .header(header::HOST, "127.0.0.1:7040")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -117,7 +117,7 @@ async fn scoped_metadata_uses_real_manifest_and_download_integrity() {
     );
     assert_eq!(
         manifest["dist"]["tarball"],
-        format!("http://192.168.50.41:7040/api/v1/resources/{}", record.id)
+        format!("http://127.0.0.1:7040/api/v1/resources/{}", record.id)
     );
     let download = request(
         &app,

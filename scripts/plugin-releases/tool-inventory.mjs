@@ -16,7 +16,7 @@ const tool = (file, version, format, sha256, size, entries, platform = 'win32-x6
   entries,
 });
 const fridaFile = 'frida-runtime/frida-17.24.3-tools-14.11.0-python-3.12.10-win32-x64-portable.tgz';
-const fridaHash = '2e5d7002e5c599ee6d61f9453ab47b5c1708b49c37439a5275b9bb424918b384';
+const fridaHash = '1c7fdc713d3b9d67c3af31ddaa34a3b170e18142b8aee4c7fe1ee849194a7dcd';
 export const officialTools = {
   hoscrcpy: tool(
     'hosScrcpy-1.0.18-beta.jar',
@@ -93,8 +93,8 @@ export const officialTools = {
     5470245,
     { hdc: 'hdc.exe', libusb: 'libusb_shared.dll' },
   ),
-  frida: tool(fridaFile, '17.24.3', 'tgz', fridaHash, 77075160, { frida: 'frida.exe' }),
-  'frida-ps': tool(fridaFile, '17.24.3', 'tgz', fridaHash, 77075160, {
+  frida: tool(fridaFile, '17.24.3', 'tgz', fridaHash, 77075143, { frida: 'frida.exe' }),
+  'frida-ps': tool(fridaFile, '17.24.3', 'tgz', fridaHash, 77075143, {
     'frida-ps': 'frida-ps.exe',
   }),
   'clock-helper': tool(
