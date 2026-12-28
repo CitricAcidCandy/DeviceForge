@@ -152,6 +152,27 @@ fn missing_owner_blocks_until_master_confirms_device_recovery() {
 }
 
 #[test]
+fn disconnect_invalidates_input_and_clean_exit_promotes_only_a_local_controller() {
+    let mut state = State::empty();
+    state.register("old", true, true).unwrap();
+    state.register("viewer", false, true).unwrap();
+    state.register("remote", true, false).unwrap();
+    let previous = state.view("old");
+    state.invalidate_inputs().unwrap();
+    assert!(state.is_owner("old"));
+    assert!(state.view("old").control_revision > previous.control_revision);
+    let mut no_local = state.clone();
+    no_local.unregister("old", true).unwrap();
+    assert!(no_local.owner_id.is_none());
+    state.register("local", true, true).unwrap();
+    state.command("local", Command::Request).unwrap();
+    assert!(state.is_owner("old"));
+    state.unregister("old", true).unwrap();
+    assert!(state.is_owner("local"));
+    assert!(state.requests.is_empty());
+}
+
+#[test]
 fn confirmed_unregister_completes_transfer_and_unclean_unregister_blocks() {
     let mut state = state();
     state.command("master", Command::Reclaim).unwrap();

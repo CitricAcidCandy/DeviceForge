@@ -6,6 +6,8 @@ import type { MirroringOwnership } from '../types/index.ts';
 import { decodeWebRtcOwnership, decodeWebRtcOwnershipResult } from './webrtc-ownership.ts';
 import type { WebRtcOwnershipResult } from './webrtc-ownership.ts';
 
+export const WEBRTC_RECONNECT_MS = 30_000;
+
 export interface WebRtcControlPort {
   readonly label: string;
   readonly ordered: boolean;
@@ -268,20 +270,18 @@ export function createWebRtcPeer(options: WebRtcPeerOptions) {
   }
   function connectionState() {
     channelChanged();
-    if (disconnectTimer && connection.connectionState !== 'disconnected') {
+    if (disconnectTimer !== null && connection.connectionState === 'connected') {
       clearTimeout(disconnectTimer);
       disconnectTimer = null;
     }
     if (!active()) return;
-    if (connection.connectionState === 'disconnected' && !disconnectTimer)
+    if (['disconnected', 'failed', 'closed'].includes(connection.connectionState) && disconnectTimer === null)
       disconnectTimer = setTimeout(() => {
         disconnectTimer = null;
-        if (active() && connection.connectionState === 'disconnected')
+        if (active() && connection.connectionState !== 'connected')
           options.onFailure(new ApiError('network', 'mirroring_webrtc_disconnected',
-            'WebRTC 媒体连接已断开'));
-      }, 5000);
-    if (connection.connectionState === 'failed' || connection.connectionState === 'closed')
-      options.onFailure(new ApiError('network', 'mirroring_webrtc_connection_failed', 'WebRTC 媒体连接失败'));
+            '投屏断线 30 秒未重连，正在释放会话'));
+      }, WEBRTC_RECONNECT_MS);
   }
   const unsubscribeTrack = connection.onTrack(track);
   const unsubscribeDataChannel = connection.onDataChannel(dataChannel);
@@ -366,7 +366,7 @@ export function createWebRtcPeer(options: WebRtcPeerOptions) {
       closed = true;
       clipboardParts = null;
       ownership = null;
-      if (disconnectTimer) clearTimeout(disconnectTimer);
+      if (disconnectTimer !== null) clearTimeout(disconnectTimer);
       disconnectTimer = null;
       for (const waiter of [...waiters]) waiter();
       waiters.clear();

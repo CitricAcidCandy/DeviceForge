@@ -11,7 +11,7 @@ use serde_json::json;
 use std::{sync::atomic::Ordering, time::Duration};
 
 #[tokio::test(flavor = "current_thread")]
-async fn four_active_and_eight_retained_records_only_reclaim_after_terminal_remove() {
+async fn only_active_sessions_consume_capacity_and_history_rolls_over() {
     let (harness, _) = Harness::loaded(Provider::standard()).await;
     let first = (0..4)
         .map(|ordinal| harness.open(&format!("首批{ordinal}")))
@@ -38,20 +38,12 @@ async fn four_active_and_eight_retained_records_only_reclaim_after_terminal_remo
         harness.provider.control(ordinal + 4).finish(completed(1));
         finished(&harness.app, &info.id).await;
     }
-    assert!(matches!(
-        harness
-            .app
-            .open_session(OPERATION, json!({"label":"第九记录"})),
-        Err(Error::Conflict(_))
-    ));
     assert_eq!(harness.provider.opens.load(Ordering::SeqCst), 8);
     assert_eq!(harness.app.session_records().len(), 8);
     for info in first.iter().chain(second.iter()) {
         assert!(harness.app.session(&info.id).unwrap().completion.is_some());
     }
-    harness.app.session_remove(&first[0].id).unwrap();
-    assert_eq!(harness.app.session_records().len(), 7);
-    let reclaimed = harness.open("显式删除后");
+    let reclaimed = harness.open("第九记录无需手动删除");
     assert_eq!(harness.provider.opens.load(Ordering::SeqCst), 9);
     assert_eq!(harness.app.session_records().len(), 8);
     assert!(matches!(

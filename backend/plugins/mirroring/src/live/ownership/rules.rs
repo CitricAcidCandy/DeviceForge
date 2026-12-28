@@ -123,8 +123,13 @@ impl State {
                 self.owner_id = if self.transitioning {
                     self.target_id.take().filter(|target| target != client_id)
                 } else {
-                    None
+                    // 刷新页面可能先创建新会话。确认旧主控清理后，只交给可控的本机主控。
+                    self.participants
+                        .iter()
+                        .find(|entry| entry.client_id != client_id && entry.master && entry.allowed)
+                        .map(|entry| entry.client_id.clone())
                 };
+                self.requests.retain(|id| Some(id) != self.owner_id.as_ref());
                 self.transitioning = false;
                 self.blocked = false;
                 self.recovery_id = None;

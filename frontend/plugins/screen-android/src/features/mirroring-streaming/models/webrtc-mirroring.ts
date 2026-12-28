@@ -7,7 +7,7 @@ import {
   createWebRtcSignalDecoder, decodeWebRtcPage, decodeWebRtcSession, encodeWebRtcAnswer,
   encodeWebRtcControl, WEBRTC_OPEN,
 } from '../services/webrtc-signaling.ts';
-import { createWebRtcPeer } from '../services/webrtc.ts';
+import { createWebRtcPeer, WEBRTC_RECONNECT_MS } from '../services/webrtc.ts';
 import type { WebRtcConnectionPort } from '../services/webrtc.ts';
 import { createWebRtcOwnershipRequestId, encodeWebRtcOwnershipCommand } from '../services/webrtc-ownership.ts';
 import type { WebRtcOwnershipCommand } from '../services/webrtc-ownership.ts';
@@ -186,20 +186,30 @@ export function createWebRtcMirroring(gateway: SessionGateway, options: WebRtcMi
     ready: { resolve: () => void; reject: (error: unknown) => void }) {
     const decoder = createWebRtcSignalDecoder();
     let cursor = 0;
-    let pollFailures = 0;
+    let retryDeadline: number | null = null;
+    let retryDelay = 500;
     try {
       while (!signal.aborted && admitted === generation) {
         // 协商后媒体独立传输。只重试只读状态请求，不重放 answer 或设备输入。
         let result;
         try {
-          result = await abortable(gateway.output(identity.id, { after: cursor, limit: 100 }, signal), signal);
-          pollFailures = 0;
+          const pollSignal = retryDeadline === null ? signal : AbortSignal.any([
+            signal, AbortSignal.timeout(Math.max(0, retryDeadline - Date.now())),
+          ]);
+          result = await abortable(gateway.output(identity.id, { after: cursor, limit: 100 }, pollSignal), pollSignal);
+          retryDeadline = null;
+          retryDelay = 500;
         } catch (error) {
           if (signal.aborted || admitted !== generation) return;
           const transient = error instanceof ApiError && (error.kind === 'network' ||
             (error.kind === 'http' && [502, 503, 504].includes(error.status ?? 0)));
-          if (!negotiated || !transient || ++pollFailures > 2) throw error;
-          await pause(signal, 500 * pollFailures);
+          if (!negotiated || !transient) throw error;
+          retryDeadline ??= Date.now() + WEBRTC_RECONNECT_MS;
+          const remaining = retryDeadline - Date.now();
+          if (remaining <= 0) throw error;
+          await pause(signal, Math.min(remaining, retryDelay));
+          if (Date.now() >= retryDeadline) throw error;
+          retryDelay = Math.min(2000, retryDelay * 2);
           continue;
         }
         if (admitted !== generation) break;

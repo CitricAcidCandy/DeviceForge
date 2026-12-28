@@ -204,7 +204,7 @@ export function DeviceScreen({
   const quickControlsRef = useRef<HTMLDivElement | null>(null);
   const shareStarted = useRef(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
-  const [shareControl, setShareControl] = useState(false);
+  const [shareControl, setShareControl] = useState(true);
   const [shareUrl, setShareUrl] = useState('');
   const [shareMessage, setShareMessage] = useState('');
   const [addresses, setAddresses] = useState<string[]>([]);
@@ -453,7 +453,7 @@ export function DeviceScreen({
   function openShareDialog(): void {
     setShareOrigin('');
     setAddresses([]);
-    setShareControl(shareInfo?.control ?? false);
+    setShareControl(shareInfo?.control ?? true);
     setShareUrl('');
     setShareMessage('');
     setShareDialogOpen(true);
@@ -869,8 +869,11 @@ export function DeviceScreen({
       document.removeEventListener('pointerdown', onPointerDown);
     };
   }, [paramsOpen, quickControlsOpen, quickOverlay]);
+  const controlBlocked = ownership?.canControl && ownership.blocked;
+  const controlStatus = controlReady ? '可操作' : controlBlocked ? '控制待恢复' : '仅观看';
   const ownershipLabel = !ownership ? '控制权限'
     : !ownership.canControl ? '仅观看'
+    : ownership.blocked ? controlStatus
     : ownership.hasControl ? '释放控制权'
     : ownership.requests.some((request) => request.clientId === ownership.clientId) ? '等待接管批准'
     : '申请接管';
@@ -881,7 +884,7 @@ export function DeviceScreen({
         <section className={cn('col-span-full grid min-w-0 grid-cols-1 gap-[9px] py-3.5', compact ? 'py-1' : '@min-[641px]/device-screen:@max-[1024px]/device-screen:grid-cols-2 @min-[641px]/device-screen:@max-[1024px]/device-screen:gap-6 @min-[641px]/device-screen:@max-[1024px]/device-screen:py-2')}>
           {studio ? <div className={cn('space-y-2 rounded-xl px-4 py-3 text-sm', pluginBlocked ? 'bg-studio-action-soft text-warning' : 'bg-studio-black text-white')}>
             <div className="flex items-center justify-between gap-2"><strong>{pluginBlocked ? blocked : activeSession ? '投屏中' : '尚未投屏'}</strong>
-              {pluginBlocked ? <button type="button" disabled={action.pending} className="shrink-0 underline underline-offset-4" onClick={checkLive}>{action.pending ? '检查中' : '重新检查'}</button> : <span>{controlReady ? '可操作' : '仅观看'}</span>}</div>
+              {pluginBlocked ? <button type="button" disabled={action.pending} className="shrink-0 underline underline-offset-4" onClick={checkLive}>{action.pending ? '检查中' : '重新检查'}</button> : <span>{controlStatus}</span>}</div>
             {dependencyId && dependencyHint.length > 0
               ? <div className="text-xs leading-5">当前版本 → 版本要求{dependencyHint.map(line => <p key={line} className="wrap-anywhere whitespace-pre-wrap font-mono">{line}</p>)}</div>
               : <p className="font-mono text-xs leading-5">{transportLabel} · {videoSize ? `${videoSize.width} × ${videoSize.height}` : '尺寸待返回'} · {fps} fps</p>}
@@ -903,7 +906,7 @@ export function DeviceScreen({
             <div>
               <dt>控制</dt>
               <dd data-tone={controlReady ? 'on' : control ? 'wait' : undefined}>
-                {controlReady ? '可操作' : control ? '等待就绪' : '只读'}
+                {controlBlocked ? controlStatus : controlReady ? '可操作' : control ? '等待就绪' : '只读'}
               </dd>
             </div>
           </dl>}
@@ -1332,7 +1335,7 @@ export function DeviceScreen({
                     ) : (
                       <span className="inline-flex h-8 w-full items-center gap-2 rounded-xl px-2.5 text-studio-muted">
                         <ShieldCheck aria-hidden="true" className="size-3.5 shrink-0" />
-                        <span>{controlReady ? '可操作' : '仅观看'}</span>
+                        <span>{controlStatus}</span>
                       </span>
                     )}
                     <button
@@ -1565,7 +1568,7 @@ export function DeviceScreen({
               ? '画面已聚焦，可用键盘操作'
               : controlReady
                 ? '点击画面后使用键盘'
-                : '控制就绪后可点击画面使用键盘'}
+                : controlBlocked ? '旧会话未释放，请结束投屏后恢复控制' : '控制就绪后可点击画面使用键盘'}
           </p>
         )}
         {studio ? <>

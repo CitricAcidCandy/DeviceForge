@@ -21,6 +21,7 @@ const globals: Readonly<Record<string, unknown>> = {
   RTCPeerConnection: class {},
   window: browser.window, document: browser.window.document, navigator: browser.window.navigator,
   Element: browser.window.Element, HTMLElement: browser.window.HTMLElement, Node: browser.window.Node,
+  NodeFilter: browser.window.NodeFilter,
   DocumentFragment: browser.window.DocumentFragment, MutationObserver: browser.window.MutationObserver,
   HTMLInputElement: browser.window.HTMLInputElement, HTMLTextAreaElement: browser.window.HTMLTextAreaElement,
   HTMLSelectElement: browser.window.HTMLSelectElement, HTMLButtonElement: browser.window.HTMLButtonElement,
@@ -299,6 +300,7 @@ test('舞台投屏参数支持浮层动态热重载与即时静音，快捷栏�
     assert.equal(calls[1]?.kind, 'release');
     assert.equal(calls[2]?.kind, 'open');
     assert.equal(calls[2]?.input?.max_size, 1080);
+    assert.equal(calls[2]?.input?.control, true);
 
     // 点击同步剪贴板弹出快捷卡片并互斥切换控制权限卡片（重连后重新展开）
     const reopenedStatus = [...container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('投屏中'));
@@ -317,6 +319,16 @@ test('舞台投屏参数支持浮层动态热重载与即时静音，快捷栏�
     assert.ok(container.querySelector('[role="dialog"][aria-label="控制权限面板"]'));
     await act(async () => { reopenedStatus.click(); });
     assert.equal(container.querySelector('[aria-label="投屏快捷控制"]'), null);
+    await act(async () => { reopenedStatus.click(); });
+    const shareBar = container.querySelector('[aria-label="投屏快捷控制"]');
+    assert.ok(shareBar);
+    const share = [...shareBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('分享直播'));
+    assert.ok(share);
+    await act(async () => { share.click(); });
+    const checkbox = browser.window.document.querySelector<HTMLInputElement>('.share-control-choice input');
+    assert.ok(checkbox?.checked, '新分享默认允许申请接管');
+    await act(async () => { checkbox.click(); });
+    assert.equal(checkbox.checked, false);
   } finally {
     await cleanup();
   }

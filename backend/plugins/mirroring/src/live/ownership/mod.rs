@@ -151,6 +151,13 @@ impl Guard {
         self.state.is_owner(&self.client_id)
     }
 
+    pub fn invalidate_inputs(&mut self) -> Result<(), String> {
+        if self.is_owner() {
+            self.mutate(State::invalidate_inputs)?;
+        }
+        Ok(())
+    }
+
     pub fn needs_recovery(&self) -> bool {
         self.state.blocked
             && !self.owner_alive

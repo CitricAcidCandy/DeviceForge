@@ -26,6 +26,29 @@ use webrtc::data_channel::{RTCDataChannel, data_channel_state::RTCDataChannelSta
 use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
 use webrtc::track::track_local::TrackLocalWriter;
 
+const RECONNECT_GRACE: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+struct ReconnectWindow(Option<tokio::time::Instant>);
+
+impl ReconnectWindow {
+    fn begin(&mut self, now: tokio::time::Instant) -> bool {
+        if self.0.is_some() {
+            return false;
+        }
+        self.0 = Some(now + RECONNECT_GRACE);
+        true
+    }
+
+    fn connected(&mut self, now: tokio::time::Instant) -> Result<(), String> {
+        if self.0.is_some_and(|deadline| now >= deadline) {
+            return Err("WebRTC 断线 30 秒未重连".into());
+        }
+        self.0 = None;
+        Ok(())
+    }
+}
+
 pub(super) async fn run(
     mut open: Open,
     config: Config,
@@ -263,6 +286,8 @@ async fn pump(
     let mut last_reset = tokio::time::Instant::now() - Duration::from_secs(1);
     let cancel = context.cancellation();
     let mut connected = false;
+    let mut reconnect = ReconnectWindow::default();
+    let mut transport_lost = false;
     let connect_deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     let video_sender = peer.video_sender.clone();
     let audio_sender = peer.audio_sender.clone();
@@ -270,11 +295,17 @@ async fn pump(
         tokio::select! {
             _ = tokio::time::sleep_until(context.deadline().into()), if !context.open_ended() => return Err("直播业务期限已到期".into()),
             _ = cancel.cancelled() => return Err("直播已取消".into()),
-            _ = tokio::time::sleep_until(connect_deadline), if !connected => return Err("WebRTC 建连超时".into()),
+            _ = tokio::time::sleep_until(reconnect.0.unwrap_or(connect_deadline)), if !connected => {
+                return Err(if reconnect.0.is_some() { "WebRTC 断线 30 秒未重连" } else { "WebRTC 建连超时" }.into());
+            },
             _ = peer.control_failed.cancelled() => return Err("WebRTC 控制无效或队列已满".into()),
-            state = peer.states.recv() => {
+            state = async {
+                if transport_lost { Some(RTCPeerConnectionState::Closed) } else { peer.states.recv().await }
+            } => {
+                transport_lost = false;
                 match state {
                     Some(RTCPeerConnectionState::Connected) if !connected => {
+                        reconnect.connected(tokio::time::Instant::now())?;
                         connected = true;
                         controller.reset_video(context).await?;
                         last_reset = tokio::time::Instant::now();
@@ -282,7 +313,17 @@ async fn pump(
                         awaiting_key = true;
                         signaling::status(output, "streaming").await?;
                     },
-                    Some(RTCPeerConnectionState::Failed | RTCPeerConnectionState::Disconnected | RTCPeerConnectionState::Closed) => return Err("WebRTC 连接已断开".into()),
+                    Some(RTCPeerConnectionState::Failed | RTCPeerConnectionState::Disconnected | RTCPeerConnectionState::Closed) => {
+                        if !connected && reconnect.0.is_none() {
+                            return Err("WebRTC 首次连接失败".into());
+                        }
+                        if reconnect.begin(tokio::time::Instant::now()) {
+                            connected = false;
+                            ownership_revision = 0;
+                            controller.suspend_inputs().await?;
+                            signaling::status(output, "connecting").await?;
+                        }
+                    },
                     None => return Err("WebRTC 状态通道已关闭".into()),
                     _ => {},
                 }
@@ -305,11 +346,13 @@ async fn pump(
                         packet.data = complete;
                     }
                     let packets = video_packetizer.packetize(packet)?;
-                    checked(context, async {
+                    transport_lost |= checked(context, async {
                         for packet in packets {
-                            peer.video.write_rtp(&packet).await.map_err(|_| "WebRTC 视频发送失败".to_owned())?;
+                            if peer.video.write_rtp(&packet).await.is_err() {
+                                return Ok(true);
+                            }
                         }
-                        Ok(())
+                        Ok(false)
                     }).await?;
                 }
             },
@@ -346,7 +389,7 @@ async fn pump(
             },
             _ = ownership_tick.tick() => {
                 let view = controller.refresh(context).await?;
-                if peer.channel.ready_state() == RTCDataChannelState::Open && view.revision != ownership_revision {
+                if connected && peer.channel.ready_state() == RTCDataChannelState::Open && view.revision != ownership_revision {
                     send_ownership(&peer.channel, &view, context).await?;
                     ownership_revision = view.revision;
                 }
@@ -371,6 +414,7 @@ async fn pump(
             },
             control_message = peer.controls.recv() => {
                 let Some(message) = control_message else { return Err("WebRTC 控制通道已关闭".into()); };
+                if !connected { continue; }
                 match message? {
                     signaling::EncodedControl::Input { bytes, .. } if bytes == [17] => {
                         controller.reset_video(context).await?;
@@ -384,7 +428,10 @@ async fn pump(
                 }
             },
             feedback = video_sender.read_rtcp(), if connected => {
-                let (packets, _) = feedback.map_err(|_| "WebRTC RTCP 接收失败")?;
+                let Ok((packets, _)) = feedback else {
+                    transport_lost = true;
+                    continue;
+                };
                 if packets.iter().any(|packet| {
                     packet.as_any().is::<webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication>()
                         || packet.as_any().is::<webrtc::rtcp::payload_feedbacks::full_intra_request::FullIntraRequest>()
@@ -399,10 +446,12 @@ async fn pump(
                 if let Some(sender) = &audio_sender { sender.read_rtcp().await.map(|_| ()) }
                 else { std::future::pending().await }
             }, if connected && audio_sender.is_some() => {
-                feedback.map_err(|_| "WebRTC 音频 RTCP 接收失败")?;
+                transport_lost |= feedback.is_err();
             },
             message = reader.next(input), if !eof => {
-                match message? {
+                let message = message?;
+                if reconnect.0.is_some() && message.is_some() { continue; }
+                match message {
                     Some(signaling::Message::Control { command, control_revision, .. }) => {
                         let command: Control = serde_json::from_value(command).map_err(|_| "WebRTC 控制命令无效")?;
                         let encoded = command.encode()?;
@@ -554,6 +603,23 @@ async fn send_clipboard(
 mod tests {
     use super::{cleanup_unconfirmed, clipboard_parts};
     use crate::live::device_messages::CLIPBOARD_TEXT_LIMIT;
+
+    #[test]
+    fn disconnect_has_one_fixed_window_and_success_rearms_it() {
+        use std::time::Duration;
+        let start = tokio::time::Instant::now();
+        let mut window = super::ReconnectWindow::default();
+        assert!(window.begin(start));
+        assert!(!window.begin(start + Duration::from_secs(29)));
+        assert_eq!(window.0, Some(start + Duration::from_secs(30)));
+        window
+            .connected(start + Duration::from_millis(29999))
+            .unwrap();
+        assert!(window.0.is_none());
+        let next = start + Duration::from_secs(40);
+        assert!(window.begin(next));
+        assert!(window.connected(next + Duration::from_secs(30)).is_err());
+    }
 
     #[test]
     fn failed_peer_cleanup_stays_sticky() {

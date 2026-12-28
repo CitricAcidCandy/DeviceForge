@@ -127,8 +127,9 @@ for (const status of ['stopping', 'finished'] as const) {
   });
 }
 
-for (const failures of [1, 3]) {
-  test(`WebRTC 协商后状态查询连续失败 ${failures} 次：原游标重试，持续失败才释放`, { timeout: 4000 }, async t => {
+for (const failures of [1, 3, Infinity]) {
+  test(`WebRTC 协商后状态查询连续失败 ${failures} 次：原游标重试，持续 30 秒失败才释放`, { timeout: 4000 }, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
     const offer = [...encoder.encode('{"version":1,"epoch":1,"type":"offer","sdp":"offer"}\n')];
     const cursors: number[] = [];
     let releases = 0;
@@ -148,11 +149,17 @@ for (const failures of [1, 3]) {
       },
     });
     t.after(() => mirror.dispose());
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (let elapsed = 0; elapsed < 30_000 && cursors.length <= failures; elapsed += 500) {
+      assert.equal(releases, 0);
+      t.mock.timers.tick(500);
+      await new Promise<void>(resolve => setImmediate(resolve));
+    }
     await done.promise;
-    assert.deepEqual(cursors, failures === 1 ? [1, 1] : [1, 1, 1]);
-    assert.equal(releases, failures === 1 ? 0 : 1);
-    assert.equal(mirror.snapshot().errors.output?.code, failures === 1 ? undefined : 'offline');
-    if (failures === 1) assert.equal(mirror.snapshot().session?.id, sessionId);
+    assert.ok(cursors.length > 1 && cursors.every(cursor => cursor === 1));
+    assert.equal(releases, failures === Infinity ? 1 : 0);
+    assert.equal(mirror.snapshot().errors.output?.code, failures === Infinity ? 'offline' : undefined);
+    if (failures !== Infinity) assert.equal(mirror.snapshot().session?.id, sessionId);
   });
 }
 

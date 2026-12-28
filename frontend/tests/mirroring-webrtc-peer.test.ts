@@ -51,6 +51,34 @@ function fixture(clipboard = false, ownership = false) {
     deactivate: () => { active = false; } };
 }
 
+test('投屏掉线立即禁输入，30 秒内恢复不重放，重复断开不续期，主动关闭撤销等待', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { connection, channel, errors, peer } = fixture();
+  connection.emitChannel(channel);
+  channel.readyState = 'open';
+  channel.changed();
+  connection.setState('connected');
+  connection.setState('disconnected');
+  assert.throws(() => peer.sendControl([1]));
+  t.mock.timers.tick(29_999);
+  assert.deepEqual(errors, []);
+  connection.setState('connected');
+  t.mock.timers.tick(1);
+  assert.equal(peer.controlReady(), true);
+  assert.equal(channel.sent.length, 0);
+  connection.setState('disconnected');
+  t.mock.timers.tick(20_000);
+  connection.setState('failed');
+  t.mock.timers.tick(9_999);
+  assert.deepEqual(errors, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(errors, ['mirroring_webrtc_disconnected']);
+  connection.setState('closed');
+  peer.close();
+  t.mock.timers.tick(30_000);
+  assert.equal(errors.length, 1);
+});
+
 test('WebRTC 控制仅在可靠有序通道与媒体连接均就绪后发送，背压明确拒绝', async () => {
   const setup = fixture();
   const waiting = setup.peer.waitForReady(new AbortController().signal, true);

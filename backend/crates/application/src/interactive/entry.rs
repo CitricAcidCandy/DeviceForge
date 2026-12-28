@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 pub(super) struct Record {
     pub info: SessionInfo,
+    finished_at: Option<std::time::Instant>,
     pub output: OutputCache,
     pub failure: Option<SessionFailure>,
 }
@@ -46,6 +47,7 @@ impl Entry {
             open_ended: is_mirror_session(&info.operation),
             record: Mutex::new(Record {
                 info,
+                finished_at: None,
                 output: OutputCache::new(retention),
                 failure: None,
             }),
@@ -73,13 +75,15 @@ impl Entry {
         info
     }
 
-    pub fn finished(&self) -> bool {
+    pub fn finished_at(&self) -> Option<std::time::Instant> {
         self.record
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .info
-            .status
-            == SessionStatus::Finished
+            .finished_at
+    }
+
+    pub fn finished(&self) -> bool {
+        self.finished_at().is_some()
     }
 
     pub fn cancel(&self) {
@@ -187,6 +191,7 @@ impl Entry {
             failure,
         });
         record.info.status = SessionStatus::Finished;
+        record.finished_at = Some(std::time::Instant::now());
         if self.ready.borrow().is_none() {
             self.ready.send_replace(Some(Err(exit
                 .failure

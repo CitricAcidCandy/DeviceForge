@@ -155,4 +155,32 @@ pub(super) fn forward(output: &[u8], record: &Record) -> Result<Option<u16>, Str
     Ok(found)
 }
 
-pub(super) const LEGACY_AUDIT: &str = "[ -d /data/local/tmp ] && [ -r /data/local/tmp ] && [ -x /data/local/tmp ] || exit 82; for d in /data/local/tmp/deviceforge_*; do [ ! -e \"$d\" ] && [ ! -L \"$d\" ] || exit 86; done; u=$(cat /proc/net/unix) || exit 82; printf '%s\\n' \"$u\" | grep -q ' @scrcpy_' && exit 86; a=$(ps -A -o PID,ARGS) || exit 82; printf '%s\\n' \"$a\" | awk -v self=$$ '$1 != self {print}' | grep -Fq com.genymobile.scrcpy.Server && exit 86; echo DFML_AUDITED";
+// 旧启动周期的已失效目录不是控制进程。只读核验，保留文件；不认识的目录仍阻断。
+pub(super) const LEGACY_AUDIT: &str = r#"
+[ -d /data/local/tmp ] && [ -r /data/local/tmp ] && [ -x /data/local/tmp ] || exit 82
+uuid='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+for d in /data/local/tmp/deviceforge_*; do
+    [ -e "$d" ] || [ -L "$d" ] || continue
+    [ -d "$d" ] && [ ! -L "$d" ] || exit 86
+    tag=${d##*/deviceforge_}
+    [ "${#tag}" = 32 ] && printf '%s\n' "$tag" | grep -Eq '^[0-9a-f]{32}$' || exit 86
+    for f in owner boot pid start; do
+        [ -f "$d/$f" ] && [ ! -L "$d/$f" ] && [ "$(wc -c < "$d/$f")" -le 37 ] || exit 86
+    done
+    [ "$(cat "$d/owner")" = "$tag" ] || exit 86
+    boot=$(cat /proc/sys/kernel/random/boot_id) && old=$(cat "$d/boot") || exit 82
+    for id in "$boot" "$old"; do
+        [ "${#id}" = 36 ] && printf '%s\n' "$id" | grep -Eq "$uuid" || exit 86
+    done
+    [ "$old" != "$boot" ] || exit 86
+    p=$(cat "$d/pid") && start=$(cat "$d/start") || exit 82
+    case "$p" in ''|0*|*[!0-9]*) exit 86;; esac
+    case "$start" in ''|*[!0-9]*) exit 86;; esac
+    [ ! -e "/proc/$p" ] || exit 86
+done
+u=$(cat /proc/net/unix) || exit 82
+printf '%s\n' "$u" | grep -q ' @scrcpy_' && exit 86
+a=$(ps -A -o PID,ARGS) || exit 82
+printf '%s\n' "$a" | awk -v self=$$ '$1 != self {print}' | grep -Fq com.genymobile.scrcpy.Server && exit 86
+echo DFML_AUDITED
+"#;

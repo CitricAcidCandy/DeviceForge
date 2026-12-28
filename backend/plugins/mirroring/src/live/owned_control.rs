@@ -167,6 +167,19 @@ impl<'a> OwnedControl<'a> {
         self.parameters.clipboard_autosync
     }
 
+    pub(super) async fn suspend_inputs(&mut self) -> Result<(), String> {
+        // 先让断线前在途的输入失效，再在锁外抬起按键和触点。保留控制归属供原连接恢复。
+        {
+            let mut guard = self.ownership.lock().await?;
+            guard.invalidate_inputs()?;
+            guard.save().await?;
+        }
+        if !self.release_inputs().await {
+            return Err("断线后设备输入资源清理未确认".into());
+        }
+        Ok(())
+    }
+
     async fn release_inputs(&mut self) -> bool {
         if self.pressed.is_empty() {
             return true;

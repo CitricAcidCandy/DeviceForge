@@ -135,11 +135,9 @@ impl Application {
             .entries
             .lock()
             .map_err(|_| Error::Storage("会话容量状态异常".into()))?;
-        if entries.len() >= RECORD_LIMIT
-            || entries.values().filter(|entry| !entry.finished()).count() >= ACTIVE_LIMIT
-        {
+        if entries.values().filter(|entry| !entry.finished()).count() >= ACTIVE_LIMIT {
             return Err(Error::Conflict(
-                "会话容量已满，请停止或删除已结束会话".into(),
+                "活动会话已达上限，请先结束不再使用的会话".into(),
             ));
         }
         let owner_info = registered.owner.info();
@@ -187,6 +185,15 @@ impl Application {
         let start = tokio_util::sync::CancellationToken::new();
         let supervisor_start = start.clone();
         let consumer_start = start.clone();
+        // 历史只作有界回读缓存。新会话准入成功后才淘汰，不触碰活动或清理中的会话。
+        if entries.len() >= RECORD_LIMIT
+            && let Some((_, oldest)) = entries
+                .iter()
+                .filter_map(|(id, item)| item.finished_at().map(|at| (at, id.clone())))
+                .min()
+        {
+            entries.remove(&oldest);
+        }
         entries.insert(info.id.clone(), entry);
         self.tracker.spawn(LogContext::propagate(async move {
             let _owner = supervisor_token;

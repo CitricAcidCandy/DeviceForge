@@ -152,16 +152,21 @@ impl State {
         Ok(())
     }
 
+    pub fn invalidate_inputs(&mut self) -> Result<(), String> {
+        self.control_revision = self
+            .control_revision
+            .checked_add(1)
+            .filter(|value| *value <= SAFE_INTEGER)
+            .ok_or("设备控制输入代次已耗尽")?;
+        self.changed()
+    }
+
     pub fn changed_from(&mut self, previous: &Self) -> Result<(), String> {
         if self.owner_id != previous.owner_id
             || self.transitioning != previous.transitioning
             || self.blocked != previous.blocked
         {
-            self.control_revision = self
-                .control_revision
-                .checked_add(1)
-                .filter(|value| *value <= SAFE_INTEGER)
-                .ok_or("设备控制输入代次已耗尽")?;
+            return self.invalidate_inputs();
         }
         self.changed()
     }

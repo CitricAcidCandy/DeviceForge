@@ -6,6 +6,7 @@ use webrtc::{
         APIBuilder,
         interceptor_registry::register_default_interceptors,
         media_engine::{MIME_TYPE_H264, MIME_TYPE_OPUS, MediaEngine},
+        setting_engine::SettingEngine,
     },
     data_channel::RTCDataChannel,
     data_channel::data_channel_init::RTCDataChannelInit,
@@ -79,7 +80,15 @@ impl Peer {
         }
         let registry = register_default_interceptors(Default::default(), &mut engine)
             .map_err(|_| "WebRTC RTCP 注册失败")?;
+        // ICE 默认断开 25 秒即失败，不能早于应用的重连窗口销毁传输。
+        let mut settings = SettingEngine::default();
+        settings.set_ice_timeouts(
+            None,
+            Some(super::RECONNECT_GRACE + Duration::from_secs(5)),
+            None,
+        );
         let api = APIBuilder::new()
+            .with_setting_engine(settings)
             .with_media_engine(engine)
             .with_interceptor_registry(registry)
             .build();
@@ -89,6 +98,7 @@ impl Peer {
                 .map_err(|_| "WebRTC 连接创建失败")?,
         );
         let (sender, states) = mpsc::channel(8);
+        let closed = sender.clone();
         let control_failed = CancellationToken::new();
         let state_failed = control_failed.clone();
         connection.on_peer_connection_state_change(Box::new(move |state| {
@@ -119,6 +129,12 @@ impl Peer {
                 return Err("WebRTC 控制通道创建失败".into());
             }
         };
+        channel.on_close(Box::new(move || {
+            let closed = closed.clone();
+            Box::pin(async move {
+                let _ = closed.try_send(RTCPeerConnectionState::Closed);
+            })
+        }));
         let failed = control_failed.clone();
         channel.on_message(Box::new(move |message| {
             let control_tx = control_tx.clone();
