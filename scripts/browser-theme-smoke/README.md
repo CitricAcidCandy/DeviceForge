@@ -17,8 +17,8 @@
 默认入口使用当前 debug 宿主和 `frontend/dist/assets`，`--release` 选择 release 宿主。显式冻结输入从指定目录的 `identity.json` 读取受检宿主及 ES 模块；清单模式须与命令模式一致，全部受检文件前后须保持原字节。
 
 ```powershell
-Set-Location -LiteralPath 'G:\Rust\DeviceForge'
-node scripts/browser-theme-smoke.mjs '--frozen-input=G:\Rust\DeviceForge\artifacts\theme-current-inputs-ff2dad2d-fa3c-43a2-a2c9-95435e657d53' --in-process-gpu
+Set-Location -LiteralPath 'D:\Projects\DeviceForge'
+node scripts/browser-theme-smoke.mjs '--frozen-input=D:\Projects\DeviceForge\artifacts\theme-current-inputs-ff2dad2d-fa3c-43a2-a2c9-95435e657d53' --in-process-gpu
 ```
 
 `--in-process-gpu` 只改变本次 headless 测试浏览器的 GPU 运行方式，不修改 Codex 或 Windows 权限。它针对已记录的 GPU 辅助子进程权限拒绝；不代表默认 GPU 路径、产品视觉或性能已通过。未提供该参数时保持原 headless 启动参数。

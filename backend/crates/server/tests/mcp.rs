@@ -157,7 +157,7 @@ async fn browser_mcp_allows_preflight_and_catalog_from_loopback_and_lan() {
     let router = apk_server::router(app.clone(), String::new(), 100).unwrap();
     for (host, origin) in [
         ("127.0.0.1:7031", "http://127.0.0.1:5173"),
-        ("192.168.50.41:7031", "http://192.168.50.5:5173"),
+        ("192.168.123.41:7031", "http://192.168.123.5:5173"),
     ] {
         let headers = "authorization,content-type,mcp-protocol-version,mcp-method,mcp-name,mcp-session-id,last-event-id";
         let preflight = Request::builder()
@@ -227,7 +227,7 @@ async fn explicit_mcp_hosts_and_origins_still_limit_requests() {
             StatusCode::FORBIDDEN,
         ),
         (
-            "192.168.50.41:7031",
+            "192.168.123.41:7031",
             "http://127.0.0.1:5173",
             StatusCode::FORBIDDEN,
         ),

@@ -61,6 +61,7 @@ def prepare(root, packages):
     (root / "download-report.json").write_bytes(json.dumps(packages).encode())
     subprocess.run(["rustc", "--edition", "2024", "--crate-name", "deviceforge_frida_launcher",
                     "-C", "opt-level=2", "-C", "debuginfo=0", "-C", "link-arg=/Brepro",
+                    f"--remap-path-prefix={Path.home()}=/user", f"--remap-path-prefix={HERE.parents[1]}=/src",
                     "frida-launcher.rs", "-o", runtime / "frida.exe"], cwd=HERE, check=True)
     shutil.copyfile(runtime / "frida.exe", runtime / "frida-ps.exe")
 

@@ -98,7 +98,7 @@ fn sources_or_default(raw: Option<std::ffi::OsString>) -> Result<Vec<String>> {
             .map_err(|_| Error::Invalid("市场来源环境配置格式无效".into()))?;
         return sources(entries);
     }
-    Ok(vec!["http://192.168.50.41:7040".into()])
+    Ok(vec!["http://127.0.0.1:7040".into()])
 }
 
 #[cfg(test)]
@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn market_default_respects_explicit_sources() {
-        assert_eq!(sources_or_default(None).unwrap(), ["http://192.168.50.41:7040"]);
+        assert_eq!(sources_or_default(None).unwrap(), ["http://127.0.0.1:7040"]);
         let local = r#"[{"name":"local","url":"http://127.0.0.1:7040/"}]"#;
         assert_eq!(
             sources_or_default(Some(local.into())).unwrap(),

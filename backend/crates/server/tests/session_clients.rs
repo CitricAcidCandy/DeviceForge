@@ -91,12 +91,12 @@ async fn http_client_uses_socket_metadata_and_ignores_forwarded_and_business_cla
     let (app, router, capture) = setup("").await;
     for (peer, expected) in [
         ("127.0.0.1:17000", true),
-        ("192.168.50.5:17000", true),
-        ("192.168.50.6:17000", false),
+        ("192.168.123.5:17000", true),
+        ("192.168.123.6:17000", false),
     ] {
         let connection = ClientConnection::from_addresses(
             peer.parse().unwrap(),
-            Some("192.168.50.5:7031".parse().unwrap()),
+            Some("192.168.123.5:7031".parse().unwrap()),
         );
         let request = Request::builder()
             .method("POST")
@@ -224,7 +224,7 @@ async fn cors_preflight_allows_lan_bearer_requests_without_cookie_credentials() 
         let preflight = Request::builder()
             .method("OPTIONS")
             .uri(path)
-            .header("origin", "http://192.168.50.5:5173")
+            .header("origin", "http://192.168.123.5:5173")
             .header("access-control-request-method", method)
             .header(
                 "access-control-request-headers",
@@ -257,7 +257,7 @@ async fn cors_preflight_allows_lan_bearer_requests_without_cookie_credentials() 
     }
     let request = Request::builder()
         .uri("/api/v2/session-definitions")
-        .header("origin", "http://192.168.50.5:5173")
+        .header("origin", "http://192.168.123.5:5173")
         .body(Body::empty())
         .unwrap();
     let response = router.oneshot(request).await.unwrap();

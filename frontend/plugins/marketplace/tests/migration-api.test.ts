@@ -14,7 +14,7 @@ const { createMarketplace } = await import('../src/model/index.ts');
 
 const digest = 'b'.repeat(64);
 const source: MigrationSource = { kind: 'market', release_id: '组合发布', version: '0.1.1',
-  source_url: 'http://192.168.50.41:7040/api/v1/resources/来源', manifest_sha256: digest };
+  source_url: 'http://127.0.0.1:7040/api/v1/resources/来源', manifest_sha256: digest };
 const plan = (): MigrationPlan => ({ id: '组合发布', version: '0.1.1', source, revision: digest,
   plan_digest: digest, enabled: false, configurations: [{ id: '旧配置', kind: 'server', revision: null }],
   sources: [{ kind: 'component', id: '旧组件', component_kind: 'server', revision: digest, enabled: false }], issues: [] });
@@ -55,10 +55,10 @@ test('正式市场服务默认接通HTTP迁移，预检不安装，确认一次�
     summary: '', description: '', keywords: [], categories: [], applies_to: ['deviceforge'],
     supports_mcp: 'none', supports_agent: false, restart_policy: 'none', platforms: [], architectures: [],
     resource_id: digest, details: { release_format_version: 2 },
-    source: 'http://192.168.50.41:7040', sourceName: '内存市场',
+    source: 'http://127.0.0.1:7040', sourceName: '内存市场',
   };
   const value = { ...plan(), source: { ...source,
-    source_url: `http://192.168.50.41:7040/api/v1/resources/${digest}` } };
+    source_url: `http://127.0.0.1:7040/api/v1/resources/${digest}` } };
   const requests: { path: string; method: string; body: unknown }[] = [];
   let refreshes = 0;
   const feedback: string[] = [];

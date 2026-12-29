@@ -6,10 +6,10 @@
 
 ```powershell
 rustc --edition=2024 scripts/android-device-smoke/fake-adb.rs -o artifacts/android-device-fake-adb.exe
-node scripts/android-device-smoke.mjs --tool-binary G:/Rust/DeviceForge/artifacts/android-device-fake-adb.exe
-node scripts/android-device-smoke.mjs --release --tool-binary G:/Rust/DeviceForge/artifacts/android-device-fake-adb.exe
-node scripts/android-device-smoke.mjs --performance --tool-binary G:/Rust/DeviceForge/artifacts/android-device-fake-adb.exe
-node scripts/android-device-smoke.mjs --release --performance --tool-binary G:/Rust/DeviceForge/artifacts/android-device-fake-adb.exe
+node scripts/android-device-smoke.mjs --tool-binary D:/Projects/DeviceForge/artifacts/android-device-fake-adb.exe
+node scripts/android-device-smoke.mjs --release --tool-binary D:/Projects/DeviceForge/artifacts/android-device-fake-adb.exe
+node scripts/android-device-smoke.mjs --performance --tool-binary D:/Projects/DeviceForge/artifacts/android-device-fake-adb.exe
+node scripts/android-device-smoke.mjs --release --performance --tool-binary D:/Projects/DeviceForge/artifacts/android-device-fake-adb.exe
 ```
 
 依赖 Node 全局 fetch、已有同 profile 的 apk-server、validate-plugin、deviceforge-android-device-plugin，以及本目录 std-only 假工具。每次修改假工具后重新编译；同轮只编译一次，驱动将同一二进制复制为独立假ADB和假Java入口，通过固定argv分支观测实际调用，不新增Java命令行参数。驱动自身不执行 Cargo、rustc、npm 或生成器，不使用用户运行中的服务。默认免鉴权，回环临时端口、独立数据和部署目录，显式复制格式2 aliases。

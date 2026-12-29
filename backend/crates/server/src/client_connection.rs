@@ -50,16 +50,16 @@ mod tests {
 
     #[test]
     fn only_loopback_or_matching_socket_interface_is_local() {
-        let local = Some("192.168.50.5:7031".parse().unwrap());
-        for peer in ["127.0.0.1:1000", "[::1]:1000", "192.168.50.5:1000"] {
+        let local = Some("192.168.123.5:7031".parse().unwrap());
+        for peer in ["127.0.0.1:1000", "[::1]:1000", "192.168.123.5:1000"] {
             assert!(ClientConnection::from_addresses(peer.parse().unwrap(), local).is_local());
         }
         assert!(
-            !ClientConnection::from_addresses("192.168.50.6:1000".parse().unwrap(), local)
+            !ClientConnection::from_addresses("192.168.123.6:1000".parse().unwrap(), local)
                 .is_local()
         );
         assert!(
-            !ClientConnection::from_addresses("192.168.50.5:1000".parse().unwrap(), None)
+            !ClientConnection::from_addresses("192.168.123.5:1000".parse().unwrap(), None)
                 .is_local()
         );
     }
@@ -68,8 +68,8 @@ mod tests {
     fn mapped_ipv4_addresses_have_the_same_locality() {
         assert!(
             ClientConnection::from_addresses(
-                "[::ffff:192.168.50.5]:1000".parse().unwrap(),
-                Some("192.168.50.5:7031".parse().unwrap()),
+                "[::ffff:192.168.123.5]:1000".parse().unwrap(),
+                Some("192.168.123.5:7031".parse().unwrap()),
             )
             .is_local()
         );
@@ -81,8 +81,8 @@ mod tests {
 
     #[test]
     fn debugger_loopback_is_stricter_than_same_machine_interface() {
-        let local = Some("192.168.50.5:7031".parse().unwrap());
-        let interface = ClientConnection::from_addresses("192.168.50.5:1000".parse().unwrap(), local);
+        let local = Some("192.168.123.5:7031".parse().unwrap());
+        let interface = ClientConnection::from_addresses("192.168.123.5:1000".parse().unwrap(), local);
         assert!(interface.is_local());
         assert!(!interface.is_loopback());
         for peer in ["127.0.0.1:1000", "[::1]:1000", "[::ffff:127.0.0.1]:1000"] {

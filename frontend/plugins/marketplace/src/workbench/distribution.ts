@@ -1,7 +1,7 @@
 import type { MarketplaceEntry } from '../model/index.ts';
 
 // 仅为团队源的官方 Windows 发行生成启动器，不将任意条目、路径或命令插入脚本。
-const registry = 'http://192.168.50.41:7040';
+const registry = 'http://127.0.0.1:7040';
 export function windowsInstaller(entry: MarketplaceEntry): string | null {
   if (entry.kind !== 'distribution' || entry.id !== 'device_forge' ||
       entry.details['package_name'] !== '@deviceforge/cli' || entry.details['entrypoint'] !== 'cli/bin/deviceforge.mjs' ||

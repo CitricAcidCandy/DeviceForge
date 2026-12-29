@@ -21,8 +21,8 @@
 在项目根目录执行；工具须由主代理预先编译 `backend/crates/infrastructure/src/device_artifacts/fixtures/device-tool.rs`，其 `shell_words.rs`、`probe.rs` 与 `pixel.png` 均纳入输入身份清单。
 
 ```powershell
-node scripts/android-artifacts-browser-smoke.mjs --tool-binary G:/Rust/DeviceForge/artifacts/android-artifacts-browser-tool.exe
-node scripts/android-artifacts-browser-smoke.mjs --release --tool-binary G:/Rust/DeviceForge/artifacts/android-artifacts-browser-tool.exe
+node scripts/android-artifacts-browser-smoke.mjs --tool-binary D:/Projects/DeviceForge/artifacts/android-artifacts-browser-tool.exe
+node scripts/android-artifacts-browser-smoke.mjs --release --tool-binary D:/Projects/DeviceForge/artifacts/android-artifacts-browser-tool.exe
 ```
 
 可用 `--source-directory <绝对路径>` 指向冻结插件元数据目录；实际插件二进制仍按 debug/release 从 `backend/target` 读取。`DEVICEFORGE_TEST_BROWSER` 可指定 Edge/Chrome 二进制；脚本只关闭自己创建的进程，不清理占用端口的其他 PID。

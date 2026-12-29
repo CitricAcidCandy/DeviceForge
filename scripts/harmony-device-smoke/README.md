@@ -8,8 +8,8 @@
 
 ```powershell
 rustc --edition=2024 scripts/harmony-device-smoke/fake-hdc.rs -o artifacts/harmony-device-fake-hdc.exe
-node scripts/harmony-device-smoke.mjs --tool-binary G:/Rust/DeviceForge/artifacts/harmony-device-fake-hdc.exe
-node scripts/harmony-device-smoke.mjs --release --tool-binary G:/Rust/DeviceForge/artifacts/harmony-device-fake-hdc.exe
+node scripts/harmony-device-smoke.mjs --tool-binary D:/Projects/DeviceForge/artifacts/harmony-device-fake-hdc.exe
+node scripts/harmony-device-smoke.mjs --release --tool-binary D:/Projects/DeviceForge/artifacts/harmony-device-fake-hdc.exe
 ```
 
 可通过 --source-directory 指定冻结双 manifest、aliases.example.json 与 README 的绝对目录。binary 仍取当前 backend/target 同 profile 的原件。脚本不运行 Cargo、rustc、npm 或打包器，不连接用户现有服务；使用回环临时端口、免鉴权、自有数据、部署与 scratch 目录。

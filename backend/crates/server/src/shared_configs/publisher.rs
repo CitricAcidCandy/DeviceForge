@@ -375,7 +375,7 @@ mod tests {
     #[test]
     fn market_transport_policy() {
         for url in [
-            "http://192.168.50.41:7040",
+            "http://127.0.0.1:7040",
             "http://10.1.2.3",
             "http://172.16.0.1",
             "http://172.31.255.254",

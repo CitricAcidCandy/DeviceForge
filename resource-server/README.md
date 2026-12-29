@@ -45,13 +45,13 @@ Windows 下如果使用已经编译好的程序：
 部署本次新版资源服务后，同事只需安装 Node.js/npm，首次执行以下配置，只把 `@deviceforge` 作用域指向团队市场：
 
 ```powershell
-npm config set "@deviceforge:registry" "http://192.168.50.41:7040/npm/"
+npm config set "@deviceforge:registry" "http://127.0.0.1:7040/npm/"
 ```
 
 此后使用固定命令启动：
 
 ```powershell
-npx --yes --prefer-online @deviceforge/cli@latest start --marketplace-url "http://192.168.50.41:7040"
+npx --yes --prefer-online @deviceforge/cli@latest start --marketplace-url "http://127.0.0.1:7040"
 ```
 
 无需手动下载；npm 自动下载首次使用的包和新版本，未更新时复用包体缓存。每次使用 `@latest` 和 `--prefer-online` 查询正式最新版；运行中的服务不会被自动替换。不能把 `npx IP地址 包名` 当作 npm 源配置语法。
@@ -61,7 +61,7 @@ npx --yes --prefer-online @deviceforge/cli@latest start --marketplace-url "http:
 新版 CLI 同样支持按市场发布 ID 安装插件。在宿主已经运行时，从另一个终端执行：
 
 ```powershell
-npx --yes --prefer-online @deviceforge/cli@latest plugin install marketplace@latest --marketplace-url "http://192.168.50.41:7040"
+npx --yes --prefer-online @deviceforge/cli@latest plugin install marketplace@latest --marketplace-url "http://127.0.0.1:7040"
 ```
 
 安装命令连接默认本机7030宿主；远程宿主用 `--api-url http://宿主地址:7030` 指定。支持固定版本，更新须显式使用 `plugin update` 和旧修订，不覆盖已有配置。旧已上传 TGZ 不会自动获得新 CLI 命令，需重新打包并递增版本。此处仅交付源码和定向单元，未替换7040现有服务或发布新 TGZ。完整使用、边界与验证见 [npx 发行入口](docs/npx发行入口.md)及 [CLI 指南](../cli/README.md)。

@@ -61,7 +61,7 @@ test('拒绝宿主别名、绝对路径和跨插件源码引用', async () => {
     const invalid = [
       'export * from "@/app/private";',
       'export * from "/src/app/private.ts";',
-      'export * from "file:///G:/Rust/DeviceForge/frontend/src/app/private.ts";',
+      'export * from "file:///D:/Projects/DeviceForge/frontend/src/app/private.ts";',
       'export * from "../another/src/index.ts";',
       `export * from ${JSON.stringify('C:\\private\\source.ts')};`,
     ];

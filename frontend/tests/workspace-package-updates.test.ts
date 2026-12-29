@@ -8,7 +8,7 @@ import { workspaceModuleResolution } from '../scripts/workspace-module-resolutio
 
 type PackageEvent = 'add' | 'change' | 'unlink';
 type Listener = (file: string) => void;
-const root = resolve('G:/Rust/DeviceForge/frontend');
+const root = resolve('D:/Projects/DeviceForge/frontend');
 const manifest = (project = 'business-kit') => join(root, 'plugins', project, 'package.json');
 const source = (project: string, file: string) => join(root, 'plugins', project, 'src', file);
 const baseline: WorkspacePackageDirectory = { aliases: [

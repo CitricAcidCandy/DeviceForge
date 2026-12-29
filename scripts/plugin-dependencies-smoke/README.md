@@ -4,7 +4,7 @@
 
 ## 准备与执行
 
-在 `G:\Rust\DeviceForge` 执行：
+在 `D:\Projects\DeviceForge` 执行：
 
 ```powershell
 # 仅自检本夹具，不启动产品宿主；本地 HTTP 源测试会自行关闭。
@@ -14,7 +14,7 @@ node scripts/plugin-dependencies-smoke/self-test.mjs
 node scripts/plugin-dependencies-smoke.mjs --prepare-only
 
 # 主代理提供新冻结二进制之后才执行；不要指向共享 target 目录。
-node scripts/plugin-dependencies-smoke.mjs --binary-directory 'G:\Rust\DeviceForge\artifacts\待提供的新冻结目录'
+node scripts/plugin-dependencies-smoke.mjs --binary-directory 'D:\Projects\DeviceForge\artifacts\待提供的新冻结目录'
 
 # 也可直接指定主代理授权的新冻结 exe，不要求原文件名为 apk-server.exe。
 node scripts/plugin-dependencies-smoke.mjs --binary-path 'G:\主代理提供的新冻结宿主.exe'
@@ -85,7 +85,7 @@ node scripts/plugin-dependencies-npx-smoke.mjs --help
 node scripts/plugin-dependencies-npx-smoke.mjs `
   --binary-directory 'G:\主代理提供的冻结目录' `
   --profile debug `
-  --dist-directory 'G:\Rust\DeviceForge\frontend\dist'
+  --dist-directory 'D:\Projects\DeviceForge\frontend\dist'
 ```
 
 若提供的是实际 release 构建，则明确使用 `--profile release`。`profile` 是调用者声明，不是脚本对 PE 构建属性的自动鉴定；报告保留该边界。`--dist-directory` 可省略，默认使用当前 `frontend/dist`；如主代理另提供冻结网页，则指定其真实目录。可追加 `--output-directory 'G:\尚不存在的独占证据目录'`。绝不默认读取共享 target、覆盖工作区 runtime、运行 Cargo/构建/生成器或连接用户 7031/5173/5186。

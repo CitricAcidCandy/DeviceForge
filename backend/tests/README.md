@@ -4,7 +4,7 @@
 
 ## 主代理构建与运行
 
-要求 Node.js 24.14 或兼容的原生 TypeScript 类型剥离环境。先冻结生产源码和清单，再在 `G:/Rust/DeviceForge/backend` 串行完成构建；以下命令本批测试助理未执行：
+要求 Node.js 24.14 或兼容的原生 TypeScript 类型剥离环境。先冻结生产源码和清单，再在 `D:/Projects/DeviceForge/backend` 串行完成构建；以下命令本批测试助理未执行：
 
 ```powershell
 cargo build -p apk-server -p deviceforge-settings-plugin -p deviceforge-ai-assistant-plugin -p deviceforge-tool-supply-plugin --bins

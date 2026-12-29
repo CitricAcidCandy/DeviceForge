@@ -5,7 +5,7 @@ import { copyText } from '../src/shared/clipboard/index.ts';
 
 async function withClipboard(run: (documentRef: Document, navigatorRef: Navigator) => Promise<void>) {
   const browser = new JSDOM('<!doctype html><body><textarea id="draft">原有输入内容</textarea><p id="text">原有页面选择内容</p></body>', {
-    url: 'http://192.168.50.5/', pretendToBeVisual: true,
+    url: 'http://192.168.123.5/', pretendToBeVisual: true,
   });
   const descriptors = new Map(['document', 'navigator'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   Object.defineProperty(globalThis, 'document', { configurable: true, value: browser.window.document });

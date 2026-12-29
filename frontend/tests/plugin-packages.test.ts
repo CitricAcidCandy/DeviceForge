@@ -171,7 +171,7 @@ test('缺少 crypto.randomUUID 时在线包仍可启停重载，不复用运行�
     Object.defineProperty(globalThis, 'crypto', { configurable: true, value: {} });
     const createRuntime = () => {
       const runtime = createFrontendRuntime({
-        baseUrl: 'http://192.168.50.5:7031',
+        baseUrl: 'http://192.168.123.5:7031',
         panelTarget: () => null,
         esmImporter: async (url) => {
           urls.push(url);
@@ -223,7 +223,7 @@ test('缺少 crypto.randomUUID 时在线包仍可启停重载，不复用运行�
     const dependencies = urls.map((url) => new URL('./dependency.js', url).href);
     assert.equal(new Set(dependencies).size, 3);
     for (const url of urls) {
-      assert.equal(new URL(url).origin, 'http://192.168.50.5:7031');
+      assert.equal(new URL(url).origin, 'http://192.168.123.5:7031');
       assert.match(
         new URL(url).pathname,
         /^\/api\/v2\/browser-plugins\/example\/runs\/[A-Za-z0-9_-]+\/assets\/dist\/index\.js$/,
