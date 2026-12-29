@@ -32,7 +32,10 @@ export async function buildDebuggerPlugin() {
   const theme = await readFile(require.resolve('tailwindcss/theme.css'), 'utf8');
   const compiler = await compile(`${theme.replace('@theme default', '@theme inline')}\n@scope ([data-deviceforge-debugger]) { @tailwind utilities; }`);
   const candidates = [...new Set(texts.join('\n').split(/[\s"'`<>]+/u).filter(value => value.length > 0 && value.length <= 256))];
-  const css = compiler.build(candidates).replace(/<\/style/gi, '<\\/style');
+  // 独立安装也要携带与 Workbench 共用的轮廓、交互和动效，限定在调试器内。
+  const fields = await readFile(join(dirname(controls), 'fields.css'), 'utf8');
+  const css = (compiler.build(candidates) + '\n@scope ([data-deviceforge-debugger]) {\n' + fields + '\n}')
+    .replace(/<\/style/gi, '<\\/style');
   await writeFile(join(plugin, 'src/style.ts'),
     `// 由官方插件构建脚本从 Tailwind 工具类生成，请勿手改。\nexport const DEBUGGER_STYLE = ${JSON.stringify(css)};\n`, 'utf8');
   const entries = await readdir(join(plugin, 'src'));

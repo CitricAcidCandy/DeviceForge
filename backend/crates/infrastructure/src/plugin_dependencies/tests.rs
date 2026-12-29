@@ -53,6 +53,7 @@ pub(super) fn deploy(
         &DependencyManifest {
             format_version: 1,
             dependencies,
+            ..Default::default()
         },
     )
     .unwrap();

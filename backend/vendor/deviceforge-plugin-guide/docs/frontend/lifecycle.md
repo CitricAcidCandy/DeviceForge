@@ -30,7 +30,7 @@
 
 `data.read/write` 复用精确版本浏览器服务；公开源卸载或重新登记后，旧等待收敛，旧结果与调试修订不能进入新登记。写入必须带读取时的 `expectedRevision`，提供者原子比较后提交。冲突保留草稿，不覆盖编辑内容；结果未知先查询实际状态，不自动重放。目录订阅不代表实时业务采集，实时事件仍使用既有公开事件契约。未声明 `persistence` 时显示未知，不推断保存方式。
 
-取得 SDK 的方式与运行生命周期分离：`@deviceforge/plugin-sdk@0.1.0` 已有本地 TGZ，尚未发布 npm registry；安装开发类型包不会安装、激活或重载服务器组件。两端仍使用同一 `manifest.json` 开发清单及既有完整发布流程，配套接口查询 `target:'fullstack',topic:'sdk'`。
+取得 SDK 的方式与运行生命周期分离：`@deviceforge/plugin-sdk@0.4.2` 已通过 GitHub Releases 提供 TGZ，尚未发布 npm registry；安装开发类型包不会安装、激活或重载服务器组件。两端仍使用同一 `manifest.json` 开发清单及既有完整发布流程，配套接口查询 `target:'fullstack',topic:'sdk'`。
 
 ## 清理告警与新操作
 

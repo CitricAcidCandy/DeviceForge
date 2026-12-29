@@ -8,6 +8,7 @@ import {
   localInstallationEntry, localPackageEntry, localServerEntry, newerVersion, pluginKind,
 } from './presentation.ts';
 import { isReleaseEntry, ownedInstallationComponents, type PluginInstallation } from './installations.ts';
+import { checkReceipt, installPlan, type DependencyPlan } from './dependencies/graph.ts';
 import { collectCatalog, useInstalledMetadata } from './use-installed-metadata.ts';
 import { installedIdentity } from './studio/installed-catalogue.ts';
 import { installationBrowserStatus } from './browser-state.ts';
@@ -168,10 +169,12 @@ export function useMarketplace(services: MarketplaceServices, active: boolean, i
       services.download(resource.blob, resource.filename);
     }, { pending: '正在下载并校验…', success: '文件已校验并开始保存' });
   }
-  function install(entry: MarketplaceEntry) {
+  function install(entry: MarketplaceEntry, plan?: DependencyPlan) {
     void action.run(async (signal) => {
-      await installEntry(services, entry, state, signal, 'install-or-update');
+      if (plan) await installPlan(services, plan, signal);
+      const receipt = await installEntry(services, entry, state, signal, 'install-or-update');
       await services.installed.refresh(signal);
+      checkReceipt(entry, receipt, false);
     }, { pending: '正在校验并安装插件…', success: isReleaseEntry(entry) ? '安装调用完成，请核对安装与本客户端状态' : '插件包已安装，请在已安装列表核对状态并启用' });
   }
   const batchReady = active && state.known && !state.error && !state.pending && !state.browser?.pending && !metadata.loading && !metadata.error &&

@@ -113,6 +113,67 @@ test('配置写入结果不明时展示日志并禁止以旧修订再次保存',
   await click(named(state.document, '保存配置')); assert.equal(writes, 1);
 });
 
+test('市场只提交缺失闭包，复用已安装项；配置未完成和安装失败不能报告成功', async unit => {
+  const { services } = await fixture(unit);
+  const { resolvePlan, installPlan } = await import('../plugins/marketplace/src/workbench/dependencies/graph.ts');
+  const source = services.marketplace.currentUrl();
+  const plugin = (id: string, required: string[] = []): MarketplaceEntry => ({
+    ...entry, id, name: id, source, details: { release_format_version: 2, dependencies: {
+      format_version: 1, dependencies: [], plugins: required.map(id => ({ id, name: id, purpose: '测试' })),
+    } },
+  });
+  const items = [plugin('b', ['c', 'reused']), plugin('c', ['reused']), plugin('reused'), plugin('unrelated')];
+  unit.mock.method(services.marketplace, 'search', async () => ({ entries: items, offset: 0, limit: 100, total: items.length }));
+  const edge = { parent: 'a', id: 'b', kind: 'plugin', installed: false, source: 'market', version: '1.0.0' };
+  unit.mock.method(services.client, 'call', async (_endpoint: unknown, input: { candidates: MarketplaceEntry[] }) => {
+    const ids = input.candidates.map(item => item.id);
+    const full = ids.length > 1;
+    assert.deepEqual(ids, full ? ['a', 'b', 'c'] : ['a']);
+    return { data: { edges: [edge, { ...edge, installed: true, id: 'reused' }, ...(full ? [{ ...edge, parent: 'b', id: 'c' }] : [])],
+      install_order: full ? ['c', 'b'] : [], ready: false, reverse: [], issues: [] } };
+  });
+  const signal = new AbortController().signal;
+  const plan = await resolvePlan(services, plugin('a', ['b', 'reused']), true, [], signal);
+  assert.deepEqual(plan.entries.map(item => item.id), ['c', 'b']);
+  const installed: string[] = [];
+  unit.mock.method(services.installed, 'snapshot', () => ({ known: true, serverPackages: [], browser: { installations: [], packages: [] } }));
+  unit.mock.method(services.installed, 'refresh', async () => {});
+  unit.mock.method(services.installations, 'install', async ({ releaseId }: { releaseId: string }) => {
+    installed.push(releaseId);
+    return { id: releaseId, version: '1.0.0', enabled: true, status: 'configuration_required' };
+  });
+  await assert.rejects(installPlan(services, plan, signal), /需前往配置/);
+  assert.deepEqual(installed, ['c']);
+});
+
+test('依赖树展开、可选勾选、反向影响和降级状态由宿主图驱动', async unit => {
+  const plugin = { id: 'bridge', parent: entry.id, name: '自动化', kind: 'plugin', status: 'missing', required: false,
+    version_requirement: '>=0.3.2', purpose: '核对', services: ['bridge.api@1'], extension_points: [],
+    version: null, fallback: '展示 JSON', source: 'market', enabled: false, installed: false, compatible: false,
+    runtime_ready: false, services_available: false };
+  const graph = { ready: true, issues: [], reverse: ['consumer'], install_order: [],
+    edges: [plugin, { ...plugin, kind: 'bundled', parent: plugin.id, id: 'core', name: '运行库', status: 'ready', required: true }] };
+  const requests: unknown[] = [];
+  const state = await fixture(unit, { request: async input => {
+    if (input.method === 'POST') {
+      requests.push(input.body);
+      return { data: graph, logId: null };
+    }
+    return { data: { target: { kind: 'browser', id: entry.id }, revision: 'rev', dependencies: [], ready: true, graph,
+      repair_plan: { issues: [], actions: [] } }, logId: null };
+  } });
+  const { DependenciesOperation } = await import('../plugins/marketplace/src/workbench/studio/operations/dependencies.tsx');
+  await state.render(createElement(DependenciesOperation, {
+    services: state.services, market: { refresh() {} }, entry, visible: true, onClose() {},
+  }));
+  assert.match(state.document.body.textContent ?? '', /可选.*未安装.*bridge.api@1.*展示 JSON.*consumer/s);
+  assert.doesNotMatch(state.document.body.textContent ?? '', /此插件没有声明依赖/);
+  await click(named(state.document, '展开 自动化'));
+  assert.match(state.document.body.textContent ?? '', /运行库.*内置库/s);
+  await click(named(state.document, '同时安装 自动化'));
+  assert.deepEqual((requests.at(-1) as { selected: string[] }).selected, ['bridge']);
+});
+
 test('依赖初始隐藏不读取，取消未完成读取后重入仍可手动获取状态', async (unit) => {
   let requests = 0, activeSignal: AbortSignal | undefined;
   const state = await fixture(unit, { request: async (input, signal) => {

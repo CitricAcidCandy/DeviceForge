@@ -29,7 +29,7 @@ export async function generateManifestFiles(input: readonly ArchiveFile[], compl
   const declaration = normalizeManifest(value);
   const blobs = new Map<string, Uint8Array>();
   const dependencies = await prepareManifestDependencies(declaration, files, blobs);
-  if (!complete && (declaration.components.length !== 1 || dependencies.dependencies.length || declaration.release.requirements?.length))
+  if (!complete && (declaration.components.length !== 1 || dependencies.dependencies.length || dependencies.plugins?.length || dependencies.bundled?.length || declaration.release.requirements?.length))
     throw new Error('配套组件、依赖或用户输入请使用“从本地导入”，或打包后使用完整功能插件发布入口');
   const components = [];
   let portable: ArchiveFile[] = [];

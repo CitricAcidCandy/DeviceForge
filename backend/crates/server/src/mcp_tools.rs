@@ -4,14 +4,24 @@ use rmcp::model::Tool;
 use serde_json::json;
 
 pub(crate) fn dependency_tools() -> Vec<Tool> {
-    vec![Tool::new(
-        "deviceforge.get_plugin_dependencies",
-        "按 target 读取插件依赖和修订；变更使用 dependency.scan/install，返回任务后用 deviceforge.get_job 等待终态",
-        crate::openapi::schema::<crate::plugin_dependencies::DependencyQuery>()
-            .as_object()
-            .expect("依赖查询须为对象模式")
-            .clone(),
-    )]
+    vec![
+        Tool::new(
+            "deviceforge.get_plugin_dependency_graph",
+            "查询完整依赖图和反向影响 reverse；预览安装时传 preview=true、市场候选 candidates（含目标）及选中的可选插件 selected。检查 issues，确认后按 install_order 逐个提交 installation.install 并等待任务成功，不覆盖已有安装。安装后复查实际状态。",
+            crate::openapi::schema::<apk_domain::plugin_dependencies::GraphRequest>()
+                .as_object()
+                .expect("依赖图请求须为对象模式")
+                .clone(),
+        ),
+        Tool::new(
+            "deviceforge.get_plugin_dependencies",
+            "按 target 查询实际依赖图、环境工具、修订和修复计划。环境工具用 dependency.scan/install/repair，插件用 deviceforge.get_plugin_dependency_graph 和 installation.install。提交后用 deviceforge.get_job 等待终态。",
+            crate::openapi::schema::<crate::plugin_dependencies::DependencyQuery>()
+                .as_object()
+                .expect("依赖查询须为对象模式")
+                .clone(),
+        ),
+    ]
 }
 
 pub(crate) fn catalog(app: &Application, management: bool) -> (u64, Vec<Tool>) {

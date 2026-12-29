@@ -1,6 +1,223 @@
 # 浏览器插件依赖与共享复用
 
-开发期 SDK 和工具使用固定 [v0.1.0 公开附件](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/tag/v0.1.0)及 npm 锁文件取得；具体直链、大小和 SHA-256 查询 `packaging`。这些 npm 开发依赖与下文运行期 `dependencies.json` 工具声明不同，不将 SDK 源码路径交给宿主供应系统解析，也不要求部署者拥有相邻 SDK 仓库。
+## 指南 17：声明整条依赖链
+
+在开发清单 `manifest.json` 的顶层 **dependencies** 写下列对象。CLI 保留到 `release.json.dependencies`（发布格式 2），并派生组件根 `dependencies.json`；独立包直接放同结构的文件。浏览器和服务器用同一份声明。市场 `details.dependencies` 由发布流程生成预览，不要手填 `market.details.plugin_dependencies`，不要改已发布版本。旧清单不写 plugins、bundled 等价于空数组；需要支持本契约的新版 CLI、SDK 和宿主。
+
+- dependencies 数组只放环境工具。plugins 指向提供者**发布 ID**，不要写组件路径。id、name、purpose 必填，version_requirement 默认 *，使用 Rust SemVer 范围（如 >=0.3.2, <1.0.0，精确版本加 =）。services、extension_points 列出精确的 id@版本。source 默认为 market，manual 表示由用户另行安装。
+- required 默认 true，可选项设 false 并用 fallback 写明降级。降级代码仍由插件实现；声明不授予访问权限。bundled 只记录已打入文件列表的库及固定版本，不参与下载。配置订阅不放在依赖数组。
+- 同类 ID 只声明一次；公共依赖可被不同插件引用。不要假设已安装即就绪：分别核对启用、版本、运行状态、服务与扩展点注册。停用或卸载先看 reverse，不自动卸载共享依赖。
+
+### 埋点测试（元气骑士，浏览器）
+
+```json
+{
+  "format_version": 1,
+  "dependencies": [],
+  "plugins": [
+    {
+      "id": "deviceforge_devices",
+      "name": "设备工作区",
+      "version_requirement": "*",
+      "required": true,
+      "purpose": "投屏画布入口",
+      "extension_points": [
+        "deviceforge_devices.canvas-tools@1"
+      ],
+      "source": "market"
+    },
+    {
+      "id": "playwright_bridge",
+      "name": "Automation 自动化",
+      "version_requirement": ">=0.3.2",
+      "required": true,
+      "purpose": "自动化查询和埋点核对",
+      "services": [
+        "playwright_bridge.api.script@1"
+      ],
+      "source": "market"
+    },
+    {
+      "id": "data_kit",
+      "name": "DataKit",
+      "required": false,
+      "purpose": "表格展示",
+      "extension_points": [
+        "data_kit.renderers@1"
+      ],
+      "fallback": "JSON"
+    },
+    {
+      "id": "feishu_kit",
+      "name": "飞书通用服务",
+      "required": false,
+      "purpose": "读取用例",
+      "services": [
+        "feishu_kit.api.read_table@1"
+      ],
+      "fallback": "本地 CSV、TSV 或粘贴导入"
+    }
+  ]
+}
+```
+
+### Automation 自动化（通用，浏览器和服务器，Windows）
+
+```json
+{
+  "format_version": 1,
+  "dependencies": [
+    {
+      "id": "node",
+      "name": "Node.js",
+      "version_requirement": ">=20",
+      "required": true,
+      "entries": [
+        "main"
+      ],
+      "discovery": [
+        {
+          "kind": "path",
+          "value": "node.exe",
+          "entries": {
+            "main": "node.exe"
+          }
+        }
+      ],
+      "probe": {
+        "entry": "main",
+        "args": [
+          "--version"
+        ],
+        "pattern": "v([0-9]+\\.[0-9]+\\.[0-9]+)"
+      },
+      "bindings": [
+        {
+          "component_id": "playwright_bridge.api",
+          "config_pointer": "/nodePath",
+          "entry": "main"
+        }
+      ]
+    },
+    {
+      "id": "microsoft-edge",
+      "name": "Microsoft Edge",
+      "version_requirement": "*",
+      "required": true,
+      "entries": [
+        "main"
+      ],
+      "discovery": [
+        {
+          "kind": "environment",
+          "value": "EDGE_PATH",
+          "entries": {
+            "main": "."
+          }
+        },
+        {
+          "kind": "path",
+          "value": "msedge.exe",
+          "entries": {
+            "main": "msedge.exe"
+          }
+        }
+      ],
+      "bindings": [
+        {
+          "component_id": "playwright_bridge.api",
+          "config_pointer": "/edgePath",
+          "entry": "main"
+        }
+      ]
+    }
+  ],
+  "bundled": [
+    {
+      "id": "playwright-core",
+      "name": "Playwright Core",
+      "version": "1.66.1",
+      "purpose": "随插件打包的自动化运行库"
+    }
+  ],
+  "plugins": [
+    {
+      "id": "data_kit",
+      "name": "DataKit",
+      "required": false,
+      "purpose": "表格展示",
+      "extension_points": [
+        "data_kit.renderers@1"
+      ],
+      "fallback": "JSON"
+    },
+    {
+      "id": "deviceforge_shell",
+      "name": "工作台",
+      "required": false,
+      "purpose": "标题栏入口",
+      "extension_points": [
+        "deviceforge_shell.header@1"
+      ],
+      "fallback": "独立脚本管理页"
+    }
+  ]
+}
+```
+
+服务器组件 playwright_bridge.api 的 Node 入口使用 `{"runtime":"node","path":"server/entry.cjs","dependency":{"id":"node","entry":"main"}}`。在配置 schema.properties 为 nodePath 和 edgePath 声明字符串。示例工具只发现本机安装；在 manifest 顶层 requirements 数组同时加入：
+
+```json
+[
+  {
+    "component_id": "playwright_bridge.api",
+    "config_pointer": "/nodePath",
+    "title": "Node.js",
+    "required": true,
+    "sensitive": false,
+    "description": "先安装 Node.js，未自动发现时指定可执行文件完整路径。"
+  },
+  {
+    "component_id": "playwright_bridge.api",
+    "config_pointer": "/edgePath",
+    "title": "Microsoft Edge",
+    "required": true,
+    "sensitive": false,
+    "description": "先安装 Microsoft Edge，未自动发现时指定可执行文件完整路径。"
+  }
+]
+```
+
+在使用共享配置的组件 plugin 对象中合并 `{"config_subscriptions":[{"id":"automation_recipes","version":"^1.0.0","required":false}]}`，缺失时使用本地脚本。可分发工具优先使用下文带校验的来源。
+
+### MCP 检查和修复
+
+通过 deviceforge.execute 查询已安装发布：
+
+```json
+{"id":"deviceforge.get_plugin_dependency_graph","arguments":{"target":{"kind":"release","id":"event_check"}}}
+```
+
+安装前从可信市场完整发布条目生成预览（entries 包含目标及各依赖，每个 ID 选一个候选版本；旧条目需核对发布清单）：
+
+```js
+function preview(entries) {
+  return {
+    id: 'deviceforge.get_plugin_dependency_graph',
+    arguments: {
+      target: {kind: 'release', id: 'event_check'},
+      preview: true, selected: ['data_kit'],
+      candidates: entries.map(({id, version, details}) => ({
+        kind: 'release', id, version, dependencies: details.dependencies
+      }))
+    }
+  };
+}
+```
+
+issues 非空先解决冲突或循环。向用户展示 install_order 并确认后按顺序逐项调用 installation.install，每项以原目录的清单地址、版本和 SHA-256 为准；用 deviceforge.get_job 等待成功再装下一项，最后装目标。失败时保留已装项、重新预检。环境工具调用 deviceforge.get_plugin_dependencies（相同 target），按 repair_plan 使用 dependency.scan / dependency.install / dependency.repair，传最新 expected_revision 和目标 dependency_ids。修复后重新查询真实状态，不用预览替代实测。CLI 示例：`deviceforge plugin install event_check --optional-plugins data_kit`；核对计划后在原命令补 `--confirm-plugins 返回的摘要`。
+
+开发期依赖通过 [UI SDK 0.4.2](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/tag/ui-sdk-v0.4.2)、[v0.1.0 构建工具](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/tag/v0.1.0)及 npm 锁文件取得；具体直链、大小和 SHA-256 查询 `packaging`。这些 npm 开发依赖与下文运行期 `dependencies.json` 工具声明不同，不将 SDK 源码路径交给宿主供应系统解析，也不要求部署者拥有相邻 SDK 仓库。
 
 浏览器插件、独立服务器组件和完整功能共用公开依赖声明。独立浏览器包在包根包含 `dependencies.json`，完整功能在 `release.json(format_version:2,host_api_version:2)` 的 `dependencies` 中声明。工具描述格式独立为 `format_version:1`；无工具时写 `{"format_version":1,"dependencies":[]}`。
 

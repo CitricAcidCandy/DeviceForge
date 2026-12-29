@@ -4,11 +4,15 @@ SDK 0.6.0，指南 16：`HostContext` 新增可选的 `permissions`、`storage`�
 
 定位与高亮见 frontend/sdk、examples、validation 的 SDK 0.5.0 定位会话。先探测 sessionVersion 和 locate；旧 reveal 默认持久高亮，无需目标插件适配。公开可搜索不自动授权几何读取、事件订阅或浮层。
 
+**平台推荐让自己的插件也能被扩展。** 设计页面时，先问“别人只想改一个名称、加一个筛选项或一项操作，需要复制整个页面吗？”优先给这些有独立用途的位置提供小而稳定的接口，保留原有界面和默认行为。按需开放即可，简单插件可以保持独立。
+
+通过 `extensions.points` 接收结构化数据，通过 `extensions.surfaces` 开放动作或视图，通过版本化服务共享可复用的业务逻辑。提供方要把贡献接到实际渲染或调用流程，公布接入示例和失效时的行为。查询 `frontend/sdk` 的「为自己的插件设计扩展接口」和 `frontend/validation` 的「用第二个插件验证扩展接口」。
+
 推荐流程：只维护一份 manifest.json 开发清单（manifest_version:1），在 components 声明入口、能力与配置，在 market 声明市场资料；完整字段、默认值和示例均由 manifest 主题直接提供。使用带 plugin pack 命令的 DeviceForge CLI 发行包生成运行、市场和发布清单，再 plan/publish 或离线安装，命令查询 packaging 主题。自己的 package.json 只负责依赖和构建，DeviceForge 身份与版本不用重复填写。
 
 本指南对应 DeviceForge 浏览器插件 SDK v2（`apiVersion: 2`），宿主内置正文作为离线基线，支持指南更新的宿主也可采用已验证的兼容快照。它描述公开开发契约；运行时是否提供可选能力仍须检查实际上下文与扩展目录。需要完整可打包入口时读取 `examples`，清单、SDK、生命周期、打包与验证分别读取同名主题。
 
-界面配色采用 Studio C3：近黑导航、白色工作面，主操作深底白字。荧光绿只用于深底小图标和关键信号，不铺满按钮或选中行。开发页面、工具栏或插槽内容前，调用 `deviceforge.get_plugin_development_guide`，传入 `{"target":"frontend","topic":"composition"}`，查看「界面配色与主题令牌」中的变量、兼容示例和检查项。
+界面配色采用 Studio C3，使用近黑导航、白色工作面和深底白字的主操作。荧光绿只用于深底小图标和关键信号，不铺满按钮或选中行。开发页面、工具栏或插槽内容前，调用 `deviceforge.get_plugin_development_guide`，传入 `{"target":"frontend","topic":"sdk"}`，查看组合说明中「界面配色与主题令牌」的变量、兼容示例和检查项。
 
 插件在自己的独立工程开发，无需获取宿主源码。通过 `deviceforge.get_plugin_development_guide` 按主题取得 `documents.content` 正文，以公开 HostContext、操作目录、JSON Schema 和宿主提供的公共 ESM 入口接入。
 
@@ -22,7 +26,7 @@ SDK v2 已增加可选 `extensions.points`、`ui`、`transport` 和 `data`：插
 
 页面、工作区与实例通过公开目录组合，实际界面以当前目录和视图提供者为准。`ui.register/open` 完成登记与模型变更，仍须由外壳或布局渲染器消费；默认外壳支持导航与顶栏/侧栏/底栏贡献，全局外壳使用 `host.shell@1` 显式替换。旧面板、`modules` 路由和开放槽位继续兼容，不把类型或登记成功当作完整页面体验验收。具体组合、资源清理及当前 SDK TGZ 契约查询 `sdk` 和 `lifecycle` 主题。
 
-独立类型包为 `@deviceforge/plugin-sdk@0.1.0`，已在 [v0.1.0 公开发行](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/tag/v0.1.0)提供真实附件，尚未发布 npm registry。直接安装 [SDK TGZ](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-plugin-sdk-0.1.0.tgz)及 [构建工具 0.1.1 TGZ](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-plugin-tools-0.1.1.tgz)，不需要宿主或相邻 SDK 源码目录。版本、大小、SHA-256、CLI 与 Rust 材料的完整入口查询 `packaging` 主题。SDK 是开发依赖，插件仍维护一份 `manifest.json`，前后端组件共享完整发布身份，不需要改宿主清单才能登记这些公开能力。
+独立类型包为 `@deviceforge/plugin-sdk@0.4.2`，已在 [UI SDK 0.4.2](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/tag/ui-sdk-v0.4.2) 发布，尚未发布 npm registry。直接安装 [SDK TGZ](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.4.2/deviceforge-plugin-sdk-0.4.2.tgz)及 [构建工具 0.1.1 TGZ](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-plugin-tools-0.1.1.tgz)，不需要宿主或相邻 SDK 源码目录。版本、大小、SHA-256、CLI 与 Rust 材料的完整入口查询 `packaging` 主题。SDK 是开发依赖，插件仍维护一份 `manifest.json`，前后端组件共享完整发布身份，不需要改宿主清单才能登记这些公开能力。
 
 ## 能力与职责
 

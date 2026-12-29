@@ -1,4 +1,5 @@
 // 发布层仅组合已经构建的插件和工具归档，不调用 Cargo、npm 或设备工具。
+import { isDeepStrictEqual } from 'node:util';
 import { copyFile, mkdir, writeFile, realpath } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -92,6 +93,12 @@ function portableComponent(members, component, platform, release, inputVersion) 
       components: new Set([component.id]),
     });
     checkComponentDependencies(component, declarations.dependencies ?? [], release);
+    for (const group of ['plugins', 'bundled']) {
+      for (const item of declarations[group] ?? []) {
+        const published = release.dependencies?.[group]?.find((entry) => entry.id === item.id);
+        fail(isDeepStrictEqual(item, published), '发布清单遗漏或修改组件依赖：' + item.id);
+      }
+    }
   }
   if (component.kind === 'server') {
     const executable = entry.entrypoints?.[platform] ?? entry.entrypoints?.any;

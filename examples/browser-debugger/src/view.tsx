@@ -1,5 +1,5 @@
 import { pluginGroups, pluginKey, pluginName } from './plugin-groups.ts';
-import { StudioTab } from '../../../frontend/src/components/StudioControls/index.tsx';
+import { StudioIcon, StudioSelect, StudioSignalTitle, StudioTab, StudioTool } from '../../../frontend/src/components/StudioControls/index.tsx';
 import * as React from 'react';
 import type { HostContext } from '../../../frontend/src/plugin-sdk/index.ts';
 import type { DebuggerController } from './controller.ts';
@@ -143,8 +143,16 @@ export function DebuggerApp({ controller, context }: { controller: DebuggerContr
   }
   function data() { setSurface('data'); void controller.refreshDataSources(); }
   return <div data-deviceforge-debugger="" data-deviceforge-debugger-internal="" className="text-[color:var(--foreground)] [&_:focus-visible]:[outline:2px_solid_var(--ring)] [&_:focus-visible]:outline-offset-2">
-    <style>{DEBUGGER_STYLE}</style>
-    <button ref={ballRef} type="button" aria-label={state.open ? '收起调试器' : '打开调试器'} aria-expanded={state.open} aria-controls="deviceforge-debugger-panel"
+    <style>{DEBUGGER_STYLE}{`
+      [data-deviceforge-debugger] :is(section, article, div, aside, label, details, input, select, summary, button, span):not(.rounded-full, .studio-queue-pin, .studio-action-button, .studio-action-symbol) {
+        corner-shape: squircle;
+      }
+      [data-deviceforge-debugger] button:enabled:active { opacity: .75 }
+      @media (prefers-reduced-motion: reduce) {
+        [data-deviceforge-debugger] * { transition: none !important; animation: none !important }
+      }
+    `}</style>
+    <StudioTool variant="handle" ref={ballRef} aria-label={state.open ? '收起调试器' : '打开调试器'} aria-expanded={state.open} aria-controls="deviceforge-debugger-panel"
       className={`${state.open ? 'hidden' : 'flex'} fixed left-[var(--df-x)] top-[var(--df-y)] z-[2147483001] size-12 touch-none select-none flex-col items-center justify-center rounded-full border border-[var(--studio-divider)] bg-[var(--studio-black)] text-xs font-medium text-[color:var(--studio-white)] shadow-lg hover:bg-[var(--studio-navigation)] focus-visible:ring-2 focus-visible:ring-[var(--surface-card)]`}
       style={ballStyle} onPointerDown={(event) => pointerStart('ball', event)} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd}
       onKeyDown={(event) => {
@@ -160,7 +168,7 @@ export function DebuggerApp({ controller, context }: { controller: DebuggerContr
       }} onClick={() => {
         if (suppressClick.current) { suppressClick.current = false; return; }
         if (state.open) collapse(); else void controller.open();
-      }} title="调试器；拖动吸边，Alt + 方向键移动"><span aria-hidden="true" className="text-base text-[color:var(--studio-lime)]">⌘</span><span>调试</span></button>
+      }} title="调试器；拖动吸边，Alt + 方向键移动"><span aria-hidden="true" className="text-base text-[color:var(--studio-lime)]">⌘</span><span>调试</span></StudioTool>
     <section ref={panel} id="deviceforge-debugger-panel" role="dialog" aria-modal="false" aria-labelledby="deviceforge-debugger-title" tabIndex={-1}
       hidden={!state.open || state.busy?.startsWith('拾取')} style={panelStyle} className={`${!state.open || state.busy?.startsWith('拾取') ? 'hidden' : 'flex'} fixed left-[var(--df-x)] top-[var(--df-y)] z-[2147483000] h-[var(--df-height)] w-[var(--df-width)] min-w-0 flex-col overflow-hidden rounded-[var(--studio-radius)] border border-[var(--hairline)] bg-[var(--surface-card)] shadow-lg`}
       onKeyDown={(event) => {
@@ -172,33 +180,35 @@ export function DebuggerApp({ controller, context }: { controller: DebuggerContr
         }
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (state.busy?.startsWith('拾取')) controller.cancel(); else collapse(); }
       }}>
-      <header className="flex min-h-[60px] shrink-0 touch-none flex-wrap items-center gap-x-4 gap-y-1 bg-[var(--studio-black)] px-5 py-2 text-[color:var(--studio-white)] select-none"
+      <header className="flex shrink-0 touch-none flex-wrap items-center gap-x-1 bg-[var(--surface-card)] pr-2 text-[color:var(--foreground)] select-none"
         title="拖动标题栏移动面板，靠近窗口边缘时吸附"
         onPointerDown={event => pointerStart('move', event)} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd}>
-        <h1 id="deviceforge-debugger-title" className="flex shrink-0 items-center gap-3 text-[17px] font-semibold">
-          <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-lg bg-[var(--studio-divider)]">⌘</span>插件调试器</h1>
-        <span className="mr-auto flex items-center gap-2 text-xs"><span className={`${!disconnected && state.connected ? 'bg-[var(--studio-lime)]' : 'bg-[var(--studio-muted)]'} size-2 rounded-full`} />{disconnected ? '已断开' : state.connected ? '已连接' : '待连接'}</span>
-        {!selecting && state.target && <label className={`${narrow ? 'order-last w-full' : 'max-w-[42%]'} flex min-w-0 items-center gap-2 text-xs text-[color:var(--studio-muted)]`}>
+        <StudioSignalTitle id="deviceforge-debugger-title" title="插件调试器" compact={rect.width < 440} icon={<StudioIcon name="pulse" size={26} />}
+          online={!disconnected && state.connected} status={disconnected ? '已断开' : state.connected ? '已连接' : '待连接'} />
+        <span className="mr-auto" />
+        {state.sessionId && selecting ? <StudioTool className={rect.width < 420 ? 'order-last w-full text-left' : ''} onClick={() => { controller.clearRequested(); setSurface('process'); }}>返回记录</StudioTool>
+          : !selecting && state.target && <div className={`${narrow ? 'order-last w-full pl-3 pb-2' : 'max-w-[48%] mr-3'} flex min-w-0 items-center gap-2`}>
+          <label className="flex min-w-0 flex-1 items-center gap-2 text-xs text-[color:var(--text-muted)]">
           <span className="shrink-0">操作插件</span>
-          {groups.length < 2 ? <strong className="truncate text-sm text-[color:var(--studio-white)]">{pluginName(state.target)}</strong> :
-            <select aria-label="操作插件" className="h-9 min-w-0 flex-1 truncate rounded-md bg-[var(--studio-divider)] px-3 text-[13px] text-[color:var(--studio-white)]" value={pluginKey(state.target)}
+          {groups.length < 2 ? <strong className="truncate text-sm text-[color:var(--foreground)]">{pluginName(state.target)}</strong> :
+            <StudioSelect aria-label="操作插件" className="flex-1" value={pluginKey(state.target)}
               disabled={Boolean(state.busy)} onChange={event => void controller.activatePlugin(event.currentTarget.value)}>
               {groups.map(group => <option key={group.key} value={group.key}>{group.name}</option>)}
-            </select>}
-        </label>}
-        {state.sessionId && selecting ? <button type="button" className="text-[13px]" onClick={() => { controller.clearRequested(); setSurface('process'); }}>返回记录</button>
-          : !selecting && <button type="button" className="text-[13px]" onClick={() => setSurface('targets')}>更换插件 ({groups.length})</button>}
-        <button type="button" aria-label="收起调试器，保留会话" className="text-[13px]" onClick={collapse}>收起</button>
-        <button type="button" aria-label="关闭调试会话，保留悬浮入口" className="size-8 rounded-md text-xl hover:bg-[var(--studio-divider)]" onClick={() => { void controller.close().then(() => ballRef.current?.focus()); }}>×</button>
+            </StudioSelect>}
+          </label>
+          <StudioTool className="bg-[var(--surface-chrome)]" onClick={() => setSurface('targets')}>更换插件 ({groups.length})</StudioTool>
+        </div>}
+        <StudioTool aria-label="收起调试器，保留会话" onClick={collapse}>收起</StudioTool>
+        <StudioTool variant="icon" aria-label="关闭调试会话，保留悬浮入口" onClick={() => { void controller.close().then(() => ballRef.current?.focus()); }}><StudioIcon name="close" size={18} /></StudioTool>
       </header>
-      {!selecting && <nav aria-label="调试工具" className={`${narrow ? 'flex-wrap gap-x-3 px-3' : 'gap-6 px-5'} flex min-h-12 shrink-0 items-stretch border-b-2 border-[var(--studio-black)] py-1.5`}>
+      {!selecting && <nav aria-label="调试工具" className={`${narrow ? 'gap-x-3 px-3' : 'gap-6 px-5'} flex min-h-12 shrink-0 flex-wrap items-stretch border-b-2 border-[var(--studio-black)] py-1.5`}>
         {(Object.keys(surfaceTitles) as (keyof typeof surfaceTitles)[]).map(key => <StudioTab key={key} aria-pressed={key === surface}
           className={key === 'report' ? 'ml-auto' : ''} onClick={() => navigate(key)}>{surfaceTitles[key]}</StudioTab>)}
       </nav>}
       <div className={`${process || selecting ? 'flex flex-col overflow-hidden' : 'overflow-auto p-6'} min-h-0 flex-1`}>
         {state.error && <div role="alert" className={`${process || selecting ? 'mx-4 my-2 max-h-28 shrink-0 overflow-auto' : 'mb-3'} space-y-2 rounded-md bg-[var(--destructive)]/5 p-3 text-[13px] text-[color:var(--destructive)]`}><p>{state.error.message}</p><code className="block break-all text-xs">{state.error.code}</code><CopyId value={state.error.logId} /></div>}
         {disconnected && <div className={`${process ? 'shrink-0 border-b border-[var(--hairline)] bg-[var(--warning)]/10 px-6 py-3' : 'mb-4'} flex flex-wrap items-center gap-3 text-[13px] text-[color:var(--warning)]`}><span className="mr-auto">{state.target ? '最后观测已过期；' : '调试连接已断开；'}重新连接只恢复观察，不重放先前动作。</span><Button disabled={Boolean(state.busy)} onClick={() => void controller.reconnect(true)}>{state.target ? '重新连接并核对目标' : '重新连接调试器'}</Button></div>}
-        {selecting ? <TargetsView state={state} controller={controller} narrow={narrow} /> : <>
+        {selecting ? <TargetsView ui={context.ui} state={state} controller={controller} narrow={narrow} /> : <>
           {surface === 'process' && <ActivityView state={state} controller={controller} key={state.observers[0]?.sessionId} narrow={narrow} onLogs={logs} onData={data} onInspect={() => void pick()} onDetails={() => setSurface('details')} onTargets={() => setSurface('targets')} />}
           {surface === 'logs' && <TimelineView state={state} controller={controller} initialQuery={logQuery} />}
           {surface === 'tree' && <><div className="mb-4 flex flex-wrap items-center gap-3"><Button primary disabled={!canOperate || state.target?.kind !== 'browser'} onClick={() => void pick()}>在页面上选择</Button>
@@ -210,16 +220,16 @@ export function DebuggerApp({ controller, context }: { controller: DebuggerContr
         </>}
       </div>
       <footer className="relative flex min-h-9 shrink-0 items-center gap-3 border-t border-[var(--hairline)] bg-[var(--surface-chrome)] pl-5 pr-10 text-xs text-[color:var(--text-muted)]">
-        <span className="mr-auto min-w-0 truncate" title={state.notice}>{state.busy || (selecting ? '选择插件' : process
+        <span className="mr-auto min-w-0 truncate" title={state.notice}>{state.busy || (selecting ? state.sessionId ? '会话保留中' : '尚未开始调试' : process
           ? `正在观察 ${groups.length} 个插件 · ${paused ? '自动刷新已暂停' : state.activityFollowing ? '跟随最新' : current ? '已固定第 ' + current.sequence + ' 条' : '已停止跟随'}`
           : surface === 'report' ? `仅导出操作插件 · ${state.target && pluginName(state.target)}` : state.notice)}</span>
-        {process && <button type="button" className="shrink-0 text-[color:var(--foreground)]" onClick={() => { if (paused) void controller.refreshActivity(); setPaused(!paused); }}>{paused ? '继续刷新' : '暂停刷新'}</button>}
+        {process && <StudioTool className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 font-medium text-[color:var(--foreground)] hover:bg-[var(--studio-selected)]" onClick={() => { if (paused) void controller.refreshActivity(); setPaused(!paused); }}><StudioIcon name={paused ? 'play' : 'pulse'} />{paused ? '继续刷新' : '暂停刷新'}</StudioTool>}
         {state.busy && <Button onClick={() => controller.cancel()}>停止等待</Button>}
         <span role="status" className="sr-only">{keyboardRect ? '方向键每次8像素，Shift32像素；Enter应用，Esc取消' : state.notice}</span>
-        {keyboardRect && <button ref={sizeRef} type="button" className="text-[13px] font-medium text-[color:var(--studio-action-ink)]" onClick={() => setKeyboardRect(null)}>完成尺寸调整</button>}
-        <button type="button" aria-label="拖动调整调试面板尺寸" className="absolute right-0 bottom-0 flex size-7 touch-none cursor-se-resize items-center justify-center rounded-br-xl text-lg text-[color:var(--text-muted)] focus-visible:-outline-offset-2!"
+        {keyboardRect && <StudioTool ref={sizeRef} className="text-[13px] font-medium text-[color:var(--studio-action-ink)]" onClick={() => setKeyboardRect(null)}>完成尺寸调整</StudioTool>}
+        <StudioTool variant="handle" aria-label="拖动调整调试面板尺寸" className="absolute right-0 bottom-0 flex size-7 touch-none cursor-se-resize items-center justify-center rounded-br-xl text-lg text-[color:var(--text-muted)] focus-visible:-outline-offset-2!"
           onPointerDown={(event) => pointerStart('resize', event)} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd}
-          onKeyDown={(event) => { if (event.key.startsWith('Arrow')) { event.preventDefault(); setRect((current) => resizeByKey(current, event.key, event.shiftKey, viewport())); } }}>╱╱</button>
+          onKeyDown={(event) => { if (event.key.startsWith('Arrow')) { event.preventDefault(); setRect((current) => resizeByKey(current, event.key, event.shiftKey, viewport())); } }}>╱╱</StudioTool>
       </footer>
     </section>
     {state.open && state.busy?.startsWith('拾取') && <div role="status" className="fixed bottom-6 left-1/2 z-[2147483001] -translate-x-1/2 rounded-full border border-[var(--hairline)] bg-[var(--surface-raised)] px-5 py-3 text-sm shadow-lg">在页面上选择元素 · Esc 取消 <Button onClick={() => controller.cancel()}>取消选择</Button></div>}

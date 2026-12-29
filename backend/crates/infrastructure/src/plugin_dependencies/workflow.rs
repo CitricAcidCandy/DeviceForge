@@ -90,8 +90,8 @@ pub(super) fn view(
                         .is_some_and(|path| path.is_absolute() && path.is_file())
                 })
         });
-        let blocked_by_pinned =
-            policies.get(&id) == Some(&DependencyPolicy::Pinned) && overrides.get(&id) == Some(&true);
+        let blocked_by_pinned = policies.get(&id) == Some(&DependencyPolicy::Pinned)
+            && overrides.get(&id) == Some(&true);
         let can_prepare = (own_ready
             || !blocked_by_pinned
                 && dependency.sources.iter().any(|source| {
@@ -186,6 +186,8 @@ pub(super) fn view(
             .iter()
             .all(|dependency| !dependency.required || dependency.status == DependencyStatus::Ready),
         dependencies,
+        graph: (!target.manifest.plugins.is_empty() || !target.manifest.bundled.is_empty())
+            .then(DependencyGraph::default),
         repair_plan,
     })
 }
@@ -203,8 +205,7 @@ fn build_repair_plan(
         if dep.status == DependencyStatus::Ready {
             continue;
         }
-        let blocked_by_pinned =
-            dep.policy == DependencyPolicy::Pinned && dep.has_user_override;
+        let blocked_by_pinned = dep.policy == DependencyPolicy::Pinned && dep.has_user_override;
         let diagnostic = state.diagnostics.get(&dep.id);
         let selection = state.selected.get(&dep.id);
         let manifest_dep = target
@@ -241,10 +242,7 @@ fn build_repair_plan(
             dependency_id: dep.id.clone(),
             current_version: dep.version.clone(),
             required_version: dep.version_requirement.clone(),
-            message: dep
-                .message
-                .clone()
-                .unwrap_or_else(|| "依赖未就绪".into()),
+            message: dep.message.clone().unwrap_or_else(|| "依赖未就绪".into()),
         });
         if blocked_by_pinned {
             pinned_blocked_ids.push(dep.id.clone());
@@ -691,6 +689,14 @@ impl FilePluginDependencies {
 
 #[async_trait::async_trait]
 impl DependencyStore for FilePluginDependencies {
+    async fn graph(
+        &self,
+        request: GraphRequest,
+        runtime: RuntimeEvidence,
+    ) -> Result<DependencyGraph> {
+        self.work(move |store| store.dependency_graph(request, runtime))
+            .await
+    }
     async fn get(&self, target: DependencyTarget) -> Result<PluginDependencies> {
         self.work(move |store| {
             let target = store.resolve(target)?;
@@ -730,7 +736,8 @@ impl DependencyStore for FilePluginDependencies {
         context: ExecutionContext,
         progress: Arc<dyn ProgressReporter>,
     ) -> Result<PluginDependencies> {
-        self.repair_internal(request, cancel, context, progress).await
+        self.repair_internal(request, cancel, context, progress)
+            .await
     }
 
     async fn forget(&self, target: DependencyTarget) -> Result<()> {

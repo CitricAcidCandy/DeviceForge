@@ -10,20 +10,7 @@ MCP 调用 `deviceforge.get_plugin_development_guide`，参数 `{"target":"front
 
 ## 2. 配置发布规范
 
-### 谁需要发布权限
-
-消费端只订阅和监听，不持有令牌。无需登录或申请码。可信管理者在 Windows 本机宿主的市场 → 共享配置 → 发布授权，选可信市场源，填写插件 ID 和完整配置 ID 列表，用专用管理凭据一次授权本机 MCP。凭据由宿主按 Windows 账户、市场和插件加密保管，不是 Agent 身份隔离；仅连接信任的客户端。撤销在服务端生效，恢复需重新授权。不向 Agent、插件源码、日志或对话提供任何密钥。
-
-Agent 先确认 MCP 工具已上线，旧宿主仅支持诊断。调用 deviceforge.get_shared_config_revision {"id":"demo_colors"}，只有 found=false 才按首次发布处理。调用 deviceforge.publish_shared_config {"plugin_id":"demo_publisher","id":"demo_colors","version":"1.0.0","name":"Colors","schema_version":1,"schema":{"type":"object"},"content":{"color":"blue"}}。多个可用源时两步均指定同一 source（HTTPS、回环地址或已配置的可信局域网私有 IPv4 HTTP 地址；HTTP 明文传输凭据，仅用于可信网络）。更新传更高版本和基于原稿的 expected_revision，省略只用于首发。不要把最新 revision 直接套到旧稿上。revision_conflict 时对比历史和本地改动再合并。返回 verified=true 表示目录及资源回读一致，不代表消费端已热更新。超时或 verified=false 先查历史，禁止盲重发。configure_workstation_in_market 或 publisher_denied 请检查本机授权范围，不要向用户索取密钥。
-
-### 首发、升级和不重启验收
-
-1. 先对同一来源查目录和发布记录。以 demo_device_profiles 为例，确认 ID 未被占用后首发 1.0.0，expected_revision 为空串。201 后保存 details.revision 和 resource_id，下载原始字节验摘要。不要用业务 ID 做连通性测试，internal 也会占用版本。
-2. 订阅声明用 ^1.0.0，确认全局及单项自动更新开启、未锁版，读取 getSnapshot(id) 并注册 subscribe。修改一个未被本地覆盖的测试字段，用首版 details.revision 发布 1.0.1。每个 ID 分别跟踪修订；409 不自动覆盖，按第 8 节处理。
-3. 不重启插件，在下一轮同步后核对回调、快照版本和界面字段，再用 deviceforge.get_shared_config_diagnostics 确认无错误。未刷新先查来源、范围、锁定和覆盖，再手动 refresh 对比。外部发布不等于所有客户端即时收到 SSE。隔离测试中用旧 revision 尝试追加 1.0.2 应返回 409，历史仍只有两版。
-4. 匿名空请求返回 403 时，先让运维检查服务进程启动时是否加载了有效令牌，而非把令牌填进业务配置。启用后缺失或错误凭据应为 401；publisher 尝试归档仍为 403。
-
-可信发布端按上述市场源规则使用 `POST /api/v1/shared-configs/{id}`（别名 `/shared-configs/{id}`），Content-Type 为 application/json，Authorization 为 Bearer 加单次提供的令牌。资源服务启动时读取 `DEVICEFORGE_SHARED_CONFIG_PUBLISH_TOKEN`（publisher）和 `DEVICEFORGE_SHARED_CONFIG_ADMIN_TOKEN`（admin，另可设 archived=true），另支持专用 DEVICEFORGE_SHARED_CONFIG_GRANT_TOKEN 管理授权，开发者凭据随 x-deviceforge-plugin-id 按授权范围发布，管理凭据本身不能发布。普通 catalog 不能创建、覆盖或删除 shared 版本。
+可信发布端经 HTTPS 使用 `POST /api/v1/shared-configs/{id}`（别名 `/shared-configs/{id}`），Content-Type 为 application/json，Authorization 为 Bearer 加单次提供的令牌。资源服务启动时读取 `DEVICEFORGE_SHARED_CONFIG_PUBLISH_TOKEN`（publisher）和 `DEVICEFORGE_SHARED_CONFIG_ADMIN_TOKEN`（admin，另可设 archived=true），均未配置时禁写。普通 catalog 不能创建、覆盖或删除 shared 版本。
 
 ```json
 {

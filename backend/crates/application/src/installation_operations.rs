@@ -67,12 +67,12 @@ impl Executor for InstallationOperations {
         [
             (
                 "installation.install",
-                "安装完整功能插件",
+                "安装完整功能插件；先用 deviceforge.get_plugin_dependency_graph 预览并确认依赖清单，按 install_order 逐项安装缺失插件",
                 schema::<InstallationRequest>(),
             ),
             (
                 "installation.update",
-                "更新完整功能插件",
+                "更新完整功能插件；先预览新版本依赖图并确认缺失插件",
                 schema::<InstallationUpdate>(),
             ),
             (
@@ -82,12 +82,12 @@ impl Executor for InstallationOperations {
             ),
             (
                 "installation.enabled",
-                "更改完整功能插件启停",
+                "更改完整功能插件启停；停用前检查依赖图 reverse，告知影响并确认",
                 schema::<InstallationChange>(),
             ),
             (
                 "installation.uninstall",
-                "卸载完整功能插件并保留配置",
+                "卸载完整功能插件并保留配置；先检查依赖图 reverse，告知影响并确认，不级联卸载",
                 schema::<InstallationDelete>(),
             ),
             (
@@ -278,6 +278,17 @@ impl InstallationOperations {
             }
             _ => return Err(Error::NotFound(operation.into())),
         };
+        // 纯服务器提供者没有浏览器快照；安装、更新或重新启用成功后也应唤醒等待它的发布。
+        // 提供者已经提交，消费者恢复失败不能将这次提交误报为失败。
+        if matches!(
+            operation,
+            "installation.install" | "installation.update" | "installation.enabled"
+        ) && record.enabled
+            && record.status == InstallationStatus::Enabled
+            && let Err(error) = service.retry_waiting().await
+        {
+            tracing::warn!(release_id = %record.id, code = error.code(), "提供者已启用，待依赖发布恢复未完成");
+        }
         serde_json::to_value(record).map_err(|_| Error::Dependency("安装结果编码失败".into()))
     }
 }

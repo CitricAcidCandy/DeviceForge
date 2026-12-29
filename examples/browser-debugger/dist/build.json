@@ -1,9 +1,9 @@
 {
   "id": "deviceforge_debugger",
-  "version": "0.1.1",
-  "bytes": 222654,
-  "sha256": "61edecac8d8bd94c39ed9841e64a3e2cba344b96f73cdbb7f759a525bc2ff153",
-  "built_at": "2026-12-25T05:22:20.231Z",
+  "version": "0.1.2",
+  "bytes": 252022,
+  "sha256": "13db62383582b28dfbc77b3a200f534d91b18cc82252131e63b650ec3d6eb7e7",
+  "built_at": "2026-12-29T03:07:13.298Z",
   "source_files": 24,
   "validation": "构建身份；不代表本机浏览器或生产验收完成"
 }

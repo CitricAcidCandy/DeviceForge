@@ -1,3 +1,4 @@
+import { validateDependencies } from '@deviceforge/plugin-manifest';
 import { isDependencyIdentifier } from '../api/index.ts';
 import { fields, flag, list, pointer, relative, text, unique } from './manifest-fields.ts';
 import type { ReleaseDependency, ReleaseDependencyManifest, ReleaseDependencySource } from './dependency-types.ts';
@@ -81,7 +82,7 @@ function dependency(value: unknown, components: ReadonlySet<string>): ReleaseDep
 }
 
 export function parseDependencyManifest(value: unknown, components: ReadonlySet<string>): ReleaseDependencyManifest {
-  const item = fields(value, ['format_version', 'dependencies'], '统一依赖清单');
+  const item = fields(value, ['format_version', 'dependencies', 'plugins', 'bundled'], '统一依赖清单');
   if (item.format_version !== 1) throw new Error('统一依赖清单版本不受支持');
   const dependencies = list(item.dependencies ?? [], 128, '统一依赖').map((value) => dependency(value, components));
   unique(dependencies.map((item) => item.id), '依赖标识');
@@ -98,7 +99,13 @@ export function parseDependencyManifest(value: unknown, components: ReadonlySet<
     done.add(id);
   }
   dependencies.forEach((item) => visit(item.id));
-  return { format_version: 1, dependencies };
+  const declarations = validateDependencies({ ...item, dependencies: [] });
+  return { format_version: 1, dependencies,
+    ...(declarations.plugins ? { plugins: declarations.plugins.map(plugin => ({
+      version_requirement: '*', required: true, source: 'market', ...plugin,
+      fallback: plugin.fallback ?? null, services: plugin.services ?? [], extension_points: plugin.extension_points ?? [],
+    })) } : {}),
+    ...(declarations.bundled ? { bundled: declarations.bundled } : {}) };
 }
 
 export function isRemoteDependencySource(value: ReleaseDependencySource): boolean {

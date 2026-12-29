@@ -539,45 +539,86 @@ impl InstallationService {
 
     /// 启动时恢复持久化启用状态；缺少账号输入时保持明确的待配置状态。
     pub async fn restore(self: &Arc<Self>) -> Result<()> {
+        self.restore_releases(false).await
+    }
+
+    /// 提供者新上线时只重试已有启用意图的待依赖发布，不重新安装工具或启用已停用插件。
+    pub async fn retry_waiting(self: &Arc<Self>) -> Result<()> {
+        self.restore_releases(true).await
+    }
+
+    async fn restore_releases(self: &Arc<Self>, waiting_only: bool) -> Result<()> {
         let service = self.clone();
         self.plugins
             .serialized(move |plugins| async move {
-                for release in service.store.list().await? {
-                    if !release.enabled || release.requires_recovery() {
-                        continue;
-                    }
-                    let ready = service.prepare_dependencies(&release, false, CancellationToken::new(), Default::default(), Arc::new(apk_domain::NoProgress)).await;
-                    if !ready.as_ref().is_ok_and(|ready| *ready) {
-                        if let Err(error) = ready {
-                            tracing::warn!(release_id = %release.id, error = %error, "单个发布依赖恢复失败，继续恢复其他发布");
-                        }
-                        service.store.dependencies_required(&release.id, &release.revision).await?;
-                        continue;
-                    }
-                    if service.requires_configuration(&release).await? {
-                        service
-                            .store
-                            .configuration_required(&release.id, &release.revision)
-                            .await?;
-                    } else if service.enable(&plugins, &release).await.is_err() {
-                        let current = service.store.get(&release.id).await?;
-                        if current.status != InstallationStatus::RecoveryBlocked {
-                            // 恢复失败可以隔离到单个发布，持久化失败本身必须继续上报。
-                            service
-                                .store
-                                .recovery_blocked(
-                                    &current.id,
-                                    &current.revision,
-                                    "startup_activation",
-                                    "启动时无法恢复已启用组件",
-                                )
-                                .await?;
+                let mut pending: Vec<_> = service.store.list().await?.into_iter()
+                    .filter(|release| release.enabled && !release.requires_recovery()
+                        && (!waiting_only || release.status == InstallationStatus::DependenciesRequired))
+                    .collect();
+                let mut scan = !waiting_only;
+                while !pending.is_empty() {
+                    let mut deferred = Vec::new();
+                    let mut progressed = false;
+                    for release in pending {
+                        let ready = service.restore_readiness(&release, scan).await;
+                        if !ready.as_ref().is_ok_and(|ready| *ready) {
+                            if let Err(error) = ready {
+                                tracing::warn!(release_id = %release.id, error = %error, "单个发布依赖恢复失败，继续恢复其他发布");
+                            }
+                            deferred.push(release);
+                        } else if service.requires_configuration(&release).await? {
+                            service.store.configuration_required(&release.id, &release.revision).await?;
+                        } else if service.enable(&plugins, &release).await.is_err() {
+                            let current = service.store.get(&release.id).await?;
+                            if current.status != InstallationStatus::RecoveryBlocked {
+                                service.store.recovery_blocked(
+                                    &current.id, &current.revision, "startup_activation",
+                                    "无法恢复已启用组件",
+                                ).await?;
+                            }
+                        } else {
+                            progressed = true;
                         }
                     }
+                    if !progressed {
+                        for release in deferred {
+                            if release.status != InstallationStatus::DependenciesRequired {
+                                service.store.dependencies_required(&release.id, &release.revision).await?;
+                            }
+                        }
+                        break;
+                    }
+                    pending = deferred;
+                    scan = false;
                 }
                 Ok(())
             })
             .await
+    }
+
+    async fn restore_readiness(&self, release: &InstalledRelease, scan: bool) -> Result<bool> {
+        if scan {
+            return self
+                .prepare_dependencies(
+                    release,
+                    false,
+                    CancellationToken::new(),
+                    Default::default(),
+                    Arc::new(apk_domain::NoProgress),
+                )
+                .await;
+        }
+        let Some(service) = self.dependencies.get() else {
+            return Ok(true);
+        };
+        use apk_domain::plugin_dependencies::{DependencyTarget, DependencyTargetKind};
+        Ok(service
+            .get(DependencyTarget {
+                kind: DependencyTargetKind::Release,
+                id: release.id.clone(),
+            })
+            .await?
+            .ready)
     }
     pub async fn reconcile_startup(self: &Arc<Self>) -> Result<()> {
         self.restore().await

@@ -1,8 +1,10 @@
 # MCP 插件开发指南
 
-## 当前版本：HostContext 可选扩展（SDK 0.6.0，指南 16）
+## 当前版本：插件依赖（SDK 0.7.0，指南 17）
 
-宿主当前 `guide_version=16`、`guide_compatibility_version=16`，浏览器 SDK 0.6.0（工作树）、apiVersion 2。在线缓存按版本隔离至 `plugin-guides/v16/current.json`。下方带日期的旧版本构建和在线更新记录仅为历史，不代表当前服务已升级。
+宿主当前 `guide_version=17`、`guide_compatibility_version=17`，浏览器 SDK 0.7.0、apiVersion 2。在线缓存按版本隔离至 `plugin-guides/v17/current.json`。下方带日期的旧版本构建和在线更新记录仅为历史，不代表当前服务已升级。
+
+双端使用 `topic=dependencies`。正式声明见 `dependencies.plugins`、`dependencies.dependencies` 和 `dependencies.bundled`，不读取市场描述；可选依赖用 required=false 和 fallback。通过 `deviceforge.get_plugin_dependency_graph` 预览并确认安装顺序，按序调用 `installation.install`，等待任务结束并核对启用状态。用 `deviceforge.get_plugin_dependencies` 检查实际 graph 与 ready；工具沿用 `dependency.scan`、`dependency.install`、`dependency.repair`。停用或卸载前先检查 reverse。Studio 控件指南 `frontend/studio-ui` 由宿主单独维护，不计入 SDK 的 16 篇正文。
 
 `permissions`（按目标申请、撤销几何权限）、`storage`（分区明文存储）、`workbench`（菜单与状态栏）、`windows`（同源工作台窗口）、`capabilities`（按版本提供与解析能力）均需独立探测 `version === 1` 和所需函数。接口见 `frontend/sdk`，示例与验收见 `frontend/examples`、`frontend/validation`。下方 v15 定位会话保留为历史示例。
 

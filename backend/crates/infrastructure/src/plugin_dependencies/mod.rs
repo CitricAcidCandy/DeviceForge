@@ -6,6 +6,7 @@ mod download;
 mod environment;
 mod failures;
 mod files;
+mod graph;
 mod local_index;
 mod preparation;
 mod state;

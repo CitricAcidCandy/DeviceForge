@@ -54,6 +54,25 @@ pub(crate) fn validate(
     manifest
         .validate()
         .map_err(|_| invalid("发布清单规则校验失败"))?;
+    // 预览索引必须与不可变 release.json 一致；旧工具发布仍允许缺少索引。
+    if let Some(index) = entry.details.get("dependencies") {
+        let preview: deviceforge_plugin_dependencies::DependencyManifest =
+            serde_json::from_value(index.clone()).map_err(|_| invalid("市场依赖索引无效"))?;
+        preview
+            .validate()
+            .map_err(|_| invalid("市场依赖声明无效"))?;
+        if serde_json::to_value(preview).ok()
+            != serde_json::to_value(manifest.dependencies.clone().unwrap_or_default()).ok()
+        {
+            return Err(invalid("市场依赖索引与发布清单不一致"));
+        }
+    } else if manifest
+        .dependencies
+        .as_ref()
+        .is_some_and(|d| !d.plugins.is_empty() || !d.bundled.is_empty())
+    {
+        return Err(invalid("市场条目缺少插件或内置依赖索引"));
+    }
     if Some(u64::from(manifest.format_version)) != format_version
         || manifest.host_api_version != 2
         || manifest.id != entry.id

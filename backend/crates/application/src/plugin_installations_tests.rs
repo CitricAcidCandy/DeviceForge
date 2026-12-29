@@ -608,6 +608,36 @@ async fn failed_new_component_restores_previous_release_and_pre_cancel_does_not_
 }
 
 #[tokio::test]
+async fn retry_waiting_only_reactivates_enabled_intent() {
+    for (enabled, status, activated) in [
+        (false, InstallationStatus::DependenciesRequired, false),
+        (true, InstallationStatus::ConfigurationRequired, false),
+        (true, InstallationStatus::DependenciesRequired, true),
+    ] {
+        let mut release = release("feature", 'a');
+        release.enabled = enabled;
+        release.status = status;
+        let (service, store, _) = setup(release.clone(), Some(release));
+        service.retry_waiting().await.unwrap();
+        service.retry_waiting().await.unwrap();
+        let current = store.get("feature").await.unwrap();
+        assert_eq!(current.enabled, enabled);
+        assert_eq!(
+            current.status,
+            if activated {
+                InstallationStatus::Enabled
+            } else {
+                status
+            }
+        );
+        assert_eq!(
+            store.successful.lock().unwrap().len(),
+            usize::from(activated)
+        );
+    }
+}
+
+#[tokio::test]
 async fn startup_skips_blocked_release_and_keeps_enabled_intent() {
     let mut blocked = release("feature", 'a');
     blocked.enabled = true;

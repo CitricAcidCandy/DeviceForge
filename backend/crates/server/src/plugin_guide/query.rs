@@ -26,8 +26,10 @@ pub(crate) async fn current(
                 .filter(move |document| document.target == side && document.topic == topic)
         })
         .collect();
-    response["documents"] =
-        serde_json::to_value(documents).map_err(|_| Error::Invalid("指南正文无法编码".into()))?;
+    if topic != "studio-ui" {
+        response["documents"] = serde_json::to_value(documents)
+            .map_err(|_| Error::Invalid("指南正文无法编码".into()))?;
+    }
     let metadata = metadata(&view);
     for (key, value) in metadata.as_object().expect("指南元数据为对象") {
         response[key] = value.clone();
@@ -120,13 +122,40 @@ pub(super) fn get(input: Value, host_version: &str) -> Result<Value> {
         notes
             .as_array_mut()
             .unwrap()
-            .push(json!(deviceforge_plugin_guide::frontend::PLUGIN_FINDER));
+            .extend([
+                json!(deviceforge_plugin_guide::frontend::PLUGIN_FINDER),
+                json!("宿主验收：context.plugins.list() 的结果按插件不可变修订隔离，未带修订的旧包不跨刷新复用，定位时重新校验。核对 function_index.items 和列表返回的 items, counts, excluded, merged；锚点的 sources?: readonly 数组用于自动关联，同提供者同目标主动声明优先。"),
+            ]);
     }
-    if response["target"] != "backend" {
+    if matches!(response["topic"].as_str(), Some("manifest" | "dependencies" | "packaging")) {
+        response["hint"] = json!("顶层 dependencies 对象中 plugins 声明插件，dependencies 声明环境工具，bundled 记录随包库；可选依赖用 required=false。完整示例见 topic=dependencies。先用 deviceforge.get_plugin_dependency_graph 预览，用户确认后按 install_order 安装，再核对真实服务和扩展点。");
+    }
+    if response["topic"] == "studio-ui" {
+        response["studio_ui_source"] = json!("host");
+        if response["target"] != "backend" {
+            response["hint"] = json!("先用 @deviceforge/business-kit/react 公共组件；密集面板优先轻量操作。正文见 documents，若截断按 next 续读。");
+        }
+    } else if response["target"] != "backend" {
+        if matches!(
+            response["topic"].as_str(),
+            Some("overview" | "examples" | "sdk")
+        ) {
+            // 默认 Index 的纯文本预览会折叠 documents 和 runtime_notes，只展示顶层 hint 等字段。
+            response["hint"] = json!("有界面先查 topic=studio-ui（result.detail=full）。优先用 @deviceforge/business-kit/react；控件选型见 studio_ui。");
+            response["studio_ui"] = json!({
+                "first": "有界面先查 topic=studio-ui。先列操作与状态，再选公共控件；不得照抄协议示例的裸 HTML 作为界面。缺能力先核对配套版本，再补公共变体。",
+                "import": "@deviceforge/business-kit/react",
+                "actions": "WorkbenchButton / WorkbenchIconButton / WorkbenchSplitButton",
+                "fields": "WorkbenchInput / WorkbenchTextarea / WorkbenchSearch / WorkbenchSelect",
+                "selection": "WorkbenchSegments / WorkbenchFilters / WorkbenchSwitch",
+                "layout": "WorkbenchChoiceCard / WorkbenchFeatureCard / WorkbenchDisclosure",
+                "feedback": "WorkbenchNotice / WorkbenchTimeline / WorkbenchProgressRing"
+            });
+        }
         let note = match response["topic"].as_str() {
             Some("sdk" | "examples") => Some(include_str!("studio-ui.md")),
             Some("overview" | "validation") => Some(
-                "Studio UI 统一设计语言，不统一外形。查询当前 target 的 sdk 或 examples 主题，在 runtime_notes 查看公共控件选型、主题适配与可调用的 TSX 示例。功能目录查 sdk 的 featureIndex 和 examples 的静态声明，诊断查 validation 的 function_index。",
+                "Studio UI 统一设计语言，不统一外形。先查 studio-ui 选公共组件、核对主题和 TSX 示例。功能目录查 sdk 的 featureIndex 和 examples 的静态声明，诊断查 validation 的 function_index。",
             ),
             _ => None,
         };
@@ -138,7 +167,7 @@ pub(super) fn get(input: Value, host_version: &str) -> Result<Value> {
                 .or_insert_with(|| json!([]))
                 .as_array_mut()
                 .unwrap()
-                .push(json!(note));
+                .insert(0, json!(note));
         }
     }
     Ok(response)
@@ -160,6 +189,17 @@ mod tests {
                 let notes = result["runtime_notes"].to_string();
                 let browser = target != "backend";
                 let full = browser && matches!(topic, "sdk" | "examples");
+                let quick = browser && matches!(topic, "overview" | "sdk" | "examples");
+                assert_eq!(result["studio_ui"].is_object(), quick);
+                if quick {
+                    assert!(result["hint"].as_str().unwrap().contains("studio-ui"));
+                    assert!(
+                        result["studio_ui"]["actions"]
+                            .as_str()
+                            .unwrap()
+                            .contains("WorkbenchButton")
+                    );
+                }
                 assert_eq!(
                     notes.contains("统一设计语言"),
                     browser && topic != "manifest"

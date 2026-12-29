@@ -35,7 +35,7 @@ export async function verifyDelivery(directory, target, report) {
   if (manifest.id !== report.id || manifest.version !== report.version ||
       !same(await readJson(join(directory, 'pack-report.json'), 1024 * 1024), report) ||
       typeof report.archive !== 'string' || dirname(report.archive) !== target ||
-      !/^[a-z0-9._-]+\.zip$/u.test(basename(report.archive)))
+      !/^[a-z0-9._+-]+\.zip$/u.test(basename(report.archive)))
     throw new Error('准备报告与最终发布身份不一致');
   await verifyFile(join(directory, basename(report.archive)), { size: report.size, sha256: report.sha256 });
 }

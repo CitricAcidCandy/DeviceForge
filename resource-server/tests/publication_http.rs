@@ -827,3 +827,23 @@ async fn resource_head_and_conditional_get_do_not_hide_missing_or_truncated_file
         }
     }
 }
+
+#[tokio::test]
+async fn plugin_dependency_index_matches_immutable_release() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = router(Store::open(directory.path()).unwrap());
+    upload(&app, b"component").await;
+    let mut value = manifest();
+    value["format_version"] = json!(2);
+    value["tools"] = json!([]);
+    value["dependencies"] = json!({"format_version":1,"plugins":[
+        {"id":"provider","name":"提供者","purpose":"查询","services":["provider.api.query@1"]}
+    ]});
+    let mut catalog = entry(&app, &value).await;
+    assert_unpublished(&app, &catalog, StatusCode::BAD_REQUEST).await;
+    catalog["details"]["dependencies"] = json!({"format_version":1});
+    assert_unpublished(&app, &catalog, StatusCode::BAD_REQUEST).await;
+    catalog["details"]["dependencies"] = value["dependencies"].clone();
+    let response = request(&app, Method::POST, "/api/v1/catalog", Some(&catalog)).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+}

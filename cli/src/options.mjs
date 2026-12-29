@@ -22,6 +22,7 @@ export const help = `DeviceForge · 设备工坊
       deviceforge plugin finalize <实际准备回执.json>
       deviceforge plugin plan <打包目录> --server 资源服务地址
       deviceforge plugin publish <打包目录> --server 资源服务地址
+      市场 ID 安装和更新可加 --optional-plugins ID,ID 及 --confirm-plugins 计划摘要
       deviceforge plugin install <ID[@latest|@具体版本]> [--marketplace-url 市场地址] [--api-url 服务地址]
       deviceforge plugin update <发布ID> <ID[@latest|@具体版本]> --expected-revision 旧修订 [--marketplace-url 市场地址] [--api-url 服务地址]
       deviceforge plugin install <release.json完整URL|离线ZIP> [--api-url 服务地址] [--release-id ID --release-version 版本 --manifest-sha256 摘要]
@@ -174,6 +175,8 @@ export function parseOptions(args, environment = process.env) {
         '--dry-run',
         '--dependency-ids',
         '--confirm',
+        '--optional-plugins',
+        '--confirm-plugins',
       ].includes(key) ||
       seen.has(key) ||
       !value ||
@@ -194,6 +197,18 @@ export function parseOptions(args, environment = process.env) {
       if (command === 'plugin.cleanup')
         throw new Error('清理位置由服务器用户目录决定，不接受 --data-dir');
       options.dataDirectory = resolve(value);
+    } else if (key === '--confirm-plugins' || key === '--optional-plugins') {
+      if (!['plugin.install', 'plugin.update'].includes(command) ||
+          /^(?:https?:\/\/)|\.zip$/i.test(options.source))
+        throw new Error('插件依赖计划选项只用于按市场 ID 安装或更新');
+      if (key === '--confirm-plugins') {
+        if (!/^[a-f0-9]{64}$/.test(value)) throw new Error('确认需要计划 SHA-256');
+        options.confirmPlugins = value;
+      } else {
+        const ids = value.split(',');
+        if (!ids.every(id => /^[a-z0-9][a-z0-9._-]{0,98}$/.test(id))) throw new Error('可选插件 ID 无效');
+        options.optionalPlugins = [...new Set(ids)];
+      }
     } else if (key === '--confirm') {
       if (!migration || !/^[a-f0-9]{64}$/.test(value))
         throw new Error('--confirm 只用于迁移，值必须为64位小写计划摘要 SHA-256');

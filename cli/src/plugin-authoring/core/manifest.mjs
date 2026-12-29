@@ -67,7 +67,7 @@ export function normalizeManifest(value) {
     id: declaration.id, version: declaration.version, name: declaration.name, description: declaration.description,
     components: declaration.components.map(({ id, kind, version }) => ({ id, kind, version, variants: [] })),
     tools: [], requirements: declaration.requirements ?? [],
-    dependencies: declaration.dependencies ?? { format_version: 1, dependencies: [] },
+    dependencies: declaration.dependencies == null ? { format_version: 1, dependencies: [] } : { dependencies: [], ...declaration.dependencies },
   }, { source: true });
   const dependencyFiles = fields(declaration.dependency_files ?? {}, release.dependencies.dependencies.map((item) => item.id), 'dependency_files');
   for (const values of Object.values(dependencyFiles)) for (const entry of Array.isArray(values) ? values : [values]) {

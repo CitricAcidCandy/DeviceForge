@@ -17,6 +17,7 @@ fn target() -> DependencyTarget {
 
 fn view(required: bool, ready: bool, installable: bool) -> PluginDependencies {
     PluginDependencies {
+        graph: None,
         target: target(),
         revision: "a".repeat(64),
         ready: ready || !required,
@@ -157,10 +158,15 @@ async fn configuration_patch_and_reset_trigger_dependency_rescan() {
     struct MockConfigStore;
     #[async_trait]
     impl apk_domain::plugin_configurations::PluginConfigurationStore for MockConfigStore {
-        async fn list(&self) -> Result<Vec<apk_domain::plugin_configurations::PluginConfiguration>> {
+        async fn list(
+            &self,
+        ) -> Result<Vec<apk_domain::plugin_configurations::PluginConfiguration>> {
             Ok(vec![])
         }
-        async fn get(&self, id: &str) -> Result<apk_domain::plugin_configurations::PluginConfiguration> {
+        async fn get(
+            &self,
+            id: &str,
+        ) -> Result<apk_domain::plugin_configurations::PluginConfiguration> {
             Ok(apk_domain::plugin_configurations::PluginConfiguration {
                 kind: "server".into(),
                 id: id.into(),
@@ -174,13 +180,26 @@ async fn configuration_patch_and_reset_trigger_dependency_rescan() {
                 source: apk_domain::plugin_configurations::ConfigurationSource::Managed,
             })
         }
-        async fn patch(&self, id: &str, _: u64, _: Value) -> Result<apk_domain::plugin_configurations::PluginConfiguration> {
+        async fn patch(
+            &self,
+            id: &str,
+            _: u64,
+            _: Value,
+        ) -> Result<apk_domain::plugin_configurations::PluginConfiguration> {
             self.get(id).await
         }
-        async fn reset(&self, id: &str, _: u64) -> Result<apk_domain::plugin_configurations::PluginConfiguration> {
+        async fn reset(
+            &self,
+            id: &str,
+            _: u64,
+        ) -> Result<apk_domain::plugin_configurations::PluginConfiguration> {
             self.get(id).await
         }
-        async fn mark_applied(&self, id: &str, _: u64) -> Result<apk_domain::plugin_configurations::PluginConfiguration> {
+        async fn mark_applied(
+            &self,
+            id: &str,
+            _: u64,
+        ) -> Result<apk_domain::plugin_configurations::PluginConfiguration> {
             self.get(id).await
         }
         async fn invocation_path(&self, _: &str) -> Result<Option<std::path::PathBuf>> {
@@ -212,15 +231,49 @@ async fn configuration_patch_and_reset_trigger_dependency_rescan() {
         }
     }
     let catalog = Arc::new(MockCatalog);
-    let plugins = crate::plugin_lifecycle::PluginService::new(app.clone(), catalog, Default::default());
+    let plugins =
+        crate::plugin_lifecycle::PluginService::new(app.clone(), catalog, Default::default());
     let configs = crate::plugin_configurations::PluginConfigurationService::new(
         Arc::new(MockConfigStore),
         plugins,
     );
     configs.bind_dependencies(dependencies).unwrap();
-    configs.patch("third-party", 1, serde_json::json!({})).await.unwrap();
+    configs
+        .patch("third-party", 1, serde_json::json!({}))
+        .await
+        .unwrap();
     assert_eq!(store.scans.load(Ordering::SeqCst), 1);
     configs.reset("third-party", 1).await.unwrap();
     assert_eq!(store.scans.load(Ordering::SeqCst), 2);
     app.shutdown().await.unwrap();
+}
+
+#[test]
+fn browser_lease_refresh_is_idempotent_and_expired_evidence_is_not_reused() {
+    let service = DependencyService::new(Arc::new(Store {
+        scanned: view(true, true, false),
+        scans: AtomicUsize::new(0),
+        installs: AtomicUsize::new(0),
+    }));
+    let mut evidence = BrowserEvidence {
+        session: "window".into(),
+        plugins: vec![BrowserProvider {
+            id: "workspace".into(),
+            version: "1.0.0".into(),
+            extension_points: vec!["workspace.tools@1".into()],
+        }],
+    };
+    assert!(service.report_browser(evidence.clone()).unwrap());
+    assert!(!service.report_browser(evidence.clone()).unwrap());
+    evidence.plugins[0].extension_points.clear();
+    assert!(service.report_browser(evidence.clone()).unwrap());
+    service
+        .browsers
+        .lock()
+        .unwrap()
+        .get_mut("window")
+        .unwrap()
+        .0 -= Duration::from_secs(46);
+    assert!(service.live_browsers().unwrap().is_empty());
+    assert!(service.report_browser(evidence).unwrap());
 }

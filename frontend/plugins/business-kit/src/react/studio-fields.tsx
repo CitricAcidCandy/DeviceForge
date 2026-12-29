@@ -2,21 +2,18 @@ import { controlProps, type ControlAttributes } from './control.ts';
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { Eye, EyeOff, LoaderCircle } from 'lucide-react';
 import { hostUi } from '@deviceforge/plugin-sdk';
+import { actionFace } from './action-face.tsx';
 
 type ButtonProps = ControlAttributes & Omit<ComponentProps<ReturnType<typeof hostUi>['Button']>, 'variant' | 'asChild' | 'size'>;
 
 export function WorkbenchButton({ tone = 'primary', shape = 'pill', icon, busy, children, className, disabled, type = 'button', ...props }:
   ButtonProps & { tone?: 'primary' | 'secondary' | 'quiet' | 'danger'; shape?: 'pill' | 'link' | 'stub' | 'leaf'; icon?: ReactNode; busy?: boolean }) {
   const { Button, cn } = hostUi();
-  const needsSymbol = shape === 'link' || shape === 'stub';
-  const outline = tone === 'quiet' || (needsSymbol && !icon) ? 'pill' : shape;
+  const face = actionFace(tone === 'quiet' ? 'pill' : shape, icon, children,
+    busy ? <LoaderCircle className="motion-safe:animate-spin" /> : icon);
   return <Button {...props} {...controlProps(props, props['aria-label'] ?? children)} type={type} variant="ghost" disabled={!!disabled || !!busy} aria-busy={busy}
-    className={cn('studio-action-button', className)} data-tone={tone} data-shape={outline}>
-    {(busy || icon) && <span aria-hidden className="studio-action-symbol">
-      {busy ? <LoaderCircle className="motion-safe:animate-spin" /> : icon}
-    </span>}
-    <span>{children}</span>
-  </Button>;
+    className={cn('studio-action-button', className)} data-tone={tone}
+    {...face} />;
 }
 
 export function WorkbenchIconButton({ label, children, className, shape = 'circle', ...props }:

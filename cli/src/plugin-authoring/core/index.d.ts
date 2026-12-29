@@ -29,7 +29,14 @@ export interface Dependency {
   probe?: { entry: string; args?: string[]; pattern: string; timeout_ms?: number };
   bindings?: { component_id?: string; config_pointer: string; entry: string }[];
 }
-export interface Dependencies { format_version: 1; dependencies: Dependency[] }
+export interface PluginDependency {
+  id: string; name: string; version_requirement?: string; required?: boolean; purpose: string;
+  services?: string[]; extension_points?: string[]; fallback?: string; source?: 'market' | 'manual';
+}
+export interface BundledDependency { id: string; name: string; version: string; purpose: string }
+export interface Dependencies {
+  format_version: 1; dependencies: Dependency[]; plugins?: PluginDependency[]; bundled?: BundledDependency[];
+}
 export interface DependencyFile {
   file: string; platform: string; version: string; format: 'zip' | 'tgz' | 'file';
   entries: Record<string, string>; sha256?: string; size?: number;
@@ -65,6 +72,6 @@ export function componentMetadata(declaration: Manifest, component: Component, d
 export function validateRelease(value: unknown, options?: { source?: boolean }): Release;
 export function releaseResources(value: Release): Variant[];
 export function relativePath(value: unknown): string;
-export function validateDependencies(value: unknown, options?: { components?: Set<string>; owner?: string }): Dependencies;
+export function validateDependencies(value: unknown, options?: { components?: Set<string>; owner?: string; releaseId?: string }): Dependencies;
 export function compatibleDependencyVersion(requirement: string, actual: string): boolean;
 export function dependencyUrl(source: DependencySource): URL | null;

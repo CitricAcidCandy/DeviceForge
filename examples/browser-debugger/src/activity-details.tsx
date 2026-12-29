@@ -1,5 +1,5 @@
 import { pluginKey, pluginName } from './plugin-groups.ts';
-import { StudioStatus } from '../../../frontend/src/components/StudioControls/index.tsx';
+import { StudioStatus, StudioTool } from '../../../frontend/src/components/StudioControls/index.tsx';
 import * as React from 'react';
 import type { DebuggerController, DebuggerState } from './controller.ts';
 import { activityRecord, activitySteps } from './activity-presentation.ts';
@@ -53,12 +53,12 @@ export function ActivityDetails({ item, state, controller, compact, onData, onDe
         : !detail ? <p className="rounded-lg bg-[var(--muted)] p-5 text-sm text-[color:var(--text-muted)]">尚未取得这条调用的详情。</p> : <>
           {detail.tool === 'automation_run' && <div className={`${compact ? 'mb-3' : 'mb-4'} space-y-1`} aria-label="当前计划步骤">
             {pending ? <p className="rounded-lg bg-[var(--muted)] px-4 py-4 text-sm text-[color:var(--text-muted)]">计划执行中，等待最终回执。</p>
-              : steps.map((step, index) => <button key={step.id || index} type="button" aria-pressed={selected?.id === step.id}
+              : steps.map((step, index) => <StudioTool variant="row" key={step.id || index} aria-pressed={selected?.id === step.id}
                 onClick={() => setStepId(step.id)} className={`${selected?.id === step.id ? 'border-[var(--hairline-strong)] bg-[var(--studio-selected)]' : 'border-[var(--hairline)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)]'} ${compact ? 'min-h-8 px-2 py-1.5 text-xs' : 'min-h-12 px-4 py-3 text-[13px]'} flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md border text-left`}>
                 <span className="font-mono text-xs text-[color:var(--text-faint)]">{String(index + 1).padStart(2, '0')}</span>
                 <span className="mr-auto min-w-0 break-words font-medium">{step.label}</span>
                 <span className={`shrink-0 text-xs ${activityTone[step.tone]}`}>{step.status}</span>
-              </button>)}
+              </StudioTool>)}
           </div>}
           {!pending && <div className={`${compact ? 'space-y-2 p-3' : 'space-y-4 p-5'} rounded-lg ${selected?.tone === 'error' || record.tone === 'error' ? 'bg-[var(--destructive)]/5' : 'bg-[var(--muted)]'}`}>
             <h4 className={`${compact ? 'text-[13px]' : 'text-base'} font-semibold ${activityTone[selected?.tone ?? 'neutral']}`}>{stale ? '最后观测内容' : selected?.status ?? '调用已返回'}</h4>

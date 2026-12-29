@@ -1,3 +1,4 @@
+import { validateGraphDeclarations } from './plugin-authoring/core/dependencies.mjs';
 import { join } from 'node:path';
 import { readJson, regularFile } from './paths.mjs';
 
@@ -38,6 +39,7 @@ async function readDependencies(root) {
       throw new Error('dependencies.json 依赖标识、必需标记或公开入口无效');
     ids.add(dependency.id);
   }
+  validateGraphDeclarations(manifest);
   return { ...manifest, dependencies };
 }
 

@@ -27,9 +27,17 @@ export function MarketplacePage({
   active?: boolean;
 }) {
   const [tab, setTab] = useState('discover');
-  const market = useMarketplace(services, active, tab === 'installed', true);
+  const baseMarket = useMarketplace(services, active, tab === 'installed', true);
   const migration = useMigrationWorkspace(services, active);
   const [studioOperation, setStudioOperation] = useState<StudioOperation>(null);
+  const market = {
+    ...baseMarket,
+    setInstallationEnabled(id: string, revision: string, enabled: boolean, confirmed = false) {
+      if (enabled || confirmed) return baseMarket.setInstallationEnabled(id, revision, enabled);
+      const entry = baseMarket.installedEntries.find(item => item.entry.id === id && isReleaseEntry(item.entry))?.entry;
+      if (entry) setStudioOperation({ kind: 'removal', entry, id, revision, pluginKind: 'release', removable: false });
+    },
+  };
   const [selected, setSelected] = useState<MarketplaceEntry | null>(null);
   const [detailOrigin, setDetailOrigin] = useState<{
     readonly key: string;
@@ -99,7 +107,7 @@ export function MarketplacePage({
     const enabled = market.enabledOperations.get(enabledKey);
     const installed = item?.installed ?? (inspected ? installedEntry(inspected, market.packages, market.installations) : undefined);
     const configurationAvailable = !!inspected && !bundled && entryConfigurationTargets(inspected, market.installations).length > 0;
-    return <StudioInspector
+    return <StudioInspector services={services}
       activity={<StudioActivity action={market.action} progress={market.installationProgress} />}
       initialPanel={detailOrigin?.kind === 'install' ? 'update' : 'overview'}
       entry={active ? inspected : null}
@@ -179,7 +187,7 @@ export function MarketplacePage({
         setSelected(inspected);
         setDetailOrigin((origin) => origin ? { ...origin, kind: 'install', installedVersion: installed?.version ?? null, installationRevision: installation?.revision ?? null } : origin);
       }}
-      onInstall={() => { if (inspected) market.install(inspected); }}
+      onInstall={plan => { if (inspected) market.install(inspected, plan); }}
       onMigrate={inspected && isReleaseEntry(inspected) && !inspected.metadataIssues?.length && inspected.resource_id
         ? () => { migration.open(inspected, detailOrigin?.target, detailOrigin?.fallback); setSelected(null); } : undefined}
     />;
@@ -245,7 +253,7 @@ export function MarketplacePage({
       {market.batchLabel || market.batchResult ? <BatchActivity market={market} /> : <ActionFeedback {...market.action} />}
       <StudioEnabledActivity market={market} />
       {!selected && !studioOperation && !market.batchLabel && <StudioActivity action={market.action} progress={market.installationProgress} />}
-      <MarketplaceOperations operation={studioOperation} services={services} market={market} visible={active} onClose={() => setStudioOperation(null)} />
+      <MarketplaceOperations operation={studioOperation} services={services} market={baseMarket} visible={active} onClose={() => setStudioOperation(null)} />
     </section>
     </div>
   );

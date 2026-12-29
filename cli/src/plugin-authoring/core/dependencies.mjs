@@ -71,8 +71,48 @@ export function compatibleDependencyVersion(requirement, actual) {
   return requirement.replace(/^=/, '').trim() === actual;
 }
 
-export function validateDependencies(value, { components, owner } = {}) {
-  fields(value, ['format_version', 'dependencies'], '依赖清单');
+// Rust semver::VersionReq 采用逗号连接比较项，不支持 npm 的 || 或连字符区间。
+function pluginRange(value) {
+  return text(value, 128) && value.split(',').every((term) =>
+    /^(?:[*xX]|(?:[=<>~^]|[<>]=)?\s*\d+(?:\.(?:\d+|[xX*])){0,2}(?:[-+][\w.+-]+)?)$/.test(term.trim()) &&
+    semver.validRange(term) !== null) && (!/[xX*]/.test(value) || !value.includes(',') || !value.split(',').some(v => /^[xX*]$/.test(v.trim())));
+}
+
+export function validateGraphDeclarations(value, releaseId) {
+  for (const group of ['plugins', 'bundled']) {
+    const ids = new Set();
+    for (const item of list(value[group] === undefined ? [] : value[group], 128, group)) {
+      fields(item, ['id', 'name', 'purpose', ...(group === 'plugins'
+        ? ['required', 'version_requirement', 'services', 'extension_points', 'source', 'fallback']
+        : ['version'])], group);
+      fail(key(item.id) && !ids.has(item.id) && text(item.name, 200) && text(item.purpose, 512),
+        group + ' 依赖标识、名称或用途无效或重复');
+      ids.add(item.id);
+      if (group === 'bundled') {
+        fail(text(item.version, 128) && /^\d/.test(item.version) && semver.valid(item.version), '内置依赖必须指定固定 SemVer 版本');
+        continue;
+      }
+      fail(item.id !== releaseId, '插件不能依赖自身');
+      fail((item.required === undefined || typeof item.required === 'boolean') &&
+        (item.source === undefined || ['market', 'manual'].includes(item.source)) &&
+        (item.version_requirement === undefined || pluginRange(item.version_requirement)) &&
+        (item.fallback == null || text(item.fallback, 512)), '插件依赖版本、来源、降级或必需标志无效');
+      for (const field of ['services', 'extension_points']) {
+        const declared = new Set();
+        for (const contract of list(item[field] === undefined ? [] : item[field], 64, field)) {
+          const [id, version, extra] = typeof contract === 'string' ? contract.split('@') : [];
+          fail(key(id) && version && version.length <= 32 && /^\d+(?:\.\d+)*$/.test(version) &&
+            extra === undefined && !declared.has(id), field + ' 必须是唯一的 id@版本');
+          declared.add(id);
+        }
+      }
+    }
+  }
+}
+
+export function validateDependencies(value, { components, owner, releaseId } = {}) {
+  fields(value, ['format_version', 'dependencies', 'plugins', 'bundled'], '依赖清单');
+  validateGraphDeclarations(value, releaseId);
   fail(value.format_version === 1, '依赖清单版本必须为1');
   const dependencies = list(value.dependencies ?? [], 128, '依赖');
   const ids = new Set(),

@@ -199,6 +199,7 @@ impl PluginService {
         &self,
         service: &Arc<crate::plugin_dependencies::DependencyService>,
     ) -> Result<()> {
+        service.bind_runtime(&self.app)?;
         self.dependencies
             .set(Arc::downgrade(service))
             .map_err(|_| Error::Conflict("插件依赖服务已绑定".into()))

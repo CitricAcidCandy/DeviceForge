@@ -149,7 +149,10 @@ export async function installPlugin(
     await atomicRename(staged, destination);
     const prepared = dependencies?.dependencies.length
       ? await prepareDependencies(resources, options, pluginDirectory, published.id, environment, signal) : null;
-    const dependencyMessage = prepared
+    const needsGraph = Boolean(dependencies?.plugins?.length);
+    const dependencyMessage = needsGraph
+      ? '已部署；插件间依赖须由宿主检查，请在依赖管理页确认。'
+      : prepared
       ? (prepared.ready ? null : '插件已部署，但仍有无法自动准备的必需依赖，请在插件管理页查看缺项。')
       : dependencies?.dependencies.length
       ? '插件文件已部署；本次未检测或下载工具依赖。依赖检测由宿主启动扫描处理，缺项请通过宿主管理安装；就绪前不要视为插件可运行。'
@@ -165,7 +168,7 @@ export async function installPlugin(
       version: published.version,
       operations: published.operations.length,
       metadata_complete: marketMetadata !== null,
-      dependency_status: prepared ? (prepared.ready ? 'ready' : 'dependencies_required') : dependencyMessage ? 'host_check_required' : 'not_declared',
+      dependency_status: needsGraph ? 'host_check_required' : prepared ? (prepared.ready ? 'ready' : 'dependencies_required') : dependencyMessage ? 'host_check_required' : 'not_declared',
       ...(prepared ? { dependencies: prepared } : {}),
       dependency_message: dependencyMessage,
     };

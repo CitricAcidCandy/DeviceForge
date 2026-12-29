@@ -60,7 +60,10 @@ const topics = ['overview', 'manifest', 'sdk', 'lifecycle', 'examples', 'packagi
 test('MCP 编译期只嵌入宿主固定的 vendored 公开指南', async () => {
   const catalog = await readFile(join(root, 'backend/crates/server/src/plugin_guide/catalog.rs'), 'utf8');
   assert.match(catalog, /use deviceforge_plugin_guide::\{backend, frontend\}/);
-  assert.doesNotMatch(catalog, /include_str!|env!|DEVICEFORGE_SDK_ROOT|DeviceForge-SDK/);
+  // Studio 操作规范是宿主独立主题；SDK 的 16 篇正文仍只来自固定公开库。
+  const studio = 'include_str!("studio-ui.md")';
+  assert.ok(catalog.includes(studio));
+  assert.doesNotMatch(catalog.replace(studio, ''), /include_str!|env!|DEVICEFORGE_SDK_ROOT|DeviceForge-SDK/);
   await assert.rejects(readFile(join(root, 'backend/crates/server/build.rs')), { code: 'ENOENT' },
     '宿主不再靠本机相邻目录或环境变量嵌入指南');
   await publicGuideSource();
@@ -155,7 +158,7 @@ test('MCP 维护说明与实际指南版本、支持格式和主题保持同步'
   const { version } = await publicGuideSource();
   assert.match(query, /"guide_version":\s*deviceforge_plugin_guide::GUIDE_VERSION/,
     '指南响应必须复用公开库的知识版本');
-  assert.equal(version, 16, '宿主须固定到包含 HostContext 可选扩展的第十六版知识');
+  assert.equal(version, 17, '宿主须固定到包含插件依赖声明的第十七版知识');
   assert.ok(maintenance.includes(`当前 \`guide_version=${version}\``), '维护说明中的知识版本已过期');
   assert.ok(maintenance.includes(`guide_compatibility_version=${version}`));
   assert.ok(maintenance.includes('backend/vendor/deviceforge-plugin-guide'));
@@ -199,17 +202,21 @@ test('MCP 功能目录区分安装线索、开放根扫描与定位时校验', a
   ].map(path => readFile(path, 'utf8')));
   assert.ok(maintenance.includes(`plugin-guides/v${version}/current.json`));
   for (const [name, content] of Object.entries({ sdk, finder, validation, maintenance })) {
-    for (const term of ['Shadow DOM', 'closed 不扫描', '不执行插件代码', '静态证据',
-      '仅已启用的安装包', '同一标签页', 'sessionStorage', '按插件不可变修订隔离',
-      '静态公开候选和已验证的位置线索', '不持久化任意 DOM 文本或输入值',
-      '未带修订的旧包不跨刷新复用', '没有静态证据时不保证收录',
-      '缓存仅是线索，不授予权限', 'mounted=false、precise=false',
-      'plugins.list()', 'plugins.subscribe', 'navigation.reveal'])
+    const common = ['Shadow DOM', '静态证据', '已启用的安装包', '同一标签页', 'sessionStorage',
+      '插件不可变修订', '静态公开候选和已验证的位置线索', '任意 DOM 文本或输入',
+      'mounted=false', 'precise=false', 'IndexedDB', 'feature-index.json'];
+    const documented = name === 'maintenance'
+      ? ['closed 不扫描', '未带修订的旧包不跨刷新复用', '缓存仅是线索，不授予权限',
+        '没有静态证据时不保证收录', '不持久化任意 DOM 文本或输入值', '定位时重新校验']
+      : name === 'validation'
+        ? ['不采集封闭根内部', '无修订时也不写入缓存', '不能凭旧记录绕过限制',
+          '无静态证据的动态控件不要求出现', '不含任意 DOM 文本或输入内容', '定位重新校验']
+        : ['不扫描 closed 根内部', '无修订不缓存', '缓存只是线索，不是权限',
+          '无静态证据，不保证收录', '不持久化任意 DOM 文本或输入内容', '重新校验目标和权限'];
+    const api = name === 'validation' ? ['检查订阅更新', '未挂载项不丢失']
+      : ['不执行插件代码', 'plugins.list()', 'plugins.subscribe', 'navigation.reveal', 'revealLink', '跨刷新'];
+    for (const term of [...common, ...documented, ...api])
       assert.ok(content.includes(term), name + ' 缺少 ' + term);
-    if (name !== 'validation') {
-      for (const term of ['SDK 0.4.4', 'IndexedDB', 'feature-index.json', 'revealLink', '跨刷新', '定位时重新校验'])
-        assert.ok(content.includes(term), name + ' 缺少 ' + term);
-    }
   }
 });
 

@@ -169,6 +169,7 @@ export function validateRelease(value, { source = false } = {}) {
   if (value.format_version === 2)
     validateDependencies(value.dependencies ?? { format_version: 1, dependencies: [] }, {
       components,
+      releaseId: value.id,
     });
   for (const tool of value.tools ?? []) {
     fields(tool, ['id', 'version', 'required', 'variants', 'bindings'], '工具');

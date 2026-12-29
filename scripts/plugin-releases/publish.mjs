@@ -103,6 +103,7 @@ function catalogEntry(metadata, manifest, sha256) {
     resource_id: sha256,
     details: {
       ...marketDetails(metadata),
+      dependencies: manifest.dependencies ?? { format_version: 1, dependencies: [] },
       release_format_version: manifest.format_version,
       host_api_version: manifest.host_api_version,
     },

@@ -1,3 +1,188 @@
+/* 可拖动面板的标题翼。只给背景留出曲线宽度，不覆盖相邻操作。 */
+.studio-signal-title {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 54px;
+  padding-inline: 22px 6px;
+  margin-right: 66px;
+  background: var(--studio-black);
+  color: var(--studio-white);
+  white-space: nowrap;
+}
+.studio-signal-title .studio-shoulder {
+  position: absolute;
+  left: calc(100% - 1px);
+  top: 0;
+  height: 100%;
+  width: 68px;
+  color: var(--studio-black);
+  pointer-events: none;
+}
+.studio-signal-title[data-compact=true] {
+  padding-inline: 10px 0;
+  gap: 10px;
+  margin-right: 38px;
+  min-height: 48px;
+}
+.studio-signal-title[data-compact=true] .studio-shoulder { width: 40px; }
+.studio-sequence {
+  display: flex;
+  align-self: stretch;
+  justify-content: center;
+  min-width: 50px;
+  flex: none;
+  font: 600 12px/24px ui-monospace, monospace;
+  color: var(--text-muted);
+  background: linear-gradient(var(--hairline),var(--hairline)) center / 1px 100% no-repeat;
+}
+.studio-sequence > span {
+  align-self: center;
+  border-radius: 9px;
+  corner-shape: squircle;
+  background: var(--surface-chrome);
+  padding-inline: 6px;
+}
+.studio-sequence[data-selected=true] > span {
+  background: var(--studio-control-ink);
+  color: var(--studio-control-on-ink);
+}
+.studio-focus-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 10px 7px 7px;
+  border-radius: 16px;
+  corner-shape: squircle;
+  background: var(--surface-chrome);
+  color: var(--foreground);
+}
+.studio-focus-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 34px;
+  color: var(--studio-control-on-accent);
+  background: var(--studio-control-accent);
+  border-radius: 11px 18px 18px 11px;
+  corner-shape: squircle;
+}
+.studio-trace-line {
+  flex: 1 1 12px;
+  min-width: 0;
+  height: 8px;
+  background: radial-gradient(circle, var(--text-muted) 1px, transparent 1.3px) left center / 6px 6px repeat-x;
+  opacity: .4;
+}
+.studio-focus-strip > button { flex: none; }
+.studio-choice-row {
+  position: relative;
+  min-height: 60px;
+  border-radius: 14px;
+  corner-shape: squircle;
+}
+.studio-choice-row + .studio-choice-row { margin-top: 3px; }
+.studio-choice-row:not([data-selected=true]) + .studio-choice-row:not([data-selected=true])::before {
+  content: '';
+  position: absolute;
+  inset: -2px 12px auto 44px;
+  height: 1px;
+  background: var(--hairline);
+}
+.studio-choice-row:hover { background: var(--surface-hover); }
+.studio-choice-row[data-selected=true] { background: var(--studio-selected); }
+.studio-choice-row[data-selected=true]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  width: 3px;
+  height: 24px;
+  border-radius: 99px;
+  background: var(--studio-control-ink);
+}
+.studio-queue {
+  display: flex;
+  min-height: 0;
+  gap: 14px;
+  background: var(--surface-chrome);
+  border-radius: 22px;
+  corner-shape: squircle;
+}
+.studio-queue[data-compact=false] {
+  flex-direction: column;
+  width: 30%;
+  margin: 18px 20px 18px 0;
+  padding: 20px;
+}
+.studio-queue-count, .studio-queue-pin {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  font: 600 12px/1 ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--studio-control-on-ink);
+  background: var(--studio-control-ink);
+}
+.studio-queue-count { min-width: 28px; height: 22px; padding-inline: 6px; border-radius: 8px; corner-shape: squircle; }
+.studio-queue-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: radial-gradient(circle, color-mix(in srgb, var(--text-muted) 15%, transparent) .9px, transparent 1px) center top / 14px 14px;
+}
+.studio-queue-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-block: 5px;
+  gap: 12px;
+}
+.studio-queue-pin {
+  position: relative;
+  margin-left: 1px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+.studio-queue-pin::after, .studio-queue-item::before {
+  content: '';
+  position: absolute;
+  background: var(--text-muted);
+  opacity: .45;
+}
+.studio-queue-pin::after { left: 100%; width: 12px; height: 1px; }
+.studio-queue-item::before { left: 15px; inset-block: 0; width: 1px; }
+.studio-queue-item:first-child::before { top: 50%; }
+.studio-queue-item:last-child::before { bottom: 50%; }
+.studio-queue[data-compact=true] {
+  margin: 8px 10px;
+  max-height: 45%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  overflow-y: auto;
+}
+.studio-queue[data-compact=true] > div:first-child { margin-right: auto; }
+.studio-queue[data-compact=true] .studio-queue-body { order: 1; flex: 1 0 100%; max-height: 116px; }
+@container (max-width: 380px) {
+  .studio-queue[data-compact=true] > div:first-child button { gap: 4px; padding-inline: 3px; }
+  .studio-queue[data-compact=true] > div:first-child button > svg { display: none; }
+  .studio-queue[data-compact=true] > button { padding-inline: 10px; }
+  .studio-choice-row { gap: 4px; padding-inline: 8px; }
+  .studio-choice-row > label { gap: 7px; min-width: 94px; }
+  .studio-choice-row > button { gap: 4px; padding-inline: 4px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .studio-focus-mark { transition: transform var(--studio-control-duration) ease-out; }
+  .studio-focus-strip:has(button:enabled:is(:hover, :focus-visible)) .studio-focus-mark { transform: translateX(3px); }
+  .studio-queue-item { animation: studio-queue-arrive var(--studio-control-duration) ease-out; }
+  @keyframes studio-queue-arrive { from { opacity: .5; transform: translateY(-4px); } }
+}
+
 /* 轮廓只绘制在底层，不裁掉文字、焦点或点击区域。 */
 button.studio-action-button, button.studio-icon-button {
   --action-face: var(--secondary);
@@ -31,6 +216,19 @@ button.studio-action-button {
   overflow-wrap: anywhere;
 }
 button.studio-action-button[aria-busy=true] { opacity: 1; }
+button.studio-action-button[data-density="compact"][data-tone="secondary"] {
+  --action-face: var(--surface-chrome);
+  --action-text: var(--foreground);
+}
+button.studio-action-button[data-density="compact"][data-shape="pill"] {
+  min-height: 36px;
+  padding: 6px 13px;
+}
+.studio-action-button[data-shape="link"] > span:last-child {
+  min-width: 0;
+  flex: 1;
+  text-align: center;
+}
 .studio-action-symbol { display: grid; flex: none; place-items: center; }
 .studio-action-button[data-tone="primary"], button.studio-icon-button[aria-pressed="true"] {
   --action-face: var(--studio-control-ink);

@@ -11,32 +11,82 @@ HostContext 的 shortcuts、overlays、plugins、navigation 分别可选，逐�
 
 入口级绑定由入口容器所有者使用 navigation.bind(target,locationId,pluginId?) 绑定自己渲染的节点，用 navigation.registerPresenter((request,signal)=>…) 展开容器或切页。PresentationRequest 提供 pluginId、locationId、surface、entryId、可选 route。检查取消，节点移除和容器卸载时分别执行返回的 Dispose。不要代点业务按钮，也不要查找其他插件 DOM。
 
-## 功能目录（SDK 0.4.4，指南 14）
+## 功能索引（SDK 0.4.4，指南 14）
 
-检查 context.plugins?.featureIndex === 1（PluginDirectoryAccess.featureIndex?: 1），再从 await context.plugins.list() 的 locations 读功能。缺少标记时保留旧入口和已有位置，订阅变化后重读。
+检测 context.plugins?.featureIndex === 1；旧宿主仍用 plugins.list() 的原有位置。不要把目录能力标记与 WebPlugin.featureIndex 数组混用。静态声明不依赖视图挂载，可从插件自己的 JSON 导入：
 
-- 自动发现：data-df-control-id 指定稳定 ID；data-df-title、data-df-keywords、data-df-group、data-df-priority、data-df-description 补充检索信息。data-df-search="off" 排除整个子树的自动发现。data-df-public="true" 必须显式设置 data-df-control-id，不能用推断标题当公开锚点。不要把输入值或凭据写进目录。
-- 静态声明：WebPlugin.featureIndex?: readonly StaticControl[]，可从插件 JSON import。按 id 对应 data-df-control-id，或匹配同视图唯一的标题和类型组合；有歧义时显式标 ID。
-- 动态登记：registerControl 还可传 description?: string、priority?: number、searchable?: boolean。不参与搜索时设 searchable: false；搜索可见性与 publicAnchor 分开处理。
+```ts
+import controls from './controls.json'
+import type { StaticControl } from '@deviceforge/plugin-sdk'
+const featureIndex: readonly StaticControl[] = controls // 放入 WebPlugin 返回对象
+```
 
-~~~ts
-type StaticControl = {
-  id: string; title: string; type: string;
-  viewId?: string; pageId?: string; description?: string; group?: string;
-  keywords?: readonly string[]; priority?: number; publicAnchor?: boolean;
-}
-~~~
+```json
+[{"id":"network.proxy","title":"代理地址","type":"input","viewId":"settings","pageId":"network","group":"网络","keywords":["proxy"],"description":"设置代理地址","priority":10,"publicAnchor":true}]
+```
 
-PluginLocation 新增字段均可选：source?: 'automatic' | 'static' | 'registered' | 'feature' | 'entry'（自动、静态、登记、关联功能、入口），不同于 feature.source。functionId、logicalId、description、viewId、packageId、providerPluginId、targetPluginId 均为 string，priority 为 number，mounted、precise、autoExpand 均为 boolean，confidence?: 'high' | 'medium' | 'low'。缺省表示未知。结合 mounted 判断挂载状态、precise 和 confidence 判断匹配精度、autoExpand 判断自动展开能力；不能代替 available 或实际定位结果。定位仍用目录返回的 pluginId 和 locationId。RevealResult.steps?: readonly string[] 可用于核对定位步骤，旧宿主可缺省。
+StaticControl 必填 id、title、type。优先让 id 对应 data-df-control-id；也可按同视图内唯一的标题与类型组合匹配。重名时显式给出稳定 ID。自动索引可用以下 DOM 标注补充元数据：
 
-### 刷新前后能查到什么
+```html
+<input data-df-control-id="network.proxy" data-df-title="代理地址"
+  data-df-keywords="proxy" data-df-group="网络" data-df-priority="10"
+  data-df-description="设置代理地址" data-df-public="true">
+<section data-df-search="off"><button>临时结果</button></section>
+```
 
-- 安装时尽量静态分析插件产物，只提取有静态证据的公开命名控件，不执行插件代码。动态拼接的标题、运行时数据和条件分支可能无法识别；没有静态证据就不虚构位置。首次打开前查不到，不代表功能不存在。
-- 挂载后在插件视图内递归扫描开放的 Shadow DOM（open），closed 不扫描。需要让封闭组件可定位时，在外层提供可定位的公开节点，或由插件主动登记并绑定；不要依赖宿主穿透封闭根。
-- 仅已启用的安装包可在同一浏览器同源下通过 IndexedDB 跨刷新复用，存储不可用时回退到同一标签页 sessionStorage。按插件不可变修订隔离，只缓存静态公开候选和已验证的位置线索，不持久化任意 DOM 文本或输入值。未带修订的旧包不跨刷新复用。未访问的动态控件没有静态证据时不保证收录。缓存仅是线索，不授予权限。未挂载的候选为 mounted=false、precise=false；有候选不代表节点仍在，也不保证能自动打开。
-- 继续用 context.plugins.list() 读目录，context.plugins.subscribe 通知后重读，卸载时退订。将当前目录返回的 pluginId 和 locationId 传给 context.navigation.reveal；定位时重新校验当前插件状态、权限、上下文和实际目标。不可用时显示原因，缺少节点时提示打开相应视图后重试，不代点或自动执行业务。
+data-df-search="off" 排除整个子树。data-df-public="true" 必须显式提供 data-df-control-id。不要把输入值或敏感信息写入索引。需要展开折叠区域时可用 registerControl 的 present；可选 description、priority 补充描述和优先级，searchable: false 排除该登记。
 
-## 注册可搜索控件（SDK 0.4.4）
+PluginLocation 新字段均可缺省。source 为 automatic、static、registered、feature 或 entry，与 feature.source 不同。用 functionId、logicalId 辨识功能，viewId、packageId、providerPluginId、targetPluginId 核对归属，description 和 priority 用于检索排序。mounted、precise、autoExpand 分别表示挂载、精确定位和自动展开能力；confidence 为 high、medium 或 low。缺省不等于 false。定位仍传 pluginId 和 locationId，不用功能 ID 替代。
+
+### 从构建到定位
+
+构建时，`@deviceforge/plugin-tools@0.1.2` 在浏览器入口 JS 同级生成 `feature-index.json`：
+
+```json
+{"version":1,"controls":[{"type":"input","title":"代理地址","id":"network.proxy","keywords":["proxy"]}]}
+```
+
+每项必填 `type`、`title`；`keywords` 是可选的公开别名数组。`id` 可选，只能来自 `data-df-control-id` 的语义 ID，不用 DOM 的 `id`、标题或路径代替。
+
+- 宿主正常启用插件后，只读分析已校验的资源，不执行插件代码。只沿同一不可变修订内的相对路径解析静态 ESM 依赖和字面量懒加载分包（如 `import('./lazy.js')`）。每个安装包最多分析 32 个 JS 文件，合计不超过 10 MiB，最多收录 1000 条自动静态线索。
+- 给公开控件、功能区、菜单、工具栏和表单明确命名，用 `keywords` 补充可公开的安全别名。索引拒绝私有和敏感内容。没有静态证据时不虚构位置；未访问的动态控件若无静态证据，不保证收录。
+- 挂载后，宿主从插件视图递归扫描开放的 Shadow DOM，包括嵌套的 open 根；不扫描 closed 根内部。要让封闭组件可被定位，请显式声明或注册公开位置。
+- 仅对已启用的安装包按插件不可变修订缓存静态公开候选和已验证的位置线索，不持久化任意 DOM 文本或输入内容。首选 IndexedDB，不可用时降级到同一标签页的 `sessionStorage`。只有同一修订可跨刷新复用；修订改变不复用旧记录，无修订不缓存。
+- 缓存只是线索，不是权限。未挂载的候选位置标记为 `mounted=false`、`precise=false`，不能据此声称已找到当前节点。
+- 搜索插件用 `plugins.list()` 读取目录，用 `plugins.subscribe` 订阅变更，收到通知后重读目录并增量更新结果。展示全部匹配项：插件名命中时列出其全部位置，不折成一条；不按 `mounted` 或 `precise` 过滤。按 `logicalId` 去重，缺失时用 `pluginId` 和 `locationId` 组合区分。
+- 调用 `navigation.reveal` 时宿主重新校验目标和权限，不自动执行业务动作。并非每个候选都能呈现，以本次定位结果为准。
+
+### 功能链接与索引重建
+
+- 检查 `navigation.featureLinks === 1` 和相应方法是否存在。用目录中的公开位置调用 `await navigation.createLink({ pluginId, locationId })`。返回 `null` 时不提供链接，不自行拼接 `deviceforge://feature/v1/<base64url>`。这是应用内的不透明格式，不代表已注册操作系统协议。外部文档中的功能链接可原样交给导航 API。
+- 如需可直接打开的普通宿主 URL，在宿主页面用非空的 `link` 构造 `location.origin + location.pathname + '#' + link`。应用读取 `#deviceforge://feature/v1/...` 后自动导航。不要在 URL 中携带凭据，也不要复制当前查询参数。
+- 用户选择打开链接时调用 `await navigation.revealLink(url, { highlight: true, animation: 'outline', signal })`。第二个参数可省略；动画可选 `outline`、`shake` 或 `pulse`。按 `RevealResult.ok` 和 `code` 处理结果，`invalid_link` 表示链接无效。链接只定位，不授予权限，不触发业务动作。
+- 检查 `plugins.persistentIndex === 1` 和 `plugins.rebuildIndex` 后，按需调用 `await plugins.rebuildIndex()`，读取布尔结果。该方法不接收插件 ID，只能重建调用插件自己的索引。搜索插件不能替其他插件重建索引。
+- 两项能力独立探测。旧宿主继续使用目录和 `navigation.reveal`，不自行解码链接绕过校验。
+
+宿主支持自动展开原生 `details`、显示 `popover`，以及切换平台可安全呈现的非受控 Tabs。受控 Tabs 和其他自定义容器由插件负责：用 `registerControl` 的 `present` 展开控件所在区域，用 `parentLocationId` 指明父位置，入口容器通过 `registerPresenter` 呈现。只展开或切页，不代点业务按钮。
+
+只读调用 `deviceforge.debug_inspect`，从 `capabilities.application.function_index` 读取当前插件的索引，不是全局目录。以下是三次独立调用的参数：
+
+- 概览：`{"session_id":"当前已选会话ID","parameters":{"function_index":{"mode":"overview"}}}`。对比挂载前后的计数、排除与合并情况。
+- 列表：`{"session_id":"当前已选会话ID","parameters":{"function_index":{"mode":"list","query":"代理","offset":0,"limit":20}}}`。`query`、`offset`、`limit` 均可省略，`limit` 范围为 1～50。
+- 解释：`{"session_id":"当前已选会话ID","parameters":{"function_index":{"mode":"explain","locationId":"公开位置ID"}}}`。必填 `locationId`，取自列表的 `items`。字段缺失不等于没有位置。
+
+以上查询不触发定位。安全定位仅限当前插件，确认公开位置后调用 deviceforge.debug_ui_action。使用驼峰字段 `parameters.action.locationId`，并设置 `confirmed: true`：
+
+```json
+{"session_id":"当前已选会话ID","parameters":{"action":{"type":"navigate","locationId":"公开位置ID","confirmed":true}}}
+```
+
+再次调用 deviceforge.debug_inspect，核对 capabilities.application.last_reveal 和可选的 RevealResult.steps（只读字符串数组）。不要传其他插件的位置，也不要用点击或执行命令代替定位。
+
+**重建索引是写操作**，仅重建当前会话的浏览器插件索引。确认后调用 `deviceforge.debug_ui_action`，不能作为搜索查询调用；搜索请用只读的 `deviceforge.debug_inspect`（`mode: "list"`）。
+
+```json
+{"session_id":"当前会话","parameters":{"action":{"type":"rebuild_index","confirmed":true}}}
+```
+
+## 注册可搜索控件（SDK 0.4.2）
 
 入口由容器呈现；按钮、输入框等由所属插件主动登记。只登记有稳定业务含义的目标，不扫描 DOM。navigation v1 也可能缺少新方法，逐项探测；缺失时仍可定位原入口。
 
@@ -81,66 +131,53 @@ registerControl 必填 id、title、type（均为 string）。可选 keywords、
 3. 关闭后让浏览器页面获得焦点，实按 Mod+K（Windows Ctrl+K，macOS Command+K），再分别在输入框、模态框内复测。再次 debug_inspect，比较 shortcut_status 的 delivery 和冲突状态；未收到不能断言浏览器拦截。用 deviceforge.debug_ui_tree 查本代可见根，多根指定 root_id；只对已暴露节点用 deviceforge.debug_ui_action，未暴露就手动操作。
 4. 搜索一个多入口插件，分别检查不可用原因、可用入口的展开和高亮。检查 capabilities.application.last_reveal：核对 ok、code、locationId，用 targetType 和 path 确认目标，用 mounted 确认是否挂载。highlightState 为 pending（等待）、playing（播放中）、finished（完成）、cancelled（已取消）、lost（目标丢失）或 disabled（未启用）。定位成功不等于动画已完成；等待或播放中可再次 inspect，不能仅凭 code=revealed 判定高亮完成。分别验证折叠区展开、跨子作用域挂载、取消、移除节点及关闭高亮，确认不触发业务操作。按 Escape 或点外部退出，再打开验证目录刷新；停用示例后检查无残留浮层和重复响应。细节查 frontend/validation，操作完成关闭调试会话。
 
-## 跨插件功能定位（SDK 0.4.4，指南 14）
+## 跨插件功能定位（SDK 0.4.2）
 
-目标插件用 registerControl 登记控件，仅 publicAnchor: true 才允许跨插件引用，id 即稳定语义 ID，公开控件的 PluginLocation 才带 anchorId。动态条件用 availability?: () => { available: boolean; reason?: string } 返回；设备、数据等条件变化后调用 context.navigation?.invalidateControls?.() 通知刷新。
+目标插件在激活时用 registerControl 登记稳定语义 id，仅 publicAnchor: true 的控件可跨插件引用，目录才返回 anchorId（即登记 id）。availability 同步读取当前状态；条件变化后调用 invalidateControls 通知目录刷新，节点挂载与卸载仍按上文绑定和清理。
 
-增强插件零适配：由控件所属插件在 ControlRegistration 上设置 publicAnchor: true 并声明 sources?: readonly { kind: 'point' | 'operation'; id: string; version?: string; title: string; keywords?: readonly string[] }[]。ApkTool 原包不改，无需调用 registerFeature，也无需重打包。
+```ts
+// 设备插件内，hasDevice() 读取本插件状态。
+const nav = context.navigation
+const anchor = nav?.registerControl?.({
+  id: 'device.name', title: '设备名称', type: 'text', publicAnchor: true,
+  sources: [{ kind: 'point', id: 'deviceforge_devices.profiles', version: '1',
+    title: '设备名称解析', keywords: ['设备名'] }],
+  availability: () => hasDevice() ? { available: true }
+    : { available: false, reason: '请先选择设备' },
+})
+if (anchor) context.onDispose(anchor.dispose)
+// 在已有的设备变更回调中执行：
+nav?.invalidateControls?.()
+```
 
-- point：必须给出精确 version，扩展点定义者必须是锚点所属插件。宿主仅将功能挂到贡献处于 active 的实际浏览器组件。例如设备名称解析来自 deviceforge_devices.profiles@1（id 为 deviceforge_devices.profiles，version 为字符串 '1'）。
-- operation：按 id 精确匹配 /api/v2/plugins 中 loaded 服务器组件的 operations[]，挂到提供该操作的服务器组件，不执行任务。应用名称解析来自 plugin.apktool_package_names.resolve。
-- 目录按 packageId / components 分组展示，功能位置的 pluginId 可能是后端组件 ID，不要替换为同包浏览器 ID。feature.source 为 point、operation 或 declared；同提供者同目标主动声明优先，不重复展示。
+增强插件零适配：由显示控件的插件声明 sources，宿主识别实际提供者。ApkTool 原包无需修改，搜索插件也不代注册。sources 仅允许用于 publicAnchor: true 的控件，每项必填 kind、id、title，可附 keywords。
 
-需要主动声明时，提供者可使用 NavigationAccess.registerFeature?(input: { id: string; title: string; description?: string; keywords?: readonly string[]; targets: readonly { pluginId: string; controlId: string }[] }): Dispose。卸载时调用返回的清理函数。按组件和语义 ID 配对：设备名 deviceforge_devices/device.name，ApkTool 应用名 deviceforge_device_views/application.name，应用列表真实列 deviceforge_device_apps/application.name。同名不代表同一位置。
+- point：id 和 version 必须精确匹配（如 deviceforge_devices.profiles@1），贡献点定义者必须是锚点所属插件。只将功能挂到贡献状态为 active 的实际浏览器组件。
+- operation：只对照 /api/v2/plugins 中状态为 loaded 的服务器组件的 operations[]，按操作 ID 精确匹配。功能归属提供该操作的服务器组件，不调用操作、不创建任务。
 
-确认目录能力可用后调用 await context.plugins.list()，订阅变化后重读。DirectoryPlugin 可含 packageId: string 和 components: readonly { kind: 'server' | 'browser'; pluginId: string }[]；不要用包 ID 代替组件 ID。PluginLocation 可含 feature: { id: string; title: string; description: string; providerPluginId: string; targetPluginId: string; controlId: string; targetLocationId?: string; source?: 'point' | 'operation' | 'declared' }。功能位置的 pluginId 是提供者，locationId 不透明，直接将该位置的 { pluginId, locationId } 传给 navigation.reveal，不拼接、不改用 targetLocationId。旧宿主缺少可选方法时保留普通入口定位。
+```ts
+// 在 deviceforge_device_views 的 AppLauncher 中登记，按原有生命周期绑定名称节点。
+const appName = context.navigation?.registerControl?.({
+  id: 'application.name', title: '应用名称', type: 'text', publicAnchor: true,
+  sources: [{ kind: 'operation', id: 'plugin.apktool_package_names.resolve',
+    title: '应用名称解析', keywords: ['应用名'] }],
+})
+if (appName) context.onDispose(appName.dispose)
+```
 
-## 跨插件定位验收
+提供者仍可用 navigation.registerFeature?.({ id, title, description, keywords, targets }) 主动声明，targets 为 { pluginId, controlId } 数组，卸载时调用返回的 Dispose。同提供者同目标以主动声明为准，不重复展示。feature.source 可选，分别为 point、operation 或 declared；旧宿主缺字段时仍按目录定位。
 
-先用 await context.plugins.list() 查看提供者的 locations 与目标公开 anchorId，再通过 deviceforge.debug_inspect 查询 capabilities.application.feature_links（功能与目标的关联）和 capabilities.application.anchors（公开锚点）。用目录原样返回的提供者 pluginId、locationId 定位后，再查 capabilities.application.last_reveal 的 feature 字段（last_reveal.feature），核对 providerPluginId、targetPluginId、controlId 与目录一致，结合 ok、code 和 highlightState 判断结果。目录查询不代表定位成功。
+ApkTool 的应用名指向 deviceforge_device_views/application.name（AppLauncher）；设备应用列表的真实名称列是另一目标 deviceforge_device_apps/application.name，不可互换。DirectoryPlugin 可选 packageId 和 components（每项含 kind: 'server' | 'browser'、pluginId），用于按包分组并辨别组件。
 
-分别验证目标未安装 target_not_installed、已禁用 target_disabled、未加载 target_not_loaded、缺少公开锚点 anchor_not_found、缺上下文 missing_context、无数据 no_data、节点未挂载 not_mounted。显示实际原因；恢复条件并通知变化后重新读目录再定位，不自动触发目标业务。
+功能位置的 pluginId 是实际提供者，可能是后端组件 ID，不能用包 ID 或同包浏览器组件 ID 替换。可选 feature 含 id、title、description、providerPluginId、targetPluginId、controlId 和可选 targetLocationId。对用户选中的位置直接调用 navigation.reveal({ pluginId: location.pluginId, locationId: location.locationId })；locationId 不透明，不拼接、不改用目标 ID，也不自动选第一个目标。
 
-零适配验证：保持 ApkTool 原包不变。从目录与 debug_inspect 的 feature_links 核对 source、提供者和目标，成功定位后核对 last_reveal.feature。设备名称解析 deviceforge_devices.profiles@1 应归 active 贡献浏览器组件；应用名称解析 plugin.apktool_package_names.resolve 应归 loaded 服务器组件，定位不执行任务。分别用非公开控件、错误定义者、缺失或错误版本、非 active 贡献、未加载组件和仅前缀匹配的操作验证不生成对应自动关联。相同提供者和目标另有声明时只显示 declared，撤销声明后恢复仍匹配的自动关联。
+### 跨插件定位诊断
 
-## 功能目录诊断（指南 14）
+用 deviceforge.debug_inspect 分别查看提供者的 capabilities.application.feature_links 和目标插件的 capabilities.application.anchors，按 targetPluginId 与 controlId 对照公开登记。选定功能位置后检查调用方 capabilities.application.last_reveal 的 feature 字段，核对提供者、目标和控件，并结合 mounted 与 highlightState 判断呈现结果。旧宿主缺字段时不能据此断言目标未安装。
 
-在当前插件调试会话调用 deviceforge.debug_inspect，查看 capabilities.application.function_index = { items, counts, excluded, merged }。items 仅含当前插件公开位置，不是全局目录。字段缺失先核对宿主能力与会话，不要判成零结果。
+保持 ApkTool 原包不变，核对 last_reveal.feature.source：设备名称为 point，启动器应用名称为 operation。分别检查版本不符、非定义者、非 active 贡献、未加载服务及仅前缀相同的操作不会产生自动关联；确认无任务执行。同提供者同目标另有声明时只保留 declared。
 
-1. 对照 context.plugins.list() 的 locations 和 counts，按 viewId、source、logicalId 区分同名项。缺项查 excluded，检查祖先 data-df-search="off"、searchable: false、公开 ID 和挂载状态；条数偏少查 merged，核对同一控件的静态、自动与登记信息是否合并。
-2. 用显式 ID 和同视图同名同类型控件复测，切换视图再查。低置信度或多候选交给用户选择。安全定位仅限当前插件。经用户确认后调用 deviceforge.debug_ui_action，session_id 使用当前已选会话，locationId 原样取自该会话 function_index.items，不传其他插件的位置，不模拟点击。参数如下：
-
-~~~json
-{"session_id":"当前已选会话ID","parameters":{"action":{"type":"navigate","locationId":"公开位置ID","confirmed":true}}}
-~~~
-
-3. 再查 capabilities.application.last_reveal 的 locationId、ok、code、mounted、highlightState，确认未触发业务操作。目录命中不等于定位或高亮完成。
-
-### 验证静态发现、开放根和刷新
-
-1. 从未打开过视图的修订开始，对照公开静态命名控件和运行时生成的标题。安装分析不执行插件代码；无静态证据时不能凭名称补造位置。不要把安装时未检出直接判作故障。
-2. 挂载后对照两层 open Shadow DOM 和一个 closed 根内未登记的按钮。检查递归发现开放根内的目标，closed 不扫描；排除静态声明和主动登记的影响。
-3. 仅已启用的安装包可在同一浏览器同源下通过 IndexedDB 跨刷新复用，存储不可用时回退到同一标签页 sessionStorage。按插件不可变修订隔离，只缓存静态公开候选和已验证的位置线索，不持久化任意 DOM 文本或输入值。未带修订的旧包不跨刷新复用。未访问的动态控件没有静态证据时不保证收录。检查缓存中没有输入内容，分别用禁用包、无修订旧包作对照。
-4. 同一修订刷新后，在重新挂载前检查保留的候选为 mounted=false、precise=false。缓存仅是线索，不授予权限。改变可用条件后尝试定位，核对实际返回原因；恢复条件、收到 plugins.subscribe 通知后用 plugins.list() 重读，再用 navigation.reveal 验证。切换修订时检查旧修订独有的候选没有沿用。
-
-## 持久化功能索引与直达链接（SDK 0.4.4，指南 14）
-
-apiVersion 仍为 2。分别探测 context.plugins?.persistentIndex === 1、context.navigation?.featureLinks === 1，旧宿主继续用 plugins.list()、plugins.subscribe()、navigation.reveal()。不要求旧插件重打包。
-
-- 正常启用时优先恢复同源 IndexedDB 中该插件同修订的公开线索，可跨标签页和浏览器重启复用；存储不可用时降级到同一标签页 sessionStorage 或内存。升级、禁用、卸载后不可沿用旧目录。清理浏览器数据或使用隐私模式后可能需要重建。静态线索不代表当前权限、挂载或可操作状态。
-- 浏览器入口同级 feature-index.json 为构建期 AST 提取的候选，格式 {version:1,controls:[{title,type,id?,keywords?}]}。id 是显式语义 ID，非 locationId。宿主按名称和类型或语义 ID 合并声明、构建索引、只读 JS 扫描及实时发现。索引不授予 publicAnchor、present、插件归属或跳转权限。不要用用户输入和业务记录生成索引。显式声明优先。
-- await context.plugins.rebuildIndex?.() 仅重建本插件；没有可重新分析的来源时可返回 false，不用于跨插件刷新或每次搜索。以订阅通知为准。
-- createLink({pluginId,locationId}) 异步返回不透明的 deviceforge://feature/v1/… 或 null。保存完整字符串，不拼装、不解析。跨插件功能使用提供者及其公开 locationId。revealLink(url,{highlight:true,animation:'pulse'}) 复用 reveal，按当前目录和权限重新解析，非法链接返回 invalid_link。普通网页可使用宿主地址加 # 再加该字符串，不附带查询参数、凭据或本地文件路径；不依赖系统协议注册。目标卸载、改名、语义 ID 变化可能使旧链接失效。
-- 呈现按所属页面、父级 presenter、可安全展开的原生 details、popover 和公共容器逐层处理。受控页签、业务菜单、抽屉或虚拟列表未声明安全呈现逻辑时，不能靠模拟点击或移除 hidden 实现。用 registerControl 的 parentLocationId 和 present(signal) 或 registerPresenter 实现只展示的挂载、展开及滚动。manual_required 表示仍需人工操作，不能当作定位成功。
-
-## 功能目录覆盖诊断（指南 14）
-
-在已选择的浏览器调试会话调用 deviceforge.debug_inspect，传入 session_id 和 parameters.function_index。结果在 capabilities.application.function_index，使用以下三种参数：
-- {"mode":"overview"}：总数、来源 counts、available、mounted、precise、excluded、mergedCount、scan 和 cache（来源、状态、时间）。这些是已发现条目数，不是所有业务功能的覆盖率。
-- {"mode":"list","query":"查询","offset":0,"limit":20}：可选关键词，页大小 1–50；用 nextOffset 继续，不要把第一页当作完整目录。
-- {"mode":"explain","locationId":"目录原值"}：查看位置来源、路径、条件、合并和匹配该位置的最近定位；对完全未收录的控件只能查看聚合排除原因，不回传被过滤的原文。
-- 需要真实定位时使用 deviceforge.debug_ui_action 的 parameters.action：{"type":"navigate","locationId":"目录原值","confirmed":true}。查看 last_reveal 的 steps、mounted、targetType、highlightState、code。不能以路由变化替代真实高亮断言。
-- 经用户明确确认后可调用 deviceforge.debug_ui_action，传 {"session_id":"当前会话","parameters":{"action":{"type":"rebuild_index","confirmed":true}}}，只重建当前浏览器插件功能索引；这是写操作，不是搜索或只读检查。完成后用 overview 回读 scan 和 cache。
+失败时按 code 排查：target_not_installed 未安装；target_disabled 已禁用；target_not_loaded 尚未加载；anchor_not_found 核对目标 ID、语义 ID 与公开标记；missing_context 补齐设备等上下文；no_data 检查列表数据；not_mounted 检查展开、渲染与绑定。条件恢复后确认目录更新再重试，不触发业务操作。
 
 ## 按目标请求几何权限（SDK 0.6.0，指南 16）
 

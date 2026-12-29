@@ -1,3 +1,6 @@
+import { DependencyTree, useDependencyPlan } from './dependency-tree.tsx';
+import type { MarketplaceServices } from '../services.ts';
+import type { DependencyPlan } from '../dependencies/graph.ts';
 import { windowsInstaller } from '../distribution.ts';
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { hostUi } from '@deviceforge/plugin-sdk';
@@ -66,7 +69,8 @@ export interface StudioInspectorProps {
   onClose(): void;
   onInstaller?: () => void;
   onDownload(): void;
-  onInstall(): void;
+  services?: MarketplaceServices;
+  onInstall(plan?: DependencyPlan): void;
   onMigrate?: (() => void) | undefined;
   onBeginInstall?: (() => void) | undefined;
   onDependencies?: (() => void) | undefined;
@@ -78,6 +82,7 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
   const { Button } = hostUi();
   const { entry, installed, installation, busy, recoveryBlocked, onInstall, onDependencies, onDebug } = props;
   const [confirming, setConfirming] = useState(props.initialPanel === 'update');
+  const plan = useDependencyPlan(props.services, entry, !installed || confirming, [busy, installation?.revision]);
   const [confirmation, setConfirmation] = useState(() => ({
     version: props.installedVersionAtOpen === undefined ? installed?.version ?? null : props.installedVersionAtOpen,
     revision: props.installationRevisionAtOpen === undefined ? installation?.revision ?? null : props.installationRevisionAtOpen,
@@ -169,7 +174,7 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
     ['适用对象', entry.applies_to.join(' · ') || '未声明'],
     ['调用支持', `${mcpLabels[entry.supports_mcp]}${entry.supports_agent ? ' · Agent' : ''}`], ...(entry.license ? [['许可证', entry.license] as [string, string]] : []),
     ['资源摘要', entry.resource_id || '未提供'], ...Object.entries(entry.details)
-      .filter(([key]) => key !== 'classification' && (entry.details['bundled'] !== true || key !== 'bundled_error'))
+      .filter(([key]) => key !== 'classification' && key !== 'dependencies' && (entry.details['bundled'] !== true || key !== 'bundled_error'))
       .map(([key, value]): [string, string] => [key, describeDetail(value)]),
   ];
   const factRows = (rows: readonly [string, string][]) => rows.map(([label, value], index) => value &&
@@ -227,9 +232,13 @@ function InspectorContent(props: StudioInspectorProps & { entry: MarketplaceEntr
           </> : <div>{entry.kind === 'plugin' ? <Button type="button" data-studio-install-trigger aria-expanded={confirming} disabled={busy || !!blocked || recoveryBlocked} onClick={beginInstall} className="min-h-10 w-full @min-[960px]/inspection:w-[132px]">安装插件</Button> : <Button type="button" disabled={busy || !entry.resource_id} onClick={props.onDownload} className="min-h-10 w-full @min-[960px]/inspection:w-[132px]">{entry.kind === 'config' ? '获取配置' : '下载'}<ArrowUpRight className="size-4" /></Button>}</div>}
           {!installed && !confirming && installationWarning && <p role="status" className={`mt-3 ${warningClass}`}>{installationWarning}</p>}
       </aside>}
+      <DependencyTree state={plan} busy={busy} choose={confirming} configure={id => {
+        if (id === entry.id) props.onConfigure?.();
+        else location.hash = '#/marketplace?configure=' + encodeURIComponent(id);
+      }} />
       {confirming && <div data-studio-resource-task className="min-w-0 border-b pb-5">
         <StudioInstallReview entry={entry} version={confirmation.version} currentVersion={installed?.version ?? null}
-          changed={targetChanged} disabled={!!(busy || blocked || recoveryBlocked || installed && !update)} onConfirm={onInstall} onCancel={cancelInstall}
+          changed={targetChanged} disabled={!!(busy || blocked || recoveryBlocked || installed && !update || plan.blocked)} onConfirm={() => onInstall(plan.plan)} onCancel={cancelInstall}
           onReview={() => setConfirmation({ version: installed?.version ?? null, revision: installation?.revision ?? null })} />
         {installationWarning && <p role="status" className={`mt-4 ${warningClass}`}>{installationWarning}</p>}
       </div>}

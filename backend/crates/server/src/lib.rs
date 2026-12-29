@@ -452,6 +452,14 @@ fn build_router_with_dependencies(
         .route("/api/v2/system/shutdown", post(runtime::shutdown))
         .route("/api/v2/plugins", get(plugin_routes::list))
         .route(
+            "/api/v2/plugin-dependencies/graph",
+            post(plugin_dependencies::graph),
+        )
+        .route(
+            "/api/v2/plugin-dependencies/runtime",
+            post(plugin_dependencies::runtime),
+        )
+        .route(
             "/api/v2/plugin-dependencies/{target_kind}/{id}",
             get(plugin_dependencies::get),
         )

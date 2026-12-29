@@ -90,7 +90,7 @@ async function catalogJson(response, signal) {
   }
 }
 
-function collectReleases(entries, wanted, versions) {
+export function collectReleases(entries, wanted, versions) {
   for (const entry of entries) {
     fail(record(entry) && typeof entry.id === 'string', '市场目录包含不完整条目');
     if (entry.id !== wanted.id) continue;
@@ -125,6 +125,7 @@ export async function resolveMarketPluginSource(
     signal,
     timeoutMs = 30000,
     maxPages = PAGE_LIMIT,
+    onCatalog,
   } = {},
 ) {
   const wanted = parsePluginInstallSource(options.source);
@@ -156,6 +157,7 @@ export async function resolveMarketPluginSource(
   const timer = setTimeout(() => budget.abort(), timeoutMs);
   const active = signal ? AbortSignal.any([signal, budget.signal]) : budget.signal;
   const versions = new Map();
+  const catalog = [];
   let total;
   try {
     for (let page = 0; page < maxPages; page++) {
@@ -198,6 +200,7 @@ export async function resolveMarketPluginSource(
       total = value.total;
       fail(value.entries.length === Math.min(PAGE_SIZE, total - offset), '市场目录分页条目不完整');
       collectReleases(value.entries, wanted, versions);
+      if (onCatalog) catalog.push(...value.entries);
       if (offset + value.entries.length >= total) break;
     }
     active.throwIfAborted();
@@ -214,6 +217,7 @@ export async function resolveMarketPluginSource(
         : '市场未找到该ID及指定版本的完整发布',
     );
     const digest = versions.get(version);
+    onCatalog?.(catalog, base);
     return {
       kind: 'market',
       source_url: `${base}/api/v1/resources/${digest}`,

@@ -27,7 +27,7 @@ $env:CARGO_INCREMENTAL = '0'
 ## 请求与响应
 
 - 子进程首先发送 `ready`。v1 的 `version` 固定为数字 `1`，`profile` 取 `index` 或 `compat`。
-- 宿主发送 `request`。保留 `uri` 的查询串。`body` 是 UTF-8 字符串，即使内容为 JSON 也按字符串传输。`log_id` 是日志关联字符串。请求和响应的 `headers` 均为 `Vec<(String, String)>`，保留顺序和重复项。
+- 宿主发送 `request`。DeviceForge 只转发路由所需的 `mode` 查询参数和协议头，不转发访问令牌、Cookie 或其他查询参数。`body` 是 UTF-8 字符串，即使内容为 JSON 也按字符串传输。`log_id` 是日志关联字符串。请求和响应的 `headers` 均为 `Vec<(String, String)>`，允许重复项。
 - 子进程沿用请求的 `id`，依次发送一次 `head`、零个或多个 `chunk`、一次 `end`。`status` 是数字状态码。`data` 是 0 到 255 的整数数组，按帧顺序拼接字节后再解码。
 - 所有 `id`、`seq` 和 `revision` 都是 JSON 数字，范围为 `u64`。使用其他语言时注意保留 64 位整数精度。
 
@@ -46,7 +46,30 @@ $env:CARGO_INCREMENTAL = '0'
 | --- | --- | --- |
 | `catalog` | `{}` 或 `{"summary":true}` | 按修订缓存目录。摘要模式只传名称、说明和空 inputSchema 占位，完整模式保留全部工具字段 |
 | `describe` | `{"name":"echo","revision":3}` | 读取单个工具定义，可选的 revision 失效时应重新查询目录 |
-| `invoke` | `{"name":"echo","arguments":{"text":"hi"},"revision":3}` | 工具的业务值，允许为 `null` |
+| `invoke` | `{"name":"echo","arguments":{"text":"hi"},"revision":3}` | 工具的业务值，允许为 `null`。可选附带 `result` 视图控制对象（见下文），不改变原业务参数 |
+
+`invoke` 可选携带 `result` 字段（保持协议 v1 向后兼容，省略时序列化输出与旧版完全一致）：
+
+```json
+{
+  "name": "plugin.example.list",
+  "arguments": {},
+  "revision": 3,
+  "result": {
+    "fields": ["id", "name"],
+    "detail": "summary",
+    "limit": 10,
+    "offset": 0,
+    "max_chars": 8000
+  }
+}
+```
+
+- `fields`：可选字符串数组，筛选顶层字段或简单点路径（如 `server_plugins.id`）。
+- `detail`：可选 `summary`、`standard` 或 `full`。
+- `limit` / `offset`：可选非负整数，用于通用数组分页切片。
+- `max_chars`：可选字符预算上限；超预算时宿主可自动返回摘要、`result_id` 快照引用与续读指引。
+- 业务插件无需感知 `result`；宿主对 `Grant` 的校验仍严格绑定原始 `(name, arguments)`。
 
 例如，请求 7 处理期间子进程可发送以下三条调用。
 

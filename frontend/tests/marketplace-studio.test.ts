@@ -101,6 +101,9 @@ async function fixture(unit: TestContext, direct = false, installations: readonl
   const queries: URLSearchParams[] = [];
   const context = marketContext({
     request: async (input) => {
+      if (input.method === 'POST' && input.path === '/api/v2/plugin-dependencies/graph') {
+        return { data: { ready: true, edges: [], reverse: [], install_order: [], issues: [] }, logId: 'memory-graph' };
+      }
       if (input.method && input.method !== 'GET') { writes++; throw new Error('禁止管理写入'); }
       return { data: [], logId: 'memory-studio-server-directory' };
     },

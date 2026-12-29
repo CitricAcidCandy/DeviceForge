@@ -2,6 +2,7 @@ import type { paths } from '@deviceforge/contracts/api';
 import { encodedId } from './endpoints.ts';
 import { ApiError } from '@deviceforge/plugin-sdk';
 import type { Endpoint } from './types.ts';
+import { isGraph } from './dependency-graph.ts';
 import { isRecord } from './validation.ts';
 
 type ResponseData<T> = T extends { content: { 'application/json': { data: infer D } } } ? D : never;
@@ -46,6 +47,7 @@ export type PluginDependencyDto = BasePluginDependencyDto & {
 };
 export type PluginDependenciesDto = Omit<BasePluginDependenciesDto, 'dependencies'> & {
   dependencies: PluginDependencyDto[];
+  graph?: import('./dependency-graph.ts').DependencyGraph | null;
   repair_plan: DependencyRepairPlanDto;
 };
 export type DependencyTargetDto = BasePluginDependenciesDto['target'];
@@ -120,7 +122,9 @@ export function isPluginDependencies(value: unknown): value is DependencyRespons
     Array.isArray(value.dependencies) && value.dependencies.every(item => dependency(item, !('repair_plan' in value))) &&
     (!('repair_plan' in value) || isRepairPlan(value.repair_plan)) &&
     new Set(value.dependencies.map((item: PluginDependencyDto) => item.id)).size === value.dependencies.length &&
-    value.ready === value.dependencies.every((item: PluginDependencyDto) => !item.required || item.status === 'ready');
+    (value.graph == null || isGraph(value.graph)) &&
+    value.ready === ((value.graph?.ready ?? true) &&
+      value.dependencies.every((item: PluginDependencyDto) => !item.required || item.status === 'ready'));
 }
 function task(value: unknown): value is DependencyTaskDto {
   return isRecord(value) && text(value.id) && text(value.operation) &&

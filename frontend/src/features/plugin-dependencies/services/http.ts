@@ -35,6 +35,7 @@ export function createPluginDependenciesHttp(client: ApiClient) {
         revision: result.data.revision,
         dependencies: result.data.dependencies.map((item) => ({ ...item })),
         ready: result.data.ready,
+        ...(result.data.graph ? { graph: result.data.graph } : {}),
         repair_plan: result.data.repair_plan ? {
           issues: result.data.repair_plan.issues.map((item) => ({ ...item })),
           actions: result.data.repair_plan.actions.map((item) => ({

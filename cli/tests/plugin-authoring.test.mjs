@@ -298,6 +298,9 @@ test('共享依赖从唯一声明生成，脚本入口依赖与绑定不会遗�
   const deployed = join(root, 'deployed');
   await unpack(join(destination, 'components/example.tgz'), deployed);
   assert.equal((await json(join(deployed, 'dependencies.json'))).dependencies[0].id, 'python');
+  const { entry, manifest } = await planPublication({ directory: destination, server: 'https://resource.test' });
+  assert.deepEqual(entry.details.dependencies, manifest.dependencies);
+  assert.match(entry.details.dependencies.dependencies[0].sources[0].url, /^https:\/\/resource\.test\/api\/v1\/resources\//);
 }));
 
 test('入口漏打包、元数据冲突与已取消请求不遗留输出或改写源文件', async () => fixture(async (root) => {

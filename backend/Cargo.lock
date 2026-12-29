@@ -146,7 +146,7 @@ dependencies = [
 [[package]]
 name = "apk-plugin-sdk"
 version = "0.1.0"
-source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=df16a683cdb12a988c0a142114a3f0c649dea4ba#df16a683cdb12a988c0a142114a3f0c649dea4ba"
+source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=19db80c50765f519ea769c570753c0e639343915#19db80c50765f519ea769c570753c0e639343915"
 dependencies = [
  "deviceforge-plugin-dependencies",
  "serde",
@@ -991,7 +991,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-marketplace-plugin"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "apk-plugin-sdk",
  "deviceforge-plugin-runtime",
@@ -1092,7 +1092,7 @@ dependencies = [
 [[package]]
 name = "deviceforge-plugin-dependencies"
 version = "0.1.0"
-source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=df16a683cdb12a988c0a142114a3f0c649dea4ba#df16a683cdb12a988c0a142114a3f0c649dea4ba"
+source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=19db80c50765f519ea769c570753c0e639343915#19db80c50765f519ea769c570753c0e639343915"
 dependencies = [
  "regex",
  "schemars",
@@ -1108,7 +1108,7 @@ version = "0.1.0"
 [[package]]
 name = "deviceforge-plugin-runtime"
 version = "0.1.0"
-source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=df16a683cdb12a988c0a142114a3f0c649dea4ba#df16a683cdb12a988c0a142114a3f0c649dea4ba"
+source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=19db80c50765f519ea769c570753c0e639343915#19db80c50765f519ea769c570753c0e639343915"
 dependencies = [
  "apk-plugin-sdk",
  "serde",

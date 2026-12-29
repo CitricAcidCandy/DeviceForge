@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
+mod graph;
 pub use deviceforge_plugin_dependencies::*;
+pub use graph::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -39,7 +41,9 @@ pub enum DependencyOrigin {
     Local,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum DependencyPolicy {
     #[default]
@@ -117,6 +121,8 @@ pub struct PluginDependencies {
     pub revision: String,
     pub dependencies: Vec<DependencyView>,
     pub ready: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph: Option<DependencyGraph>,
     pub repair_plan: DependencyRepairPlan,
 }
 
@@ -158,6 +164,13 @@ pub struct DependencyRepairRequest {
 
 #[async_trait]
 pub trait DependencyStore: Send + Sync {
+    async fn graph(
+        &self,
+        _request: GraphRequest,
+        _runtime: RuntimeEvidence,
+    ) -> Result<DependencyGraph> {
+        Err(crate::Error::Invalid("依赖仓库不支持关系查询".into()))
+    }
     async fn get(&self, target: DependencyTarget) -> Result<PluginDependencies>;
     async fn scan(
         &self,

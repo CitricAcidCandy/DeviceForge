@@ -63,7 +63,7 @@ export async function packPlugin({ source = 'manifest.json', destination, platfo
       try { await copyFile(file, output, 1); }
       catch (error) { if (error.code !== 'EEXIST') throw error; }
     }
-    const market = marketMetadata(declaration);
+    const market = marketMetadata(declaration, declaration, { dependencies });
     const manifestBytes = jsonBytes(manifest);
     await writeFile(join(staging, 'release.json'), manifestBytes, { flag: 'wx' });
     await writeFile(join(staging, 'market.json'), jsonBytes(market), { flag: 'wx' });

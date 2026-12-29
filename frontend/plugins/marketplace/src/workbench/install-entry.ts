@@ -79,6 +79,12 @@ export async function updateEntries(services: MarketplaceServices, entries: read
     progress(`正在更新 ${index + 1}/${entries.length} · ${entry.name}`);
     let issue = '';
     try {
+      const { declaration, resolvePlan } = await import('./dependencies/graph.ts');
+      if (declaration(entry)) {
+        const { graph } = await resolvePlan(services, entry, true, [], signal);
+        if (graph.issues.length || graph.install_order.length)
+          throw new Error(graph.issues.join('；') || '请打开详情确认新增依赖后更新');
+      }
       const receipt = await installEntry(services, entry, initial, signal, 'update');
       if (receipt.id !== entry.id || receipt.version !== entry.version) {
         issue = '更新回执与目标不符';

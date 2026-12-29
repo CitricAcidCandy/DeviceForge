@@ -1,7 +1,7 @@
 //! 公开插件开发知识的编译期正文；不读取运行时路径、环境变量或网络。
 
 /// 知识版本独立于浏览器SDK、任务协议和离线包格式。
-pub const GUIDE_VERSION: u32 = 16;
+pub const GUIDE_VERSION: u32 = 17;
 
 /// 浏览器插件的八个公开主题。
 pub mod frontend {
@@ -45,7 +45,7 @@ mod tests {
 
     #[test]
     fn optional_host_extensions_and_location_history_are_documented() {
-        assert_eq!(super::GUIDE_VERSION, 16);
+        assert_eq!(super::GUIDE_VERSION, 17);
         for content in [frontend::SDK, frontend::EXAMPLES, frontend::VALIDATION] {
             assert!(content.contains("SDK 0.6.0，指南 16"));
             assert!(content.contains("SDK 0.5.0，指南 15"));

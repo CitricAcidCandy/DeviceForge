@@ -1,5 +1,13 @@
 # 服务器插件打包与部署
 
+## 指南 17 · 插件依赖与配套下载
+
+新插件使用 [CLI 0.1.31](https://github.com/CitricAcidCandy/DeviceForge/releases/download/0.1.31/deviceforge-cli-0.1.31.tgz) 和 [SDK 0.7.0](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/tag/ui-sdk-v0.7.0)。按发行页 SHA256SUMS.txt 校验；下文旧版链接仅供旧项目复现。浏览器 API v2、服务器协议 v4 不变，定位会话和可选 HostContext 能力仍需探测。
+
+- [plugin-sdk 0.7.0](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.7.0/deviceforge-plugin-sdk-0.7.0.tgz)、[contracts 0.1.2](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.7.0/deviceforge-contracts-0.1.2.tgz)、[business-kit 0.2.2](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.7.0/deviceforge-business-kit-0.2.2.tgz)、[plugin-tools 0.1.2](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.7.0/deviceforge-plugin-tools-0.1.2.tgz)。
+- [Rust SDK 及示例源码](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.7.0/deviceforge-sdk-sources-0.7.0.zip)。使用 Git 时固定 ui-sdk-v0.7.0 对应提交，不要混用旧版依赖描述库。
+- 查同端 topic=dependencies 获取完整代码。manifest 顶层 dependencies.plugins / dependencies.bundled 声明插件与内置库；dependencies.dependencies 为环境工具。不要使用 market.details.plugin_dependencies。先预览依赖图，核对冲突和安装顺序，再确认安装。安装后必须复查就绪状态。
+
 ## 打包和发布前检查依赖
 
 先查 `dependencies` 主题。按实际交付目标逐一核对必需工具及其 `requires` 前置项，每个目标都要有适用的 `dependency_files` 本地归档或带固定 SHA-256 的官方 HTTPS 来源。纯浏览器包的 `entrypoints.any` 只描述浏览器入口，工具可以按后端目标平台提供，例如 `win32-x64`。仅凭 PATH、`discovery` 或开发机安装成功无法证明可交付。确需手动准备的工具要有对应 `requirements`，并在交付说明中列明。

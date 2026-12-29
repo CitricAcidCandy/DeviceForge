@@ -1,0 +1,104 @@
+{
+  "id": "playwright_bridge",
+  "version": "0.3.5+local.1",
+  "kind": "release",
+  "dependencies": {
+    "dependencies": [
+      {
+        "id": "node",
+        "name": "Node.js",
+        "version_requirement": ">=20",
+        "required": true,
+        "entries": [
+          "main"
+        ],
+        "discovery": [
+          {
+            "kind": "path",
+            "value": "node.exe",
+            "entries": {
+              "main": "node.exe"
+            }
+          }
+        ],
+        "probe": {
+          "entry": "main",
+          "args": [
+            "--version"
+          ],
+          "pattern": "v([0-9]+\\.[0-9]+\\.[0-9]+)"
+        },
+        "bindings": [
+          {
+            "component_id": "playwright_bridge.api",
+            "config_pointer": "/nodePath",
+            "entry": "main"
+          }
+        ]
+      },
+      {
+        "id": "microsoft-edge",
+        "name": "Microsoft Edge",
+        "version_requirement": "*",
+        "required": true,
+        "entries": [
+          "main"
+        ],
+        "discovery": [
+          {
+            "kind": "environment",
+            "value": "EDGE_PATH",
+            "entries": {
+              "main": "."
+            }
+          },
+          {
+            "kind": "path",
+            "value": "msedge.exe",
+            "entries": {
+              "main": "msedge.exe"
+            }
+          }
+        ],
+        "bindings": [
+          {
+            "component_id": "playwright_bridge.api",
+            "config_pointer": "/edgePath",
+            "entry": "main"
+          }
+        ]
+      }
+    ],
+    "format_version": 1,
+    "bundled": [
+      {
+        "id": "playwright-core",
+        "name": "Playwright Core",
+        "version": "1.66.1",
+        "purpose": "随插件打包的自动化运行库"
+      }
+    ],
+    "plugins": [
+      {
+        "id": "data_kit",
+        "name": "DataKit",
+        "required": false,
+        "purpose": "表格展示",
+        "extension_points": [
+          "data_kit.renderers@1"
+        ],
+        "fallback": "JSON"
+      },
+      {
+        "id": "deviceforge_shell",
+        "name": "工作台",
+        "required": false,
+        "purpose": "标题栏入口",
+        "extension_points": [
+          "deviceforge_shell.header@1"
+        ],
+        "fallback": "独立脚本管理页"
+      }
+    ]
+  }
+}

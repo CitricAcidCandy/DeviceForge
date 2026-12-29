@@ -1,8 +1,12 @@
 # 浏览器插件打包与部署
 
-SDK 0.6.0，指南 16：开发新接口时使用含五项可选 `HostContext` 扩展的工作树类型。浏览器 `apiVersion` 仍为 2；下方历史下载链接不提供这些类型，也不表示 0.6.0 已发布。
+## 指南 17 · 插件依赖与配套下载
 
-SDK 0.5.0 的定位会话是工作树契约，不是下方 SDK 0.4.4 下载包的类型。开发时使用包含 LocationSession 的 SDK，运行时探测 sessionVersion 和 locate；旧宿主回退 reveal。@deviceforge/plugin-tools@0.1.2 为独立构建工具，不随 SDK 版本自动升级。以下固定发行链接不代表本次工作树已经发布。
+新插件使用 [CLI 0.1.31](https://github.com/CitricAcidCandy/DeviceForge/releases/download/0.1.31/deviceforge-cli-0.1.31.tgz) 和 [SDK 0.7.0](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/tag/ui-sdk-v0.7.0)。按发行页 SHA256SUMS.txt 校验；下文旧版链接仅供旧项目复现。浏览器 API v2、服务器协议 v4 不变，定位会话和可选 HostContext 能力仍需探测。
+
+- [plugin-sdk 0.7.0](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.7.0/deviceforge-plugin-sdk-0.7.0.tgz)、[contracts 0.1.2](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.7.0/deviceforge-contracts-0.1.2.tgz)、[business-kit 0.2.2](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.7.0/deviceforge-business-kit-0.2.2.tgz)、[plugin-tools 0.1.2](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.7.0/deviceforge-plugin-tools-0.1.2.tgz)。
+- [Rust SDK 及示例源码](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.7.0/deviceforge-sdk-sources-0.7.0.zip)。使用 Git 时固定 ui-sdk-v0.7.0 对应提交，不要混用旧版依赖描述库。
+- 查同端 topic=dependencies 获取完整代码。manifest 顶层 dependencies.plugins / dependencies.bundled 声明插件与内置库；dependencies.dependencies 为环境工具。不要使用 market.details.plugin_dependencies。先预览依赖图，核对冲突和安装顺序，再确认安装。安装后必须复查就绪状态。
 
 ## 完整插件的依赖检查
 
@@ -12,7 +16,7 @@ SDK 0.5.0 的定位会话是工作树契约，不是下方 SDK 0.4.4 下载包�
 
 运行 `plugin pack` 和 `plugin plan`，检查归档、市场资源、`required_without_source` 手动例外和 `optional_without_source` 可选缺项。支持此检查的 CLI 会拦截没有来源且未明确声明手动配置的必需项。声明示例见 `dependencies`，首次安装检查见 `validation`。
 
-## 独立 SDK 与新增契约的交付
+## 历史发行材料（旧项目复现）
 
 SDK 与工具由 [UI SDK 0.4.4](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/tag/ui-sdk-v0.4.4) 提供可直接下载的附件，尚未发布 npm registry。正常工程使用固定 HTTPS URL 和锁文件，不依赖宿主源码或同级 SDK 检出：
 
@@ -28,7 +32,7 @@ npm install --save-dev https://github.com/CitricAcidCandy/DeviceForge-SDK/releas
 | [Rust 运行库与示例源码 0.1.0](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/v0.1.0/deviceforge-sdk-sources-0.1.0.zip) | 384,638 | `fdcfd9d29d4cb01860e838b1841097e64c163d36a09da49cf6f2ec4538d1afa8` |
 | [Windows x64 CLI 0.1.27](https://github.com/CitricAcidCandy/DeviceForge/releases/download/v0.1.27/deviceforge-cli-0.1.27.tgz) | 见发行页 | 见发行页 SHA-256 |
 
-[manifest.json](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.4.4/manifest.json)列出平台和配套依赖，[SHA256SUMS.txt](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.4.4/SHA256SUMS.txt)列出校验值。Node.js 要求 22.18 以上；Rust 使用 edition 2024；此 CLI 仅适用于 Windows x64。第三方依赖由包清单和锁文件指定，需通过正常 npm／Cargo 渠道获取，TGZ 不含完整离线缓存。CLI 在自己的工程安装并核对帮助，不需要宿主源码：
+浏览器 SDK 见[发行清单](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.4.4/manifest.json)和[校验文件](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/download/ui-sdk-v0.4.4/SHA256SUMS.txt)。Node.js 要求 22.18 以上；Rust 使用 edition 2024；此 CLI 仅适用于 Windows x64。第三方依赖由包清单和锁文件指定，需通过正常 npm／Cargo 渠道获取，TGZ 不含完整离线缓存。CLI 在自己的工程安装并核对帮助，不需要宿主源码：
 
 ```powershell
 npm install --save-dev https://github.com/CitricAcidCandy/DeviceForge/releases/download/v0.1.27/deviceforge-cli-0.1.27.tgz
@@ -41,15 +45,47 @@ SDK 公开主入口包含 `extensions.points`、`UiAccess`、`PluginTransport`�
 
 SDK TGZ 是开发依赖，不是可安装的 DeviceForge 插件包，不上传到浏览器插件安装入口。业务插件仍只维护一份 `manifest.json`，按需包含浏览器、服务器和共享依赖，构建后通过原 CLI 生成分发文件；新增页面／视图／数据源在插件运行时按公开契约登记，不增加第二份手工宿主目录。React 与宿主 UI 的浏览器入口按下文 external 规则处理，不能把类型包当成第二套 React 运行时。
 
-需要独立展示适配时，可同时取得实际本地发行的 `deviceforge-business-kit-0.1.0.tgz`，在自己的工程安装为 `@deviceforge/business-kit`；它同样是开发依赖，未发布 registry。`@deviceforge/business-kit/dialog` 与 `/sheet` 使用共享 React 和普通 Radix 依赖，通过可选 `HostUi.usePortalContentRef` 让兼容宿主识别弹层归属。旧宿主缺桥时普通弹层仍可用，但不能据此声称 Agent 已可观察；所需第三方依赖及共享包版本以实际 TGZ 内清单为准，继续查询 `sdk` 主题了解边界。
+需要独立展示适配时，可同时取得实际本地发行的 `deviceforge-business-kit-0.2.0.tgz`，在自己的工程安装为 `@deviceforge/business-kit`；它同样是开发依赖，未发布 registry。`@deviceforge/business-kit/dialog` 与 `/sheet` 使用共享 React 和普通 Radix 依赖，通过可选 `HostUi.usePortalContentRef` 让兼容宿主识别弹层归属。旧宿主缺桥时普通弹层仍可用，但不能据此声称 Agent 已可观察；所需第三方依赖及共享包版本以实际 TGZ 内清单为准，继续查询 `sdk` 主题了解边界。
 
 能力声明不等于目标宿主已完成全部渲染接线：实际组合以当前目录和视图提供者为准。发行说明应分别列出所需公开入口、外壳/布局渲染器、数据/资源生命周期及验证结果，不能仅因使用了新 SDK 类型或登记成功就声称全界面热拔插已完成。默认外壳和全局外壳替换的公开契约查询 `sdk` 主题；配套服务器仍使用原任务、服务与会话协议，完整两端知识通过 `target:'fullstack'` 查询同名主题取得。
+
+### Studio 异形控件与宿主样式
+
+配套下载：[SDK 0.4.2 与组件库 0.2.0 联合发行](https://github.com/CitricAcidCandy/DeviceForge-SDK/releases/tag/business-kit-v0.2.0)。这批附件同时提供 contracts、构建工具和指南快照。
+
+从同批完整 SDK 交付目录的 `manifest.json` 查看 `compatibility.browser_packages`，按 `SHA256SUMS.txt` 核对附件。将三个 TGZ 放入插件工程的 `vendor/` 后一次安装。以下是组件库 0.2.0 的配套版本，其他批次按清单替换文件名；只有核心三包的旧发行不含组件库。
+
+```sh
+npm install -D ./vendor/deviceforge-plugin-sdk-0.4.4.tgz ./vendor/deviceforge-contracts-0.1.1.tgz ./vendor/deviceforge-business-kit-0.2.0.tgz
+```
+
+工程使用配套的 React、React DOM 19.3 及类型。不要把 TGZ 当成市场插件安装，也不需要检出宿主仓库。在已挂载的插件视图内使用：
+
+```tsx
+import { WorkbenchButton } from '@deviceforge/business-kit/react';
+
+export function SaveAction({ save }: { save: () => void }) {
+  return <WorkbenchButton shape="leaf" onClick={save}>保存</WorkbenchButton>;
+}
+```
+
+使用提供以下变体的 `@deviceforge/business-kit/react` 和配套宿主时，优先复用公共轮廓。文件夹和票根用 `WorkbenchFeatureCard` 的 `variant="folder"` 或 `variant="ticket"`；连接按钮和票根按钮用 `WorkbenchButton` 的 `shape="link"` 或 `shape="stub"` 并传入图标；带页签的输入框用 `WorkbenchInput shape="tab"`，带计数区的文本框用 `WorkbenchTextarea shape="pocket"` 并设置 `maxLength`。这些是组件库变体，不是插件 SDK 的导出；更新 SDK 本身不会替换宿主样式。
+
+异形轮廓的凸肩、凹口与直边应平滑相切，曲率渐变，避免用半圆硬切或拼接矩形形成尖角。只裁剪背景层，不裁剪文字、键盘焦点环或点击区域。交付前在目标宿主的浅色与深色主题下检查窄宽布局、长标题和计数器，确认接缝无尖角或露底。
 
 ## 独立浏览器构建工具
 
 上表的 `deviceforge-plugin-tools-0.1.2.tgz` 对应 `@deviceforge/plugin-tools@0.1.2`，未发布 registry。旧 `0.1.0` 归档不含下述契约生成入口。工具要求 Node.js 22.18 以上，使用 Vite、React 编译插件和 Tailwind；实际版本以包内依赖为准。
 
-按上面的固定 HTTPS URL 安装 SDK 与工具后，在自己的 TypeScript 脚本调用。完全离线时也可随工程交付已校验 TGZ 和所需依赖缓存；不要提交指向开发机 SDK 源码目录的 `file:` 或链接：
+使用功能索引时，请改用 0.1.2 的实际交付包，不要沿用上表的 0.1.1。构建时，`@deviceforge/plugin-tools@0.1.2` 在浏览器入口 JS 同级生成 `feature-index.json`：
+
+```json
+{"version":1,"controls":[{"type":"input","title":"代理地址","id":"network.proxy","keywords":["proxy"]}]}
+```
+
+每项必填 `type`、`title`；`keywords` 是可选的公开别名数组。`id` 可选，只能来自 `data-df-control-id` 的语义 ID，不用 DOM 的 `id`、标题或路径代替。
+
+安装 SDK 与工具后，在自己的 TypeScript 脚本调用。完全离线时也可随工程交付已校验 TGZ 和所需依赖缓存；不要提交指向开发机 SDK 源码目录的 `file:` 或链接：
 
 ```typescript
 import { fileURLToPath } from 'node:url';
@@ -261,8 +297,4 @@ import { Button, mountReact } from 'deviceforge-host';
 
 ## 新版应用能力的本地依赖
 
-使用应用级快捷键、浮层、目录或定位的开发者请用实际交付的 deviceforge-plugin-sdk-0.4.4.tgz：npm install -D ./deviceforge-plugin-sdk-0.4.4.tgz。旧版在线地址只适用于对应旧版本，不能推断 0.4.4 已发布。被定位的旧插件不需要升级、重装或重新打包。
-
-## 浏览器构建期功能索引
-
-新版 @deviceforge/plugin-tools 0.1.2 和 @deviceforge/cli 0.1.27 在正常构建、plugin pack 时生成 feature-index.json，入口同级；不要求业务代码为每个控件写登记。索引仅是编译期静态线索，不能保证还原运行时拼接、权限、异步或第三方组件状态；旧包缺失此文件时继续使用宿主同修订 JS 只读分析及挂载后语义发现。
+使用应用级快捷键、浮层、目录或定位的开发者请用实际交付的 deviceforge-plugin-sdk-0.4.4.tgz：npm install -D ./deviceforge-plugin-sdk-0.4.4.tgz。旧版在线地址只适用于对应旧版本，不能推断 0.4.2 已发布。被定位的旧插件不需要升级、重装或重新打包。

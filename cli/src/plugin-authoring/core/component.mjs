@@ -49,7 +49,7 @@ export default { panels: [], ...plugin, ...identity${configFields} };
       item.id === reference.id && item.required !== false && item.entries.includes(reference.entry)))
       throw new Error('脚本入口须引用组件依赖清单中的必需运行时及公开入口');
   }
-  const componentDependencies = { format_version: 1, dependencies: dependencies.dependencies
+  const componentDependencies = { ...dependencies, dependencies: dependencies.dependencies
     .filter((item) => needed.has(item.id)).map((item) => ({ ...item,
       bindings: (item.bindings ?? []).filter((binding) => binding.component_id === component.id),
     })) };
@@ -61,6 +61,6 @@ export default { panels: [], ...plugin, ...identity${configFields} };
   generated.set('package.json', json(pkg));
   generated.set('plugin.json', json(plugin));
   generated.set('market.json', json(metadata));
-  if (componentDependencies.dependencies.length) generated.set('dependencies.json', json(componentDependencies));
+  if (componentDependencies.dependencies.length || dependencies.plugins?.length || dependencies.bundled?.length) generated.set('dependencies.json', json(componentDependencies));
   return generated;
 }

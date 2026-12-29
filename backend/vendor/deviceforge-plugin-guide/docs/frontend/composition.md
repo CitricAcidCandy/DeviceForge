@@ -2,6 +2,73 @@
 
 本主题面向独立插件工程，不要求克隆宿主或读取宿主实现。以下能力均为 SDK v2 的可选扩展；目标宿主没有相应入口时，显示明确的能力缺失原因，不改用宿主私有模块。
 
+## 为自己的插件设计扩展接口
+
+平台鼓励每个插件作者同时考虑两件事，自己能复用哪些已有能力，其他作者能在自己的功能上增加什么。优先开放有实际使用场景、能独立说明和验证的部分。保留可独立运行的默认实现。
+
+| 其他作者想做什么 | 提供方如何接入 | 原插件继续负责什么 |
+| --- | --- | --- |
+| 补充名称、徽标、分组或筛选条件 | 用 `extensions.points.define` 约定数据结构，订阅变化并在列表模型中消费 | 原始标识、图标、排序规则、无贡献时的显示 |
+| 添加按钮、菜单或自定义页签 | 在支持 `surface.owner@1` 的宿主上用 `surfaces.define` 定义位置，在自己的视图中调用 `present`。页签等布局还要检查 `surface.layouts@1` | 挂载位置、可用上下文、空间约束和卸载 |
+| 复用查询、解析或批量转换 | 提供带精确版本和输入输出约定的服务，允许调用方按目录发现 | 校验、授权、取消、错误处理和资源释放 |
+
+### 给自有应用列表增加别名的示例
+
+以下 `demo_list.labels@1` 由示例插件 `demo_list` 自己定义，仅用于演示。接入现有应用抽屉前，请先从运行时目录确认它实际开放的位置。插件作者可将名称、分组和行内操作分别开放，让扩展只接管它需要的部分。
+
+提供方在激活时定义一次扩展点。下面的 `render` 代表列表自己的状态更新函数。每次贡献变化都重建索引，列表按 `labels.get(app.identifier) ?? app.label` 取显示名。启动、卸载和权限检查仍使用原始 `app.identifier`，图标仍由原列表绘制。
+
+```typescript
+import type { PointAccess } from '@deviceforge/plugin-sdk';
+
+const labelsRef = { id: 'demo_list.labels', version: '1' };
+function provideLabels(points: PointAccess, render: (labels: ReadonlyMap<string, string>) => void) {
+  const undefine = points.define({
+    ...labelsRef, title: '应用别名', modes: ['append'],
+    inputSchema: {
+      type: 'object', additionalProperties: false, required: ['identifier', 'label'],
+      properties: {
+        identifier: { type: 'string', minLength: 1, maxLength: 255 },
+        label: { type: 'string', minLength: 1, maxLength: 80 },
+      },
+    },
+  });
+  const refresh = () => {
+    const labels = new Map<string, string>();
+    for (const { state, data } of points.list(labelsRef)) {
+      if (state !== 'active' || !data || typeof data !== 'object' || Array.isArray(data)) continue;
+      const { identifier, label } = data;
+      if (typeof identifier === 'string' && typeof label === 'string' && label.trim() && !labels.has(identifier)) {
+        labels.set(identifier, label.trim());
+      }
+    }
+    render(labels);
+  };
+  const unsubscribe = points.subscribe(refresh);
+  refresh();
+  return async () => { await unsubscribe(); await undefine(); };
+}
+```
+
+提供方检查 `context.extensions?.points` 后，用 `context.onDispose` 登记 `provideLabels` 返回的清理函数。没有该能力时直接显示设备原名。同一包名有多个追加贡献时，此例按目录顺序取首个有效名称，撤销后重新计算。需要让用户指定唯一接管者时，改用下文的 `replace` 和显式选择规则。
+
+另一个插件 `demo_channel` 只需在自己的激活函数里登记以下数据。两端可独立发布，无需互相导入源码。
+
+```typescript
+const points = context.extensions?.points;
+if (points) {
+  const handle = points.contribute({
+    id: 'demo_channel.store', point: { id: 'demo_list.labels', version: '1' },
+    mode: 'append', order: 10, data: { identifier: 'org.example.game', label: '示例游戏 · 商店版' },
+  });
+  context.onDispose(() => handle.dispose());
+}
+```
+
+### 随插件公开接入说明
+
+在插件文档中写清扩展点或服务的 ID、精确版本、出现位置、输入输出及最小调用示例。说明多方同时贡献时的顺序与冲突处理、缺失与撤销时的回退、出错时如何诊断。只传当前功能需要的上下文，展示扩展不授予设备写权限。破坏兼容性的变更使用新契约版本并注明迁移办法。用 `frontend/validation` 的双插件流程复验实际结果。
+
 ## 组合能力由插件使用
 
 组合能力是供插件在激活、目标出现和依赖恢复时自动贡献界面，不是要求最终用户搭建工作台。普通产品界面不以“添加功能”、编辑布局或拖拽作为功能启用前提；页面与功能的正常业务操作仍由各插件提供。
@@ -42,7 +109,7 @@ ui.updatePage('sample.page', { operations: ['sample.read', 'sample.write'] });
 
 更新仅允许 `title/navigation/operations/taskPolicy`，并继续校验、复制和冻结公开目录。不能更改路由、工作区或挂载函数；只能更新当前所属作用域登记的页面，旧代或已经撤销的作用域不能覆盖新登记。原登记的释放句柄仍撤销更新后的页面。旧 SDK v2 宿主可以不提供此能力，插件须检查；缺省不代表动态声明已生效。
 
-`updatePage` 和扩展点只读 `selection` 已包含在下述公开发行的 SDK 归档声明中；同为0.1.0的早期归档和运行中指南不能据此视为已更新，须以实际取得的SDK类型、字节摘要和宿主能力为准。宿主不支持时按可选能力处理，不调用私有接口兜底。
+`updatePage` 和扩展点只读 `selection` 已包含在下述公开发行的 SDK 归档声明中；早期归档和运行中指南不能据此视为已更新，须以实际取得的SDK类型、字节摘要和宿主能力为准。宿主不支持时按可选能力处理，不调用私有接口兜底。
 
 ## 取得 SDK
 
@@ -236,9 +303,9 @@ export function trackOwnedRemote(
 
 ## 宿主管理的扩展面、浮窗与偏好
 
-本节布局类型随本地交付的 `@deviceforge/plugin-sdk@0.3.0` 提供。取得归档后运行 `npm install --save-dev ./deviceforge-plugin-sdk-0.3.0.tgz`。上文已发行的 0.4.4 包没有这些新声明。浏览器 `apiVersion` 仍为 2。
+本节布局类型随公开发行的 `@deviceforge/plugin-sdk@0.4.4` 提供。取得归档后运行 `npm install --save-dev ./deviceforge-plugin-sdk-0.4.4.tgz`。旧版 0.4.4 包没有这些新声明。浏览器 `apiVersion` 仍为 2。
 
-SDK v2 的可选 `context.extensions.surfaces` 补充现有 `points`，不替换它。`points` 仍只表达可序列化数据和精确版本；需要宿主绘制入口、操作外框或执行同键替代时使用扩展面。先判断入口存在并读取 `features`，不要仅因类型包包含某个字段就假定当前宿主支持：
+SDK v2 的可选 `context.extensions.surfaces` 补充现有 `points`。`points` 的目录只含可序列化信息，本地 `payload` 由扩展点所有者按约定消费。需要宿主绘制入口、操作外框或执行同键替代时使用扩展面。先判断入口存在并读取 `features`，再决定使用哪些功能。
 
 ```typescript
 const surfaces = context.extensions?.surfaces;
@@ -264,9 +331,9 @@ context.onDispose(contribution.dispose);
 
 同键才有替代：`key` 相同的一组贡献中，默认只有当前条件全部成立、数据和视图仍可用的最高 `priority` 出现，其余明确标为 `suppressed`。最高项缺失时低优先级候选自动出现，恢复后重复项自动撤下。没有 `key` 的不同工具即使标题相同也保持独立。显示顺序按 `order`、贡献 ID 和提供者稳定排序，不由加载次序决定。更新使用 `handle.update`，ID 不可更改；撤销后旧回调失效。
 
-`present(ref,{anchor,context,protectedRegions,bounds,signal})` 只允许在自己的 DOM 中提供锚点、所需上下文、取消信号和不可遮挡区域。宿主拥有工具栏、菜单、标题栏、布局模式切换、缩放柄、关闭/收起/恢复默认以及非模态浮层，窗口中内容由插件视图提供；插件不得自己套一层宿主外框或直接改宿主布局。拖动标题栏或边缘由宿主捕获指针并在交互期间隔离底层指针事件，松手、取消、失焦或卸载都会释放，不把拖动、输入法组合或快捷键交给设备输入路径，也不改变投屏或受保护区域的位置与大小。宿主浮窗全局支持**避让布局**（默认）与**自由布局**两种模式：避让布局从活动范围扣除受保护区域决定可用空白，窗口不得移动、缩小或覆盖这些区域，空间不足先临时限幅，连最小尺寸也放不下时收至工具组并给出恢复提示与“自由布局打开”入口，空间恢复自动回到用户偏好；自由布局允许窗口停靠在投屏等受保护区域上方，留白不足时仍可打开、移动和缩放，宿主仅保证标题栏始终可找回。建议/最小/最大尺寸、是否可缩放和 `content/scroll/fill` 适配均由贡献声明，宿主按内容与实际留白计算默认值，内容变化时重排，超出时滚动。
+`present(ref,{anchor,context,protectedRegions,bounds,signal})` 只允许在自己的 DOM 中提供锚点、所需上下文、取消信号和不可遮挡区域。宿主拥有工具栏、菜单、标题栏、缩放柄、关闭/收起/恢复默认以及非模态浮层，窗口中内容由插件视图提供；插件不得自己套一层宿主外框或直接改宿主布局。拖动标题栏或边缘由宿主捕获指针，松手、取消、失焦或卸载都会释放，不把拖动、输入法组合或快捷键交给设备输入路径。宿主从活动范围扣除受保护区域后决定可用空白，窗口不得移动、缩小或覆盖这些区域；空间不足先临时限幅，连最小尺寸也放不下时收至工具组并给出恢复提示，空间恢复自动回到用户偏好。建议/最小/最大尺寸、是否可缩放和 `content/scroll/fill` 适配均由贡献声明，宿主按内容与实际留白计算默认值，内容变化时重排，超出时滚动。
 
-布局偏好由宿主保存，插件不读写它的存储键。记录按当前用户范围、浏览器配置、扩展面所有者和提供者/工具标识保存，不含设备 ID；用户切换布局模式或完成移动、缩放后写入。视口变化、自动收起、设备切换、刷新与重启不会破坏业务数据，临时限幅不写回，恢复默认只删除该工具布局并回到默认避让模式。收起保留视图实例与草稿，关闭释放视图；动作失败显示在宿主工具栏且不会拖垮其他工具。所有者卸载或失效时，相关展示和窗口关闭，其他插件贡献保留为等待，所有者以新代次恢复后重新解析；旧代次调用和晚到结果不复活。
+布局偏好由宿主保存，插件不读写它的存储键。记录按当前用户范围、浏览器配置、扩展面所有者和提供者/工具标识保存，不含设备 ID；只有用户完成移动或缩放后写入。视口变化、自动收起、设备切换、刷新与重启不会破坏业务数据，临时限幅不写回，恢复默认只删除该工具布局。收起保留视图实例与草稿，关闭释放视图；动作失败显示在宿主工具栏且不会拖垮其他工具。所有者卸载或失效时，相关展示和窗口关闭，其他插件贡献保留为等待，所有者以新代次恢复后重新解析；旧代次调用和晚到结果不复活。
 
 ### 插件扩展自己的插件
 

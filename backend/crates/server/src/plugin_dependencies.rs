@@ -46,6 +46,39 @@ pub(crate) async fn get(
     Ok(Json(service(&state)?.get(target).await?))
 }
 
+fn invalid_input(error: JsonRejection) -> ApiError {
+    ApiError::new(
+        match error.status() {
+            StatusCode::UNPROCESSABLE_ENTITY => StatusCode::BAD_REQUEST,
+            status => status,
+        },
+        "invalid_input",
+        "依赖图或浏览器运行证据须符合公开 JSON 契约，且不超过 256 KiB",
+    )
+}
+
+pub(crate) async fn graph(
+    State(state): State<ApiState>,
+    body: Result<Json<GraphRequest>, JsonRejection>,
+) -> Result<Json<DependencyGraph>, ApiError> {
+    let Json(input) = body.map_err(invalid_input)?;
+    Ok(Json(service(&state)?.graph(input).await?))
+}
+
+// 仅宿主浏览器注册表上报运行快照；不注册为 MCP 写工具。
+pub(crate) async fn runtime(
+    State(state): State<ApiState>,
+    body: Result<Json<BrowserEvidence>, JsonRejection>,
+) -> Result<Json<bool>, ApiError> {
+    let Json(input) = body.map_err(invalid_input)?;
+    if service(&state)?.report_browser(input)?
+        && let Some(installations) = &state.installations
+    {
+        installations.retry_waiting().await?;
+    }
+    Ok(Json(true))
+}
+
 async fn change(
     state: ApiState,
     path: Result<Path<(DependencyTargetKind, String)>, PathRejection>,
@@ -119,7 +152,10 @@ pub(crate) async fn repair(
     };
     let input = serde_json::to_value(request)
         .map_err(|_| Error::Dependency("依赖修复任务请求编码失败".into()))?;
-    let job = state.app.submit_async("dependency.repair".into(), input).await?;
+    let job = state
+        .app
+        .submit_async("dependency.repair".into(), input)
+        .await?;
     tracing::info!(operation = "dependency.repair", job_id = %job.id, "插件依赖修复任务已提交");
     Ok((StatusCode::ACCEPTED, Json(job)))
 }
@@ -150,6 +186,7 @@ mod tests {
     fn view(target: DependencyTarget) -> PluginDependencies {
         PluginDependencies {
             target,
+            graph: Default::default(),
             revision: "a".repeat(64),
             dependencies: vec![],
             ready: true,
@@ -159,6 +196,21 @@ mod tests {
 
     #[async_trait]
     impl DependencyStore for Store {
+        async fn graph(
+            &self,
+            request: GraphRequest,
+            runtime: RuntimeEvidence,
+        ) -> apk_domain::Result<DependencyGraph> {
+            Ok(DependencyGraph {
+                ready: runtime
+                    .browser
+                    .iter()
+                    .any(|plugin| plugin.id == request.target.id),
+                install_order: request.selected,
+                ..Default::default()
+            })
+        }
+
         async fn forget(&self, _: DependencyTarget) -> apk_domain::Result<()> {
             Ok(())
         }
@@ -428,12 +480,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn graph_previews_and_runtime_reports_share_http_and_mcp_state() {
+        let (app, router, _) = setup(true);
+        let path = "/api/v2/plugin-dependencies/graph";
+        let runtime = "/api/v2/plugin-dependencies/runtime";
+        let input = json!({
+            "target":{"kind":"browser","id":"demo"},
+            "preview":true,
+            "candidates":[{"id":"demo","version":"1.0.0"}],
+            "selected":["optional"]
+        });
+        let evidence = json!({
+            "session":"e57e46b6-f49f-4214-82e4-0105bf428403",
+            "plugins":[{"id":"demo","version":"1.0.0","extension_points":["demo.render@1"]}]
+        });
+        for (url, body) in [(path, &input), (runtime, &evidence)] {
+            assert_eq!(
+                request(&router, "POST", url, body.clone(), false).await.0,
+                StatusCode::UNAUTHORIZED
+            );
+            assert_eq!(
+                request(&router, "POST", url, json!({"extra":true}), true)
+                    .await
+                    .0,
+                StatusCode::BAD_REQUEST
+            );
+        }
+        let (status, _, before) = request(&router, "POST", path, input.clone(), true).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(before["data"]["ready"], false);
+        assert_eq!(before["data"]["install_order"], json!(["optional"]));
+        let (_, _, updated) = request(&router, "POST", runtime, evidence, true).await;
+        assert_eq!(updated["data"], true);
+        let query = rpc(
+            &router,
+            "tools/call",
+            json!({
+                "name":"deviceforge.get_plugin_dependency_graph","arguments":input
+            }),
+        )
+        .await;
+        assert_eq!(query["isError"], false);
+        assert_eq!(query["structuredContent"]["ready"], true);
+        app.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn mcp_discovery_query_and_generic_jobs_share_the_dependency_service() {
         let (app, router, _) = setup(true);
         let catalog = rpc(&router, "tools/list", json!({})).await;
         let tools = catalog["tools"].as_array().unwrap();
         for name in [
             "deviceforge.get_plugin_dependencies",
+            "deviceforge.get_plugin_dependency_graph",
             "dependency.scan",
             "dependency.install",
             "dependency.repair",

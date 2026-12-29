@@ -34,6 +34,47 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     result
 }
 
+// 目录枚举顺序不等于服务发布顺序。只有本轮新增了提供者才重试，
+// 循环、缺工具或缺配置时留待依赖管理处理，不阻塞其他插件启动。
+async fn seed_ready(
+    plugins: &PluginService,
+    dependencies: &apk_application::plugin_dependencies::DependencyService,
+    mut pending: Vec<Arc<apk_infrastructure::plugins::ProcessPlugin>>,
+) -> apk_domain::Result<Vec<Arc<apk_infrastructure::plugins::ProcessPlugin>>> {
+    use apk_domain::plugin_dependencies::{DependencyTarget, DependencyTargetKind};
+    loop {
+        let mut deferred = Vec::new();
+        let mut progressed = false;
+        for plugin in pending {
+            let id = plugin.manifest().id.clone();
+            let target = DependencyTarget {
+                kind: DependencyTargetKind::Server,
+                id: id.clone(),
+            };
+            match dependencies.get(target).await {
+                Err(error) => {
+                    tracing::warn!(plugin_id = %id, code = error.code(), "单个插件依赖声明读取失败，继续启动其他插件");
+                }
+                Ok(readiness) if !readiness.ready => deferred.push(plugin),
+                Ok(_) => {
+                    plugins
+                        .seed(PluginContribution {
+                            id,
+                            version: plugin.manifest().version.clone(),
+                            executor: plugin,
+                        })
+                        .await?;
+                    progressed = true;
+                }
+            }
+        }
+        if deferred.is_empty() || !progressed {
+            return Ok(deferred);
+        }
+        pending = deferred;
+    }
+}
+
 async fn run(
     data: PathBuf,
     metrics: deviceforge_observability::LogMetrics,
@@ -161,32 +202,7 @@ async fn run(
     let plugin_service = PluginService::new(app.clone(), catalog, Default::default());
     plugin_service.bind_installations(installation_store.clone())?;
     plugin_service.bind_dependencies(&dependencies)?;
-    for plugin in loaded {
-        let readiness = dependencies
-            .get(apk_domain::plugin_dependencies::DependencyTarget {
-                kind: apk_domain::plugin_dependencies::DependencyTargetKind::Server,
-                id: plugin.manifest().id.clone(),
-            })
-            .await;
-        let readiness = match readiness {
-            Ok(readiness) => readiness,
-            Err(error) => {
-                tracing::warn!(plugin_id = %plugin.manifest().id, code = error.code(), "单个插件依赖声明读取失败，继续启动其他插件");
-                continue;
-            }
-        };
-        if !readiness.ready {
-            tracing::warn!(plugin_id = %plugin.manifest().id, "初始插件缺少工具依赖，保留部署并等待一键安装");
-            continue;
-        }
-        plugin_service
-            .seed(PluginContribution {
-                id: plugin.manifest().id.clone(),
-                version: plugin.manifest().version.clone(),
-                executor: plugin,
-            })
-            .await?;
-    }
+    let pending = seed_ready(&plugin_service, &dependencies, loaded).await?;
     let mut mcp_config = apk_server::mcp::default_config();
     if let Ok(hosts) = std::env::var("APK_MCP_HOSTS") {
         mcp_config.allowed_hosts = hosts
@@ -242,7 +258,25 @@ async fn run(
     installations.bind_dependencies(dependencies.clone())?;
     dependencies.bind_installations(&installations)?;
     installations.restore().await?;
-    apk_server::shared_configs::start(&user_home, markets, plugin_service.clone(), shutdown.clone()).await;
+    let mut pending = pending;
+    while !pending.is_empty() {
+        let before = pending.len();
+        pending = seed_ready(&plugin_service, &dependencies, pending).await?;
+        if pending.len() == before {
+            break;
+        }
+        installations.retry_waiting().await?;
+    }
+    for plugin in pending {
+        tracing::warn!(plugin_id = %plugin.manifest().id, "初始插件依赖未就绪，保留部署并等待修复");
+    }
+    apk_server::shared_configs::start(
+        &user_home,
+        markets,
+        plugin_service.clone(),
+        shutdown.clone(),
+    )
+    .await;
     let router = apk_server::router_with_dependencies(
         app.clone(),
         token,

@@ -1,5 +1,15 @@
 # DeviceForge 启动与服务器插件安装
 
+### 插件依赖计划
+
+按市场 ID 安装或更新时，CLI 将 `details.dependencies` 候选提交给宿主解析完整依赖链。
+`deviceforge plugin install demo --optional-plugins renderer,importer` 可选装指定插件。
+存在缺项时首次调用只显示安装顺序及摘要，核对后在原命令后追加 `--confirm-plugins <摘要>`。
+更新命令保留 `--expected-revision`；依赖一律仅安装，不更新或删除共享安装。部分成功后重试时先去掉旧摘要，重新核对计划。
+仅按市场 ID 能取得候选目录。直接 URL、离线 ZIP、旧版市场或独立包缺候选时，请先在宿主预检并单独补齐插件；环境工具仍走依赖管理。
+开发清单使用顶层 `dependencies: {format_version: 1, dependencies: [], plugins: [], bundled: []}`；
+详细代码参见 MCP 插件开发指南 `topic=dependencies`。不要把依赖放在市场说明内。
+
 CLI 只负责分发边界，不复制设备业务。`bin/deviceforge.mjs` 是入口；src/options 解析参数；root-config-schema 校验根配置，root-config 管理有界读写与原子发布；marketplace 校验市场来源，market-plugin-source 将插件 ID 与版本解析成既有统一安装来源；network 生成监听及 Host/Origin；start 管理生命周期；web-server 提供静态资源和固定后端流式代理；processes 管理进程；runtime/paths 校验运行包；install、plugin-package、plugin-files 分别编排安装、解析便携清单与受限复制。
 
 ## 插件开发：只维护一份清单

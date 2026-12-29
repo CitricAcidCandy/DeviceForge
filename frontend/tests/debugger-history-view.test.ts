@@ -91,7 +91,9 @@ test('多记录界面：宽窗常驻多条记录，未查询任务的行只显�
       assert.match(newer.textContent ?? '', /已提交/);
       assert.doesNotMatch(newer.textContent ?? '', /任务.*成功|任务.*执行中|页面检查通过/);
       const selected = rows.find(button => button.getAttribute('aria-pressed') === 'true'); assert.ok(selected);
-      assert.deepEqual(rows.filter(button => button.classList.contains('bg-[var(--studio-selected)]')), [selected]);
+      // 比较索引而不是深度打印含 React Fiber 的整个 DOM 子树。
+      assert.deepEqual(rows.flatMap((button, i) => button.classList.contains('bg-[var(--studio-selected)]') ? [i] : []), [rows.indexOf(selected)]);
+      assert.equal(selected.querySelector('.studio-sequence')?.getAttribute('data-selected'), 'true');
       assert.match(selected.getAttribute('aria-label') ?? '', /103.*测试直连模式/);
       const detail = root.querySelector<HTMLElement>('section[aria-label="当前调用详情"]'); assert.ok(detail);
       assert.equal(list.contains(detail), false, '桌面详情独立于列表阅读区');
@@ -128,6 +130,45 @@ test('多记录界面：窄窗在所属记录下展开，切换等待读取不�
       const later = root.querySelector<HTMLButtonElement>('button[aria-label^="查看第 101 条调用"]'); assert.ok(later);
       assert.ok(waiting.compareDocumentPosition(later) & 4, '等待时后续记录仍保持可到达');
     } finally { await fixture.base.dispose(); }
+  });
+});
+
+test('调试当前页按路由精确匹配本窗口，随页面变化，不覆盖市场指定的目标', async () => {
+  await withDom(async ({ root, render }) => {
+    const base = createDebuggerController({ signal: new AbortController().signal });
+    const backend = { ...server, installationId: 'release' };
+    const browser: Target = { ...backend, kind: 'browser', pluginId: 'data_manager', instanceId: 'here' };
+    const selected: Target[] = [];
+    const controller = { ...base, selectMany: async (targets: readonly Target[]) => { selected.push(...targets); } };
+    const state = { ...base.snapshot(), connected: true, instanceId: 'here',
+      targets: [backend, { ...browser, instanceId: 'other' }, browser, server] };
+    const page = { pluginId: browser.pluginId, id: 'data', title: '数据', generation: 1, route: '/data', workspaceId: null };
+    const pages = [page];
+    let update = () => {};
+    const ui = { catalog: () => ({ pages, workspaces: [], views: [] }),
+      subscribe(listener: () => void) { update = listener; return () => {}; } };
+    const shortcut = () => [...root.querySelectorAll('button')].find(button => button.textContent === '调试当前页');
+    try {
+      await render(createElement(TargetsView, { state, controller, ui, narrow: true }));
+      assert.equal(shortcut(), undefined);
+      await act(async () => {
+        window.history.replaceState(null, '', '#/data/?tab=1');
+        window.dispatchEvent(new Event('hashchange'));
+      });
+      assert.equal(selected.length, 0);
+      assert.ok(shortcut());
+      await act(async () => shortcut()!.click());
+      assert.deepEqual(selected, [browser, backend]);
+      pages.push({ ...page, id: 'duplicate' });
+      await act(async () => update());
+      assert.equal(shortcut(), undefined);
+      pages.pop();
+      await act(async () => update());
+      assert.ok(shortcut());
+      await render(createElement(TargetsView, { state: { ...state, requested: { installationId: 'release',
+        candidates: [browser] } }, controller, ui, narrow: false }));
+      assert.equal(shortcut(), undefined);
+    } finally { await base.dispose(); }
   });
 });
 

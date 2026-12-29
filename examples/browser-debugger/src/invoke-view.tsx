@@ -1,13 +1,14 @@
+import { StudioCheck, StudioInput, StudioSelect, StudioTextarea } from '../../../frontend/src/components/StudioControls/index.tsx';
 import * as React from 'react';
 import type { JsonValue } from '../../../frontend/src/plugin-sdk/index.ts';
 import type { DebuggerController, DebuggerState } from './controller.ts';
 import { array, isJsonObject, json, object, parseJson, text } from './protocol.ts';
 import { schemaDefault, schemaLabel, simpleSchema, validateInput } from './schema.ts';
-import { Badge, Button, Check, Empty, fieldClass, JsonDetails } from './ui.tsx';
+import { Badge, Button, Check, Empty, JsonDetails } from './ui.tsx';
 
 export function JsonInput({ value, onChange, onError, label }: { value: JsonValue; onChange: (value: JsonValue) => void; onError: (error: string) => void; label: string }) {
   const [source, setSource] = React.useState(JSON.stringify(value, null, 2));
-  return <textarea aria-label={label} className={`${fieldClass} min-h-28 w-full font-mono`} value={source} onChange={(event) => {
+  return <StudioTextarea aria-label={label} className="min-h-28 w-full font-mono" value={source} onChange={(event) => {
     setSource(event.currentTarget.value);
     try { onChange(parseJson(event.currentTarget.value)); onError(''); } catch (error) { onError(error instanceof Error ? error.message : 'JSON 无效'); }
   }} />;
@@ -17,14 +18,14 @@ export function SchemaField({ name, schema, value, required, onChange, onError }
   const item = object(schema), enumeration = array(item.enum), type = text(item.type);
   const id = React.useId();
   return <div className="space-y-1"><label htmlFor={id} className="flex items-center gap-2 text-[13px] font-medium">{schemaLabel(schema) || name}<code className="text-xs text-[color:var(--text-muted)]">{name}</code>{required && <span className="text-[color:var(--warning)]">必填</span>}
-    {!required && <input aria-label={`填写 ${name}`} type="checkbox" className="accent-[var(--primary)]" checked={value !== undefined} onChange={(event) => { onChange(event.currentTarget.checked ? schemaDefault(schema) : undefined); onError(''); }} />}</label>
-    {value !== undefined && (enumeration.length ? <select id={id} className={`${fieldClass} w-full`} value={JSON.stringify(value)} onChange={(event) => onChange(parseJson(event.currentTarget.value))}>
+    {!required && <StudioCheck aria-label={`填写 ${name}`}  checked={value !== undefined} onChange={(event) => { onChange(event.currentTarget.checked ? schemaDefault(schema) : undefined); onError(''); }} />}</label>
+    {value !== undefined && (enumeration.length ? <StudioSelect id={id} className="w-full" value={JSON.stringify(value)} onChange={(event) => onChange(parseJson(event.currentTarget.value))}>
       {enumeration.map((entry, index) => <option key={index} value={JSON.stringify(entry)}>{typeof entry === 'string' ? entry : JSON.stringify(entry)}</option>)}
-    </select> : type === 'boolean' ? <Check checked={value === true} onChange={onChange}>启用</Check>
-      : type === 'number' || type === 'integer' ? <input id={id} type="number" className={`${fieldClass} w-full`} value={typeof value === 'number' ? value : ''}
+    </StudioSelect> : type === 'boolean' ? <Check checked={value === true} onChange={onChange}>启用</Check>
+      : type === 'number' || type === 'integer' ? <StudioInput id={id} type="number" className="w-full" value={typeof value === 'number' ? value : ''}
         min={typeof item.minimum === 'number' ? item.minimum : undefined} max={typeof item.maximum === 'number' ? item.maximum : undefined} step={type === 'integer' ? 1 : 'any'}
         onChange={(event) => { const next = event.currentTarget.valueAsNumber; if (Number.isFinite(next)) { onChange(next); onError(''); } else onError(`${name}需要有效数字`); }} />
-      : type === 'string' ? <input id={id} className={`${fieldClass} w-full`} value={typeof value === 'string' ? value : ''}
+      : type === 'string' ? <StudioInput id={id} className="w-full" value={typeof value === 'string' ? value : ''}
         onChange={(event) => onChange(event.currentTarget.value)} />
       : <JsonInput key={name} label={`${name} JSON`} value={value} onChange={onChange} onError={onError} />)}
     {text(item.description) && <p className="text-xs text-[color:var(--text-muted)]">{text(item.description)}</p>}
@@ -49,7 +50,7 @@ export function InvokeView({ state, controller }: { state: DebuggerState; contro
     <h2 className="text-[15px] font-semibold">试调用公开入口</h2>
     <p className="rounded-md bg-[var(--warning)]/10 p-3 text-[13px] text-[color:var(--warning)]">调用可能间接影响设备或外部资源。每次提交都需要两项确认，取消等待不代表停止执行；未知结果不自动重试。</p>
     {!state.entries.length ? <Empty title="当前目标没有可试调用的公开入口">请先选择目标并刷新检查。服务器操作和服务均沿原任务执行，服务另需精确版本。</Empty> : <>
-      <label className="block text-[13px]">当前插件公开目录<select aria-label="试调用入口" className={`${fieldClass} mt-1 w-full`} value={key} onChange={(event) => choose(event.currentTarget.value)}><option value="">请明确选择调用入口</option>{state.entries.map((item) => <option key={item.key} value={item.key}>{item.ownerKind && (item.ownerKind === 'browser' ? '前端 · ' : '后端 · ')}{item.kind === 'service' ? '服务' : item.kind === 'operation' ? '操作' : '命令'} · {item.id}{item.version ? ` @ ${item.version}` : ''}{!item.available ? ' · 当前不可用' : ''}</option>)}</select></label>
+      <label className="block text-[13px]">当前插件公开目录<StudioSelect aria-label="试调用入口" className="mt-1 w-full" value={key} onChange={(event) => choose(event.currentTarget.value)}><option value="">请明确选择调用入口</option>{state.entries.map((item) => <option key={item.key} value={item.key}>{item.ownerKind && (item.ownerKind === 'browser' ? '前端 · ' : '后端 · ')}{item.kind === 'service' ? '服务' : item.kind === 'operation' ? '操作' : '命令'} · {item.id}{item.version ? ` @ ${item.version}` : ''}{!item.available ? ' · 当前不可用' : ''}</option>)}</StudioSelect></label>
       {entry && <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-4">
         <div className="flex flex-wrap items-center gap-2"><Badge>{entry.kind}</Badge><code className="break-all text-xs">{entry.id}{entry.version ? ` @ ${entry.version}` : ''}</code></div>
         {entry.reason && <p className="text-[13px] text-[color:var(--text-muted)]">{entry.reason}</p>}

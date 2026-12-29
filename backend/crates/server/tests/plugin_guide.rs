@@ -11,7 +11,7 @@ use std::sync::Arc;
 use tower::ServiceExt;
 
 const TOOL: &str = "deviceforge.get_plugin_development_guide";
-const TOPICS: [&str; 8] = [
+const TOPICS: [&str; 9] = [
     "overview",
     "manifest",
     "sdk",
@@ -20,6 +20,7 @@ const TOPICS: [&str; 8] = [
     "packaging",
     "dependencies",
     "validation",
+    "studio-ui",
 ];
 
 fn setup() -> (Arc<Application>, Router) {
@@ -243,7 +244,7 @@ async fn every_target_topic_returns_bounded_embedded_versioned_documents_without
     }
     assert!(
         app.list(8).unwrap().is_empty(),
-        "24 种指南读取均不能创建任务"
+        "27 种指南读取均不能创建任务"
     );
     app.shutdown().await.unwrap();
 }
@@ -266,6 +267,17 @@ async fn fullstack_knowledge_covers_release_resources_and_compatibility_without_
     for target in ["frontend", "backend"] {
         for (topic, terms) in [
             ("manifest", vec!["release.json", "any_of", "bindings"]),
+            (
+                "dependencies",
+                vec![
+                    "deviceforge.get_plugin_dependency_graph",
+                    "install_order",
+                    "extension_points",
+                    "services",
+                    "bundled",
+                    "fallback",
+                ],
+            ),
             (
                 "sdk",
                 vec!["DEVICEFORGE_PLUGIN_RESOURCES", "managed_resources", "原值"],

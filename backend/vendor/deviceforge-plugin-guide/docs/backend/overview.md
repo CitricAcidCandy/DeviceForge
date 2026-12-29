@@ -1,5 +1,9 @@
 # 服务器插件开发概览
 
+**平台推荐让自己的插件也能被扩展。** 当其他插件也需要解析、查询或转换能力时，提供可独立调用的操作，并为稳定的跨插件调用声明版本化公共服务。让调用方只需了解业务输入和结果，服务内部自行管理工具、配置和资源。按需开放即可，无需公开所有内部函数。
+
+例如，应用识别服务可以接收一批包名，返回对应的项目和渠道，由调用方决定显示位置。查询 `backend/manifest` 的「公共服务声明」、`backend/sdk` 的「为其他插件提供业务能力」和 `backend/validation` 的「用第二个插件验证公共服务」。
+
 推荐流程：只维护一份 manifest.json 开发清单（manifest_version:1），在 components 中声明服务器/浏览器能力，在 market 中声明展示资料；两者完整结构、默认值和示例均由 manifest 主题直接提供。使用带 plugin pack 命令的 DeviceForge CLI 发行包自动生成运行、市场和发布清单，再 plan/publish 或离线安装；命令详见 packaging 主题。Cargo.toml/package.json 仅保留语言工具链职责，不重复维护 DeviceForge 元数据。
 
 使用 MCP 工具 `deviceforge.get_plugin_development_guide`，指定 `target=backend` 与所需 `topic` 获取正文；配套开发使用 `target=fullstack`。响应给出宿主版本、指南版本和公开协议版本；宿主内置正文作为离线基线，支持指南更新的宿主也可采用已验证的兼容快照。

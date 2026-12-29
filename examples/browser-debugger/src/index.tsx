@@ -6,7 +6,7 @@ import { createDebuggerController } from './controller.ts';
 import { array, object, text } from './protocol.ts';
 
 const plugin: WebPlugin = {
-  id: 'deviceforge_debugger', version: '0.1.1', apiVersion: 2, panels: [],
+  id: 'deviceforge_debugger', version: '0.1.2', apiVersion: 2, panels: [],
   contributions: { components: [{
     id: 'deviceforge_debugger.floating', title: 'DeviceForge 调试器', slot: 'developer.tools', mode: 'append',
     async mount(target, context) {

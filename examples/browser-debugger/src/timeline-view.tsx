@@ -1,8 +1,9 @@
+import { StudioSearch, StudioSelect, StudioTool } from '../../../frontend/src/components/StudioControls/index.tsx';
 import { pluginName } from './plugin-groups.ts';
 import * as React from 'react';
 import type { DebuggerController, DebuggerState, EventRow } from './controller.ts';
 import { array, object, targetKey, text } from './protocol.ts';
-import { Badge, Button, Check, CopyId, Empty, fieldClass, JsonDetails, SourceFilter, SourceTag } from './ui.tsx';
+import { Badge, Button, Check, CopyId, Empty, JsonDetails, SourceFilter, SourceTag } from './ui.tsx';
 
 import type { SourceKind } from './ui.tsx';
 
@@ -27,9 +28,9 @@ export function TimelineView({ state, controller, initialQuery = '' }: { state: 
 
     <div className="flex flex-wrap items-center gap-3">
       <SourceFilter value={kind} onChange={setKind} />
-      <select aria-label="事件级别" className={fieldClass} value={level} onChange={(event) => setLevel(event.currentTarget.value)}><option value="">全部级别</option><option value="info">信息</option><option value="error">错误 / 未确认</option></select>
+      <StudioSelect aria-label="事件级别" value={level} onChange={(event) => setLevel(event.currentTarget.value)}><option value="">全部级别</option><option value="info">信息</option><option value="error">错误 / 未确认</option></StudioSelect>
       <Check checked={includeOld} onChange={setIncludeOld}>包含历史会话 {includeOld ? '开' : '关'}</Check>
-      <input aria-label="搜索事件" className={`${fieldClass} min-w-32 flex-1`} placeholder="搜索事件、插件、日志 ID" value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
+      <StudioSearch aria-label="搜索事件" className="min-w-32 flex-1" placeholder="搜索事件、插件、日志 ID" value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
       <span className="text-[13px] text-[color:var(--text-muted)]">{follow ? '自动跟随中' : '已暂停跟随'}</span>
       <Button onClick={() => setFollow(!follow)}>{follow ? '暂停跟随' : '继续跟随'}</Button>
       <Button disabled={!state.sessionId || Boolean(state.busy)} onClick={() => void controller.events()}>读取下一页</Button>
@@ -40,7 +41,7 @@ export function TimelineView({ state, controller, initialQuery = '' }: { state: 
         {!rows.length ? <Empty title="暂无匹配的已缓存事件">可手动读取下一页，或继续跟随。暂停仅影响自动读取，不暂停业务。</Empty> : <table className="w-full text-left text-[13px]">
           <thead className="sticky top-0 bg-[var(--muted)] text-[color:var(--text-muted)]"><tr><th className="p-2">序号</th><th className="p-2">事件</th><th className="p-2">代次</th></tr></thead>
           <tbody>{rows.map((row) => <tr key={row.key} className={`${selected?.key === row.key ? 'bg-[var(--studio-selected)]' : 'hover:bg-[var(--surface-hover)]'} border-t border-[var(--hairline)]`}><td className="p-2 font-mono text-xs">{row.sequence}</td>
-            <td className="p-2">{row.target && <span className="flex items-center gap-2 break-all text-xs"><SourceTag kind={row.target.kind} />{pluginName(row.target)}</span>}<button type="button" className={`${row.level === 'error' ? 'text-[color:var(--destructive)]' : ''} w-full break-all text-left`} onClick={() => setSelected(row)}>{row.label}</button></td><td className="p-2 font-mono text-xs">{row.target?.generation ?? '未知'}</td></tr>)}</tbody>
+            <td className="p-2">{row.target && <span className="flex items-center gap-2 break-all text-xs"><SourceTag kind={row.target.kind} />{pluginName(row.target)}</span>}<StudioTool variant="row" className={`${row.level === 'error' ? 'text-[color:var(--destructive)]' : ''} w-full break-all text-left`} onClick={() => setSelected(row)}>{row.label}</StudioTool></td><td className="p-2 font-mono text-xs">{row.target?.generation ?? '未知'}</td></tr>)}</tbody>
         </table>}<div ref={end} />
       </section>
       <section className="min-w-0 space-y-3 rounded-lg border border-[var(--hairline)] p-3" aria-label="事件详情">
@@ -51,8 +52,8 @@ export function TimelineView({ state, controller, initialQuery = '' }: { state: 
     </div>
     <section ref={React.useCallback((node: HTMLElement | null) => { if (initialQuery) node?.scrollIntoView?.({ block: 'start' }); }, [initialQuery])} className="space-y-3 rounded-lg border border-[var(--hairline)] p-4"><h3 className="text-sm font-semibold">服务器公共日志搜索</h3>
       <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void controller.logs(query, byId); }}>
-        <select aria-label="日志查询方式" className={fieldClass} value={byId ? 'id' : 'text'} onChange={(event) => setById(event.currentTarget.value === 'id')}><option value="id">日志 ID / 任务 ID</option><option value="text">关键词</option></select>
-        <input aria-label="日志查询" className={`${fieldClass} min-w-40 flex-1`} value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder={byId ? '填写完整日志 ID 或任务 ID' : '1 至 128 字节搜索词'} />
+        <StudioSelect aria-label="日志查询方式" value={byId ? 'id' : 'text'} onChange={(event) => setById(event.currentTarget.value === 'id')}><option value="id">日志 ID / 任务 ID</option><option value="text">关键词</option></StudioSelect>
+        <StudioSearch aria-label="日志查询" className="min-w-40 flex-1" value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder={byId ? '填写完整日志 ID 或任务 ID' : '1 至 128 字节搜索词'} />
         <Button type="submit" disabled={Boolean(state.busy) || !query.trim()}>查询日志</Button>
         {state.logId && <Button onClick={() => { setById(true); setQuery(state.logId ?? ''); }}>带入最近日志 ID</Button>}
       </form>

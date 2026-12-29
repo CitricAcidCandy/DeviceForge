@@ -194,7 +194,7 @@ dependencies = [
 [[package]]
 name = "deviceforge-plugin-dependencies"
 version = "0.1.0"
-source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=df16a683cdb12a988c0a142114a3f0c649dea4ba#df16a683cdb12a988c0a142114a3f0c649dea4ba"
+source = "git+https://github.com/CitricAcidCandy/DeviceForge-SDK.git?rev=19db80c50765f519ea769c570753c0e639343915#19db80c50765f519ea769c570753c0e639343915"
 dependencies = [
  "regex",
  "schemars",
@@ -205,7 +205,7 @@ dependencies = [
 
 [[package]]
 name = "deviceforge-resource-server"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "apk-domain",
  "axum",

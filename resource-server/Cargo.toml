@@ -1,12 +1,12 @@
 [package]
 name = "deviceforge-resource-server"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 license = "MIT"
 
 [dependencies]
 apk-domain = { path = "../backend/crates/domain" }
-deviceforge-plugin-dependencies = { version = "0.1.0", git = "https://github.com/CitricAcidCandy/DeviceForge-SDK.git", rev = "df16a683cdb12a988c0a142114a3f0c649dea4ba" }
+deviceforge-plugin-dependencies = { version = "0.1.0", git = "https://github.com/CitricAcidCandy/DeviceForge-SDK.git", rev = "19db80c50765f519ea769c570753c0e639343915" }
 axum = { version = "0.8", features = ["macros"] }
 bytes = "1"
 base64 = "0.22"

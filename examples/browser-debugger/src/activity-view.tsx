@@ -1,5 +1,5 @@
 import { pluginName } from './plugin-groups.ts';
-import { StudioIcon, StudioSearch } from '../../../frontend/src/components/StudioControls/index.tsx';
+import { StudioIcon, StudioIdleTrace, StudioSequence, StudioSearch, StudioSelect, StudioTool } from '../../../frontend/src/components/StudioControls/index.tsx';
 import * as React from 'react';
 import type { DebuggerController, DebuggerState } from './controller.ts';
 import { activityRecord } from './activity-presentation.ts';
@@ -85,9 +85,10 @@ export function ActivityView({ state, controller, narrow, onData, onInspect, onD
   </Empty>;
   if (!all.length) return <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-6">
     <div className="flex flex-wrap items-center gap-3"><h2 className="mr-auto text-[15px] font-semibold">调用记录</h2>
-      <Button disabled={Boolean(state.busy) || !canRead} onClick={() => void controller.refreshActivity()}>刷新记录</Button></div>
+      <Button icon={<StudioIcon name="refresh" />} disabled={Boolean(state.busy) || !canRead} onClick={() => void controller.refreshActivity()}>刷新记录</Button></div>
     {notices}
     <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-4 rounded-xl border border-[var(--hairline)] bg-[var(--muted)] p-6 text-center">
+      <StudioIdleTrace />
       <h3 className="text-lg font-semibold">等待第一条调试调用</h3>
       <p className="max-w-xl text-sm leading-relaxed text-[color:var(--text-muted)]">{issues.length ? '请检查上方的连接提示，也可以使用顶部工具。' : '从上方选择工具开始调试，或等待 Agent 调用。'}</p>
       {state.target.kind === 'browser' && <div className="flex flex-wrap justify-center gap-3"><Button primary disabled={!canRead} onClick={onInspect}>在页面上选择</Button><Button onClick={onData}>查看数据</Button></div>}
@@ -98,18 +99,18 @@ export function ActivityView({ state, controller, narrow, onData, onInspect, onD
     <section aria-label="调试调用记录" className={`${narrow ? '' : 'border-r border-[var(--hairline)]'} flex min-h-0 min-w-0 flex-1 flex-col`}>
       <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-3.5 px-5 py-3.5">
         <h2 className="text-base font-semibold">调用记录</h2><span className="mr-auto text-[11px] text-[color:var(--text-faint)]">{items.length}{items.length !== all.length && ' / ' + all.length} 条</span>
-        <button type="button" disabled={blocked || !canRead} aria-pressed={state.activityFollowing}
+        <StudioTool disabled={blocked || !canRead} aria-pressed={state.activityFollowing}
           onClick={() => { setCollapsedId(null); clearFilters(); void controller.followLatestActivity(); }}
           className={`${state.activityNewCount ? 'bg-[var(--warning)]/10 text-[color:var(--warning)]' : 'bg-[var(--studio-action-soft)] text-[color:var(--studio-action-ink)]'} min-h-8 rounded-md px-2 py-1 text-[11px] disabled:opacity-50`}>
           {state.activityNewCount ? `${state.activityNewCount} 条新记录 · 跟随最新` : '跟随最新'}
-        </button>
-        <button type="button" disabled={Boolean(state.busy) || !canRead} onClick={() => void controller.refreshActivity()}
-          className="inline-flex min-h-8 items-center gap-2 text-xs text-[color:var(--text-muted)] disabled:opacity-50"><StudioIcon name="refresh" />刷新</button>
+        </StudioTool>
+        <StudioTool disabled={Boolean(state.busy) || !canRead} onClick={() => void controller.refreshActivity()}
+          className="inline-flex min-h-8 items-center gap-2 text-xs text-[color:var(--text-muted)] disabled:opacity-50"><StudioIcon name="refresh" />刷新</StudioTool>
         <div className="flex w-full items-center gap-3.5">
           <StudioSearch aria-label="搜索调用记录" className="flex-1" placeholder="搜索插件、动作、命令 ID" value={search} onChange={event => setSearch(event.currentTarget.value)} />
-          <select aria-label="调用状态" value={status} className="h-9 w-[124px] max-w-[45%] shrink-0 rounded-lg bg-[var(--surface-chrome)] px-3 text-[13px] font-medium" onChange={event => setStatus(event.currentTarget.value)}>
+          <StudioSelect aria-label="调用状态" value={status} className="w-[136px] max-w-[45%] shrink-0" onChange={event => setStatus(event.currentTarget.value)}>
             <option value="">全部状态</option><option value="issues">异常或未确认</option><option value="failed">调用失败</option><option value="pending">等待回执</option><option value="returned">已返回</option>
-          </select>
+          </StudioSelect>
         </div>
         <SourceFilter roomy sources={matches.map(item => (item.source ?? state.target)?.kind)} value={kind} onChange={setKind} />
       </header>
@@ -125,15 +126,15 @@ export function ActivityView({ state, controller, narrow, onData, onInspect, onD
             return <li key={item.commandId} data-activity-command={item.commandId}
               ref={element => { if (element) rows.current.set(item.commandId, element); else rows.current.delete(item.commandId); }}
               className={`${narrow ? `overflow-hidden rounded-lg border ${selected ? 'border-[var(--hairline-strong)]' : 'border-[var(--hairline)]'}` : ''}`}>
-              <button type="button" aria-label={`查看第 ${item.sequence} 条调用：${source?.kind === 'server' ? '后端' : '前端'} ${record.label} · ${source ? pluginName(source) : ''}`} aria-pressed={selected}
+              <StudioTool variant="row" aria-label={`查看第 ${item.sequence} 条调用：${source?.kind === 'server' ? '后端' : '前端'} ${record.label} · ${source ? pluginName(source) : ''}`} aria-pressed={selected}
                 aria-expanded={narrow ? expanded : undefined} disabled={blocked}
                 onClick={() => {
                   if (narrow && selected && !state.activityFollowing) { setCollapsedId(expanded ? item.commandId : null); return; }
                   setCollapsedId(null); void controller.selectActivity(item.commandId);
                 }}
-                className={`${selected ? 'bg-[var(--studio-selected)] border-l-[var(--studio-black)]' : 'bg-[var(--surface-card)] border-l-transparent hover:bg-[var(--surface-hover)]'} flex min-h-[65px] w-full items-start gap-3 border-b border-b-[var(--hairline)] border-l-4 px-4 py-2 text-left focus-visible:-outline-offset-2! disabled:opacity-50`}>
-                <span className={`${selected ? 'font-semibold text-[color:var(--foreground)]' : 'text-[color:var(--text-faint)]'} mt-0.5 min-w-9 shrink-0 font-mono text-xs`}>#{item.sequence}</span>
-                <span className="min-w-0 flex-1">
+                className={`${selected ? 'bg-[var(--studio-selected)]' : ''} flex min-h-[65px] items-center gap-2 pl-2 pr-4`}>
+                <StudioSequence value={item.sequence} selected={selected} />
+                <span className="min-w-0 flex-1 py-2">
                   <span className="flex items-start gap-2.5">
                     {source && <SourceTag kind={source.kind} />}
                     <span className="min-w-0 break-words text-sm font-semibold leading-5">{record.label}</span>
@@ -141,14 +142,14 @@ export function ActivityView({ state, controller, narrow, onData, onInspect, onD
                   {source && <span className="mt-1 block truncate text-xs text-[color:var(--text-muted)]" title={pluginName(source)}>{pluginName(source)}</span>}
                 </span>
                 <span className={`mt-0.5 inline-flex max-w-24 shrink-0 items-center gap-1 text-right text-[11px] leading-relaxed ${activityTone[record.tone]}`}>{record.tone === 'error' ? <StudioIcon name="error" /> : ['queued', 'delivered'].includes(item.state) && <StudioIcon name="pending" />}{record.status}</span>
-              </button>
+              </StudioTool>
               {narrow && expanded && <ActivityDetails key={item.commandId} item={item} state={state} controller={controller} compact onData={onData} onDetails={onDetails} onLogs={onLogs} />}
             </li>;
           })}
         </ol>
-        {state.activity?.nextBefore != null && <button type="button" disabled={Boolean(state.busy) || !canRead}
+        {state.activity?.nextBefore != null && <StudioTool disabled={Boolean(state.busy) || !canRead}
           onClick={() => void controller.refreshActivity(state.activity?.nextBefore ?? undefined)}
-          className="mt-4 min-h-9 w-full rounded-md border border-[var(--hairline)] px-3 py-2 text-xs text-[color:var(--studio-action-ink)] hover:bg-[var(--surface-hover)] focus-visible:-outline-offset-2! disabled:opacity-50">加载更早记录</button>}
+          className="mt-4 min-h-9 w-full rounded-md border border-[var(--hairline)] px-3 py-2 text-xs text-[color:var(--studio-action-ink)] hover:bg-[var(--surface-hover)] focus-visible:-outline-offset-2! disabled:opacity-50">加载更早记录</StudioTool>}
         {state.activity?.gap && <p className="mt-3 text-[11px] leading-relaxed text-[color:var(--warning)]">记录存在保留缺口，仅显示当前仍留存的调用。</p>}
       </div>
     </section>

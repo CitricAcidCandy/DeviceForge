@@ -67,8 +67,8 @@ child.once('error', (error) => { spawnError = error; });
 const closed = new Promise((done) => child.once('close', (code, signal) => done({ code, signal })));
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 let requestId = 0;
-async function rpc(method, params) {
-  const response = await fetch(`${base}/mcp?mode=full`, {
+async function rpc(method, params, endpoint = '/mcp?mode=full') {
+  const response = await fetch(base + endpoint, {
     method: 'POST',
     headers: {
       'content-type': 'application/json', accept: 'application/json, text/event-stream',
@@ -125,7 +125,7 @@ try {
   const action = listed.result.tools.find(entry => entry.name === 'deviceforge.debug_ui_action');
   assert.ok(action?.description.includes('rebuild_index'));
   report.checks.push('功能索引查询、解释与重建 MCP 契约');
-  const topics = ['overview', 'manifest', 'sdk', 'lifecycle', 'examples', 'packaging', 'dependencies', 'validation'];
+  const topics = ['overview', 'manifest', 'sdk', 'lifecycle', 'examples', 'packaging', 'dependencies', 'validation', 'studio-ui'];
   const serviceTerms = {
     'frontend/sdk': ['whenAvailable', 'callTyped', 'interface ServiceRef', 'interface ServiceFeatureDiagnostic', 'ServerServiceAccess'],
     'frontend/lifecycle': ['30 秒', '10 秒', '5 秒', 'cleanupErrors', '同步死循环'],
@@ -168,6 +168,11 @@ try {
         assert.ok(document.content.length > 100);
         assert.equal(document.topic, topic);
         assert.ok(target === 'fullstack' ? ['frontend', 'backend'].includes(document.target) : document.target === target);
+        if (topic === 'studio-ui') {
+          assert.equal(data.studio_ui_source, 'host');
+          if (document.target === 'frontend') assert.ok(document.content.includes('WorkbenchButton'));
+          continue;
+        }
         const expected = snapshot.documents.find(d => d.target === document.target && d.topic === topic)?.content;
         assert.ok(expected);
         assert.deepEqual(Object.keys(document).sort(), ['content', 'target', 'topic']);
@@ -189,6 +194,14 @@ try {
   const defaultTopic = await rpc('tools/call', { name: tool.name, arguments: { target: 'frontend' } });
   assert.equal(defaultTopic.result.structuredContent.topic, 'overview');
   report.checks.push('默认主题');
+  const overview = await rpc('tools/call', { name: 'deviceforge.execute',
+    arguments: { id: tool.name, arguments: { target: 'frontend' } } }, '/mcp');
+  assert.match(overview.result.content[0].text, /studio-ui/);
+  assert.match(overview.result.structuredContent.studio_ui.actions, /WorkbenchButton/);
+  const studio = await rpc('tools/call', { name: 'deviceforge.execute',
+    arguments: { id: tool.name, arguments: { target: 'frontend', topic: 'studio-ui' }, result: { detail: 'full' } } }, '/mcp');
+  assert.match(studio.result.structuredContent.documents[0].content, /WorkbenchSelect/);
+  report.checks.push('Index 默认文本与结构化选型、独立 Studio 主题');
   for (const argumentsValue of [{}, { target: 'unknown' }, { target: 'frontend', topic: null }, { target: 'backend', path: '../../private' }]) {
     const reply = await rpc('tools/call', { name: tool.name, arguments: argumentsValue });
     assert.ok(reply.error || reply.result.isError === true);

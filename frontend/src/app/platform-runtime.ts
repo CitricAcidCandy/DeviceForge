@@ -49,6 +49,7 @@ import { createCatalogRefresh } from './catalog-refresh.ts';
 import { createDomThemeAdapter } from '../plugins/themes/dom.ts';
 import { createMcpClient } from '../features/mcp/index.ts';
 import { legacyBusinessAliases, registerLegacyServiceAliases } from './composition/legacy-service-aliases.ts';
+import { reportDependencyRuntime } from './plugin-dependency-runtime.ts';
 import { registerPluginDependenciesService } from './plugin-dependencies-service.ts';
 import { createRuntimeDebugger } from './debugger-runtime.ts';
 import { createDebuggerBuildDirectory } from './debugger-builds.ts';
@@ -235,7 +236,10 @@ export function createPlatformRuntime(options: PlatformRuntimeOptions) {
       context.extensions?.emitEvent('host.plugins.changed', {
         pluginId: event.pluginId, generation: event.generation, stage: event.stage,
       });
-      if (event.stage === 'loaded' || event.stage === 'unloaded') developerTools?.sync();
+      if (event.stage === 'loaded' || event.stage === 'unloaded') {
+        notifyDependencyRuntime();
+        developerTools?.sync();
+      }
     },
     configuration: (plugin, signal) =>
       browserConfigurations.prepare(plugin.id, plugin.configuration ?? null, signal),
@@ -244,6 +248,7 @@ export function createPlatformRuntime(options: PlatformRuntimeOptions) {
     ...(options.moduleTarget ? { moduleTarget: options.moduleTarget } : {}),
     ...(options.slotAdapter ? { slotAdapter: options.slotAdapter } : {}),
   });
+  const notifyDependencyRuntime = reportDependencyRuntime(client, extensions, webPlugins.diagnosticSnapshot, lifetime.signal, context.extensions?.points);
   if (options.developerTools) {
     developerTools = createDeveloperToolsHost(extensions, webPlugins);
     host.context.onDispose(() => developerTools?.dispose());

@@ -26,7 +26,7 @@ Cargo 会解析同一修订的公开配套库；提交生成的 Cargo.lock，不
 
 公开数据源的 `read/write` 引用浏览器已登记的精确版本服务。需要服务器数据时，该浏览器服务通过原 `services.server.submit` 提交，按 `getJob` 确认终态并适配结果，不将 Job 接受回执当成数据快照。数据读写返回 `{value,revision}`，写输入携带 `{value,expectedRevision}`；服务器提供者负责原子修订比较，浏览器保留冲突草稿，未知写入先查询，不自动重放。
 
-一个独立工程维护一份 `manifest.json`，按需交付两类组件与共享依赖。浏览器类型包 `@deviceforge/plugin-sdk@0.1.0` 通过 `deviceforge-plugin-sdk-0.1.0.tgz` 消费，尚未发布 npm registry，不代表运行组件已安装。支持组合的宿主由默认外壳消费公开页面、视图和跨页面贡献，实际能力以当前目录和视图提供者为准；不能把目录登记或类型包视为整套界面已交付。
+一个独立工程维护一份 `manifest.json`，按需交付两类组件与共享依赖。浏览器类型包 `@deviceforge/plugin-sdk@0.3.0` 通过 `deviceforge-plugin-sdk-0.3.0.tgz` 消费，尚未发布 npm registry，不代表运行组件已安装。支持组合的宿主由默认外壳消费公开页面、视图和跨页面贡献，实际能力以当前目录和视图提供者为准；不能把目录登记或类型包视为整套界面已交付。
 
 ## 单任务协议
 
@@ -69,6 +69,14 @@ MCP 调用同名操作工具同样提交任务；用 `deviceforge.get_job`、`de
 描述包含 `format_version:1`、`release_id/revision/tools/bindings` 和可选 `repository`。需供应共享内容时使用公开仓库描述与 `deviceforge-tool-repository`，不绕过写锁、引用和调用读租约。工具供应 managed 模式允许省略/null 安装根；custom 或旧未声明模式必须提供本机合法绝对根，旧目录不自动搬迁。
 
 `DEVICEFORGE_PLUGIN_CONFIG` 指向宿主为本次调用选择的有效配置快照，SDK 的 `managed_config_path()` 可定位。用户配置原值和修订保存于用户根 `plugin-configurations/server`；托管绑定只补默认入口，用户高级显式路径优先，schema 必需 const 可在有效快照补齐但有歧义时失败。更改工具默认值不覆盖已保存的原值；不要把该快照、描述文件或绝对入口返回给浏览器。独立运行的旧旁置配置继续兼容，必要输入与敏感值满足性须由宿主原值门禁判断。
+
+## 为其他插件提供业务能力
+
+把可独立复用的能力放在边界清晰的操作里。需要跨插件稳定调用时，在 `services.provided` 把精确版本的服务映射到已有操作，声明 `contract.input_schema` 和 `contract.output_schema`。为调用方写明服务 ID、版本、输入输出示例、读写影响、批量上限、失败语义和取消方式。调用方用 `services.required` 只约束依赖该服务的入口。具体字段见 `backend/manifest` 的「公共服务声明」。
+
+例如，示例服务 `demo_catalog.resolve@1` 可以约定输入 `{"identifiers":["org.example.game","org.example.other"]}`，返回 `{"matches":[{"identifier":"org.example.game","project":"示例游戏","channel":"商店版"}]}`。只返回命中项，调用方按原始标识关联，未命中时保留原名。配置读取失败应报告错误，让调用方能区分服务不可用和查询成功但无匹配。该 ID 仅用于示范，接入前查询实际服务目录。
+
+批量查询可避免每行发起一次任务。只传必要的业务字段，工具路径、凭据和私有存储结构留在提供方。读取公共配置时也无需把用户的应用列表发送给配置站点。写操作由提供方独立校验权限和目标，超时或断线后先核对状态，避免重复执行。
 
 ## Rust 公共服务与协议 6
 

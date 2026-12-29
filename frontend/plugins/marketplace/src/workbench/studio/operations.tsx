@@ -1,3 +1,4 @@
+import { ReverseDependencies, useDependencyPlan } from './dependency-tree.tsx';
 import { lazy, Suspense, useState } from 'react';
 import type { MarketplaceEntry } from '../../model/index.ts';
 import type { MarketplaceServices } from '../services.ts';
@@ -80,17 +81,22 @@ function RemovalOperation({ operation, services, market, visible, onClose }: {
   operation: Extract<NonNullable<StudioOperation>, { kind: 'removal' }>;
   services: MarketplaceServices; market: ReturnType<typeof useMarketplace>; visible: boolean; onClose(): void;
 }) {
+  const impact = useDependencyPlan(services, visible ? operation.entry : null, false, operation.revision, true);
   function remove() {
     if (operation.pluginKind === 'release') {
       if (!operation.revision) return;
-      market.removeInstallation(operation.id, operation.revision);
+      if (operation.removable) market.removeInstallation(operation.id, operation.revision);
+      else market.setInstallationEnabled(operation.id, operation.revision, false);
     } else if (operation.removable) market.remove(operation.pluginKind, operation.id);
     else void market.action.run(async (signal) => { await services.serverPlugins.unload(operation.id, signal); await services.installed.refresh(signal); });
     onClose();
   }
-  const title = operation.removable ? '卸载插件' : '停用宿主插件';
+  const title = operation.removable ? '卸载插件' : '停用插件';
   return <OperationFrame title={title} description="插件将停止，并撤销它贡献的扩展。" steps={['核对插件', '确认操作']} current={1} visible={visible} onClose={onClose}
-    footer={<><Button variant="outline" onClick={onClose}>取消</Button><Button variant="destructive" disabled={market.action.pending || operation.pluginKind === 'release' && !operation.revision} onClick={remove}>确认{operation.removable ? '卸载' : '停用'}</Button></>}>
+    footer={<><Button variant="outline" onClick={onClose}>取消</Button><Button variant="destructive" disabled={market.action.pending || impact.active && !impact.plan && !impact.error || operation.pluginKind === 'release' && !operation.revision} onClick={remove}>确认{operation.removable ? '卸载' : '停用'}</Button></>}>
+    {impact.plan ? <ReverseDependencies ids={impact.plan.graph.reverse} /> : impact.error ?
+      <p role="alert" className="text-sm text-warning">未能确认影响范围：{impact.error} <Button variant="ghost" size="xs" onClick={impact.refresh}>重试</Button></p>
+      : impact.active && <p role="status">正在检查被依赖关系…</p>}
     <h3 className="text-[18px] font-medium">{operation.entry.name}</h3><p className="mt-2 break-all font-mono text-[11px] text-[#8B94A6]">{operation.id}</p><p className="mt-5 text-[13px] leading-6 text-[#687286]">确认{operation.removable ? '卸载' : '停用'}这个插件？</p>
   </OperationFrame>;
 }

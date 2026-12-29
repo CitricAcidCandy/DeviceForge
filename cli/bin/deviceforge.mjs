@@ -4,13 +4,12 @@ import { start } from '../src/start.mjs';
 import { installPlugin, listPlugins } from '../src/install.mjs';
 import { runAuthoring } from '../src/plugin-authoring/commands.mjs';
 import {
-  installPluginRelease,
   listPluginInstallations,
   cleanupPluginResources,
 } from '../src/plugin-installations.mjs';
 import { getPluginDependencies, changePluginDependencies } from '../src/plugin-dependencies.mjs';
-import { resolveMarketPluginSource } from '../src/market-plugin-source.mjs';
 import { migratePluginRelease } from '../src/plugin-migration.mjs';
+import { installMarketPluginChain } from '../src/plugin-chain.mjs';
 import { createInstallationProgressReporter } from '../src/installation-progress.mjs';
 import {
   readRootConfiguration,
@@ -45,11 +44,9 @@ try {
     });
     try {
       reporter.report({ phase: 'prepare' });
-      const source = await resolveMarketPluginSource(options, { signal: controller.signal });
-      const result = await installPluginRelease(
-        { ...options, source },
-        { signal: controller.signal, onStage: reporter.report },
-      );
+      const result = await installMarketPluginChain(options, {
+        signal: controller.signal, onStage: reporter.report,
+      });
       console.log(
         `统一插件安装任务 ${result.job.id} 已完成；日志 ${result.logId}。请在市场查看安装状态与插件配置。`,
       );

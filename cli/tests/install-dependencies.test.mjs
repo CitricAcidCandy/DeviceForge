@@ -134,7 +134,8 @@ test('本地 script 初始部署写旁置声明与 marker，只报告宿主待�
     const notices = [];
     const dataDirectory = join(directory, 'user data');
     const result = await installPlugin({ source, dataDirectory }, {
-      runtime: await loadRuntime(), environment: {}, report: (message) => notices.push(message),
+      // 显式模拟不带 prepare 子命令的旧运行包，不随开发机 runtime 版本漂移。
+      runtime: { ...await loadRuntime(), dependencyPreparation: false }, environment: {}, report: (message) => notices.push(message),
     });
     const deployed = join(dataDirectory, 'plugins/initial-script');
     assert.deepEqual(JSON.parse(await readFile(join(deployed, 'dependencies.json'), 'utf8')), dependencies());
@@ -162,7 +163,7 @@ test('离线 TGZ 平铺安装把 npm 根包依赖声明复制到部署根，运�
     const archive = join(directory, JSON.parse(packed.stdout)[0].filename);
     const dataDirectory = join(directory, 'user data');
     const result = await installPlugin({ source: archive, dataDirectory }, {
-      runtime: await loadRuntime(), environment: {}, report: () => {},
+      runtime: { ...await loadRuntime(), dependencyPreparation: false }, environment: {}, report: () => {},
     });
     const deployed = join(dataDirectory, 'plugins/initial-script');
     const nested = join(deployed, 'node_modules/deviceforge-initial-script');

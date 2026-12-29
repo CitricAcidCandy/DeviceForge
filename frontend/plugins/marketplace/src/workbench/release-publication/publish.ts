@@ -13,7 +13,8 @@ function publicationEntry(plan: ReleasePublicationPlan, metadata: MarketplacePub
     throw new Error('市场条目身份必须与完整发布清单及摘要一致，请重新检查 ZIP');
   const entry: MarketplacePublishEntry = {
     ...metadata, visibility: 'market', resource_id: plan.manifestSha256,
-    details: { ...metadata.details, release_format_version: manifest.format_version, host_api_version: manifest.host_api_version },
+    details: { ...metadata.details, ...(manifest.dependencies ? { dependencies: manifest.dependencies } : {}),
+      release_format_version: manifest.format_version, host_api_version: manifest.host_api_version },
   };
   const issues = metadataIssues(entry);
   if (issues.length) throw new Error(`市场资料无效：${issues.join('；')}`);

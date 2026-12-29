@@ -81,7 +81,11 @@ export function isPluginDependencies(value: unknown): value is DependencyRespons
     Array.isArray(value.dependencies) && value.dependencies.every(item => dependency(item, !('repair_plan' in value))) &&
     (!('repair_plan' in value) || isRepairPlan(value.repair_plan)) &&
     new Set(value.dependencies.map((item: PluginDependenciesDto['dependencies'][number]) => item.id)).size === value.dependencies.length &&
-    value.ready === value.dependencies.every((item: PluginDependenciesDto['dependencies'][number]) => !item.required || item.status === 'ready');
+    (value.graph == null || isRecord(value.graph) && typeof value.graph.ready === 'boolean' &&
+      Array.isArray(value.graph.edges) && Array.isArray(value.graph.install_order) &&
+      Array.isArray(value.graph.issues) && Array.isArray(value.graph.reverse)) &&
+    value.ready === ((value.graph?.ready ?? true) &&
+      value.dependencies.every((item: PluginDependenciesDto['dependencies'][number]) => !item.required || item.status === 'ready'));
 }
 function task(value: unknown): value is DependencyTaskDto {
   return isRecord(value) && text(value.id) && text(value.operation) &&

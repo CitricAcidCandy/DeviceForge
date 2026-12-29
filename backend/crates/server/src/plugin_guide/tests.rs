@@ -79,7 +79,7 @@ fn embedded_function_directory_matches_snapshot() {
     .unwrap();
     assert_eq!(
         (snapshot.guide_version, snapshot.compatibility_version),
-        (16, 16)
+        (17, 17)
     );
     let checked =
         apk_application::plugin_guides::embedded(snapshot.documents, snapshot.guide_version)
@@ -286,6 +286,13 @@ async fn explicit_snapshot_fixture_passes_the_same_runtime_digest_and_topic_vali
         .await
         .unwrap();
         assert_document_shape(&response, 2);
+        if response["topic"] == "studio-ui" {
+            assert_eq!(response["studio_ui_source"], "host");
+            let content = response["documents"][0]["content"].as_str().unwrap();
+            assert!(content.contains("WorkbenchButton"));
+            assert!(content.contains("WorkbenchSelect"));
+            continue;
+        }
         for document in response["documents"].as_array().unwrap() {
             let original = expected
                 .documents

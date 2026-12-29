@@ -136,6 +136,16 @@ impl McpAdapter {
             "deviceforge.list_services" | "deviceforge.call_service" => {
                 crate::services::invoke(&self.app, name, input).await
             }
+            "deviceforge.get_plugin_dependency_graph" => {
+                let input = decode(input)?;
+                encode(
+                    self.dependencies
+                        .as_ref()
+                        .ok_or_else(|| Error::Dependency("插件依赖服务未配置".into()))?
+                        .graph(input)
+                        .await?,
+                )
+            }
             "deviceforge.get_plugin_dependencies" => {
                 let input: crate::plugin_dependencies::DependencyQuery = decode(input)?;
                 encode(

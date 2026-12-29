@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { marketDetails } from '../../cli/src/plugin-authoring/core/market.mjs';
@@ -25,7 +26,17 @@ function mergeDependencies(releases) {
       }
     }
   }
-  return { format_version: 1, dependencies: [...dependencies.values()] };
+  const merged = { format_version: 1, dependencies: [...dependencies.values()] };
+  for (const group of ['plugins', 'bundled']) {
+    const items = new Map();
+    for (const item of releases.flatMap(release => release.dependencies?.[group] ?? [])) {
+      if (items.has(item.id) && !isDeepStrictEqual(items.get(item.id), item))
+        throw new Error('复合发布依赖声明冲突：' + item.id);
+      items.set(item.id, item);
+    }
+    if (items.size) merged[group] = [...items.values()];
+  }
+  return merged;
 }
 
 export function composeOfficialManifest(group, manifests) {

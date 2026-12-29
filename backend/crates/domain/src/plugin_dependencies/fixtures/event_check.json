@@ -1,0 +1,53 @@
+{
+  "id": "event_check",
+  "version": "0.3.9+local.1",
+  "kind": "release",
+  "dependencies": {
+    "dependencies": [],
+    "format_version": 1,
+    "plugins": [
+      {
+        "id": "deviceforge_devices",
+        "name": "设备工作区",
+        "version_requirement": "*",
+        "required": true,
+        "purpose": "投屏画布入口",
+        "extension_points": [
+          "deviceforge_devices.canvas-tools@1"
+        ],
+        "source": "market"
+      },
+      {
+        "id": "playwright_bridge",
+        "name": "Automation 自动化",
+        "version_requirement": ">=0.3.2",
+        "required": true,
+        "purpose": "自动化查询和埋点核对",
+        "services": [
+          "playwright_bridge.api.script@1"
+        ],
+        "source": "market"
+      },
+      {
+        "id": "data_kit",
+        "name": "DataKit",
+        "required": false,
+        "purpose": "表格展示",
+        "extension_points": [
+          "data_kit.renderers@1"
+        ],
+        "fallback": "JSON"
+      },
+      {
+        "id": "feishu_kit",
+        "name": "飞书通用服务",
+        "required": false,
+        "purpose": "读取用例",
+        "services": [
+          "feishu_kit.api.read_table@1"
+        ],
+        "fallback": "本地 CSV、TSV 或粘贴导入"
+      }
+    ]
+  }
+}

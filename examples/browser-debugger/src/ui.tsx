@@ -2,15 +2,9 @@ import * as React from 'react';
 import type { JsonValue } from '../../../frontend/src/plugin-sdk/index.ts';
 import { array, object, text } from './protocol.ts';
 
-import { StudioIcon, StudioSegments, StudioTag } from '../../../frontend/src/components/StudioControls/index.tsx';
-export const fieldClass = 'min-w-0 rounded-md border border-[var(--input)] bg-[var(--surface-card)] px-2 py-1.5 text-[13px] text-[color:var(--foreground)] disabled:cursor-not-allowed disabled:opacity-50';
-export function Button({ children, primary = false, soft = false, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; soft?: boolean }) {
-  return <button type="button" {...props} className={`${primary
-    ? 'border-transparent bg-[var(--primary)] text-[color:var(--primary-foreground)] hover:bg-[var(--studio-navigation)]'
-    : soft ? 'border-transparent bg-[var(--studio-action-soft)] text-[color:var(--studio-action-ink)] hover:bg-[var(--studio-selected)]'
-      : 'border-[var(--hairline)] bg-[var(--surface-card)] text-[color:var(--foreground)] hover:bg-[var(--surface-hover)]'} min-h-9 shrink-0 rounded-lg border px-3 py-1.5 text-[13px] disabled:cursor-not-allowed disabled:opacity-50 ${props.className ?? ''}`}>
-    {children}
-  </button>;
+import { StudioCheck, StudioCommand, StudioIcon, StudioSegments, StudioTag } from '../../../frontend/src/components/StudioControls/index.tsx';
+export function Button({ primary, soft, ...props }: React.ComponentProps<typeof StudioCommand> & { primary?: boolean; soft?: boolean }) {
+  return <StudioCommand tone={primary ? 'primary' : soft ? 'quiet' : 'secondary'} {...props} />;
 }
 export type SourceKind = 'browser' | 'server';
 export function SourceTag({ kind }: { kind: SourceKind }) {
@@ -31,7 +25,7 @@ export function Badge({ children, warning = false }: { children: React.ReactNode
 }
 export function Check({ checked, onChange, children, disabled = false }: { checked: boolean; onChange: (value: boolean) => void; children: React.ReactNode; disabled?: boolean }) {
   return <label className="flex cursor-pointer items-start gap-2 text-[13px] text-[color:var(--text-muted)]">
-    <input type="checkbox" className="mt-0.5 size-4 accent-[var(--primary)]" checked={checked}
+    <StudioCheck checked={checked}
       disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />{children}
   </label>;
 }

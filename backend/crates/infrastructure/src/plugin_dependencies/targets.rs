@@ -73,7 +73,7 @@ pub(super) fn releases_at(root: &Path) -> Result<Vec<InstalledRelease>> {
     Ok(records)
 }
 
-fn component_kind(kind: PackageKind) -> DependencyTargetKind {
+pub(super) fn component_kind(kind: PackageKind) -> DependencyTargetKind {
     if kind == PackageKind::Server {
         DependencyTargetKind::Server
     } else {
@@ -136,6 +136,47 @@ fn merge(
     mut manifest: DependencyManifest,
     component: Option<&str>,
 ) -> Result<()> {
+    for plugin in manifest.plugins {
+        if let Some(existing) = target.plugins.iter_mut().find(|p| p.id == plugin.id) {
+            if existing.source != plugin.source {
+                return Err(Error::Conflict(format!("插件 {} 安装来源冲突", plugin.id)));
+            }
+            existing.required |= plugin.required;
+            if existing.version_requirement != plugin.version_requirement
+                && plugin.version_requirement != "*"
+            {
+                existing.version_requirement = if existing.version_requirement == "*" {
+                    plugin.version_requirement
+                } else {
+                    format!(
+                        "{}, {}",
+                        existing.version_requirement, plugin.version_requirement
+                    )
+                };
+            }
+            for s in plugin.services {
+                if !existing.services.contains(&s) {
+                    existing.services.push(s);
+                }
+            }
+            for s in plugin.extension_points {
+                if !existing.extension_points.contains(&s) {
+                    existing.extension_points.push(s);
+                }
+            }
+        } else {
+            target.plugins.push(plugin);
+        }
+    }
+    for library in manifest.bundled {
+        if let Some(old) = target.bundled.iter().find(|p| p.id == library.id) {
+            if old.version != library.version {
+                return Err(Error::Conflict(format!("内置库 {} 版本冲突", library.id)));
+            }
+        } else {
+            target.bundled.push(library);
+        }
+    }
     for dependency in &mut manifest.dependencies {
         for binding in &mut dependency.bindings {
             if binding.component_id.is_empty() {
@@ -183,6 +224,15 @@ impl FilePluginDependencies {
     pub(super) fn resolve(&self, target: DependencyTarget) -> Result<ResolvedTarget> {
         plugin_id(&target.id)?;
         let records = releases_at(&self.root)?;
+        self.resolve_with_records(target, &records)
+    }
+
+    pub(super) fn resolve_with_records(
+        &self,
+        target: DependencyTarget,
+        records: &[InstalledRelease],
+    ) -> Result<ResolvedTarget> {
+        plugin_id(&target.id)?;
         let owners: Vec<_> = records
             .iter()
             .filter(|record| {
@@ -350,6 +400,14 @@ impl FilePluginDependencies {
 
     pub(super) fn targets(&self) -> Result<Vec<DependencyTarget>> {
         let records = releases_at(&self.root)?;
+        self.collect_targets(&records, false)
+    }
+
+    pub(super) fn collect_targets(
+        &self,
+        records: &[InstalledRelease],
+        all: bool,
+    ) -> Result<Vec<DependencyTarget>> {
         let mut targets: Vec<_> = records
             .iter()
             .map(|record| DependencyTarget {
@@ -379,7 +437,8 @@ impl FilePluginDependencies {
                     }) {
                         continue;
                     }
-                    if entry.path().join("dependencies.json").exists()
+                    if (all && entry.path().join("manifest.json").is_file())
+                        || entry.path().join("dependencies.json").exists()
                         || super::state::path(
                             &self.root,
                             &DependencyTarget {

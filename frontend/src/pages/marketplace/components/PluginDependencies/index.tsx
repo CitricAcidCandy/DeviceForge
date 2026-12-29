@@ -146,7 +146,16 @@ function DependenciesPanel({ client, target, name, onClose, onUpdated }: Omit<Pl
             )}
           </section>
         )}
-        {view && <DependencyList dependencies={view.dependencies} disabled={disabled}
+        {view?.graph && <section aria-label="依赖关系" className="text-sm text-[color:var(--text-body)]">
+          {view.graph.edges.map((edge, index) => edge.kind !== 'environment' && <div className="border-b border-[color:var(--hairline)] py-2 break-words" key={index}>
+            <p>{edge.parent} → {edge.name} {edge.version_requirement} · {edge.required ? '必需' : '可选'} · {edge.kind === 'bundled' ? '内置库' : '插件'}</p>
+            <p className="text-xs text-[color:var(--text-muted)]">{edge.purpose} · {({ready:'已就绪', missing:'未安装', incompatible:'版本不兼容', configuration:'配置未完成', disabled:'未启用', cycle:'循环依赖', unavailable:'运行或服务未就绪'} as Record<string,string>)[edge.status] ?? edge.status}
+              {edge.status !== 'ready' && edge.fallback && ` · ${edge.fallback}`}</p>
+          </div>)}
+          {!!view.graph.reverse.length && <p>被以下插件依赖：{view.graph.reverse.join('、')}</p>}
+          {view.graph.issues.map(issue => <p key={issue} role="alert">{issue}</p>)}
+        </section>}
+        {view && (!view.graph?.edges.length || !!view.dependencies.length) && <DependencyList dependencies={view.dependencies} disabled={disabled}
           onInstall={(id) => invoke((model, signal) => model.installDependency(id, signal), onUpdated)} />}
         {!view && state?.phase === 'idle' && <p className="text-sm text-[color:var(--text-muted)]">依赖状态尚未取得，请读取状态重试。</p>}
       </div>
